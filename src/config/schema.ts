@@ -84,6 +84,8 @@ export const siteSchema = z.object({
     primaryForeground: z.object({ light: color, dark: color }),
     /** Page background used for the app icon and browser UI, per theme. */
     background: z.object({ light: color, dark: color }),
+    /** Second accent for small details (badges, the logo's clasp, celebrations), per theme. */
+    highlight: z.object({ light: color, dark: color }),
   }),
   contact: z.object({
     email: z.email().optional(),

@@ -194,12 +194,27 @@ importers:
       '@base-ui/react':
         specifier: 1.9.0
         version: 1.9.0(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      '@mtcute/web':
+        specifier: 0.32.9
+        version: 0.32.9
       class-variance-authority:
         specifier: 0.7.1
         version: 0.7.1
       cn:
         specifier: 0.5.2
         version: 0.5.2
+      dexie:
+        specifier: 4.4.7
+        version: 4.4.7
+      exifr:
+        specifier: 7.1.3
+        version: 7.1.3
+      hash-wasm:
+        specifier: 4.13.0
+        version: 4.13.0
+      heic-to:
+        specifier: 1.6.7
+        version: 1.6.7
       lucide-react:
         specifier: 1.91.0
         version: 1.91.0(@types/react@19.3.3)(react@19.3.1)
@@ -221,6 +236,9 @@ importers:
       tw-animate-css:
         specifier: 1.4.0
         version: 1.4.0
+      uqr:
+        specifier: 0.1.3
+        version: 0.1.3
       zod:
         specifier: 4.6.7
         version: 4.6.7
@@ -643,6 +661,15 @@ packages:
   '@floating-ui/utils@0.2.12':
     resolution: {integrity: sha512-HpCo8tmWzLVad5s2d19EhAz5zqrrQ6s69qd6moPMQvkOuSwDT1YgRfWSVuc4ennqrgv3OHppiOGMQ7oC13yIww==}
 
+  '@fuman/io@0.0.24':
+    resolution: {integrity: sha512-z+k7lzQ2XSuAY4kRqpzXRE3SLeRwo+1FQK5S0hKxs44aULFndjOJDdzco3I9dmf1KqMuma+LdWRgJs9TqGothg==}
+
+  '@fuman/net@0.0.24':
+    resolution: {integrity: sha512-g9rUP43+tfT/wiQYFd8IMGjUUZjWg9slGtvcsnT1scmJKIyRGPcDGVqQw8ziFYFSO7CqpIPd2YUqYdbTbKNu1g==}
+
+  '@fuman/utils@0.0.24':
+    resolution: {integrity: sha512-sQxT4Eeg5BjXTEAF7TTynWjpewAZhg/xJRq1w2CvZL7jMFhEaqp+EfGcWQs11gQrvwEG7DnikJjEh/tkMKnA7g==}
+
   '@humanfs/core@0.19.2':
     resolution: {integrity: sha512-UhXNm+CFMWcbChXywFwkmhqjs3PRCmcSa/hfBgLIb7oQ5HNb1wS0icWsGtSAUNgefHeI+eBrA8I1fxmbHsGdvA==}
     engines: {node: '>=18.18.0'}
@@ -860,6 +887,21 @@ packages:
   '@modelcontextprotocol/server@2.4.0':
     resolution: {integrity: sha512-rgR9yxSaAJ+bcsi/XroT/S2AfPiIWloXAnrdfYSCms9ivVju0ishu/wW0J21Ho6+ZOR1r7RyeRbjiRuF87ix5Q==}
     engines: {node: '>=20'}
+
+  '@mtcute/core@0.32.9':
+    resolution: {integrity: sha512-YY2YwfFasY6paVtuNP8U9l41+qB9cZgr6EVbjun+CQEzN72qUkrQNKJJVWkpm5o8U75onypUP1XYRaTOI1fkKw==}
+
+  '@mtcute/file-id@0.32.9':
+    resolution: {integrity: sha512-UShN5uJok+8p0Hwa4A+YvXZCpva7KERKzoAO4XPF9q6Ts/3bJ2bmrGGW9fnRNDRQReX+xCok5BG1XtPNZuWLPw==}
+
+  '@mtcute/tl-runtime@0.32.9':
+    resolution: {integrity: sha512-rJDKjYUwT2gH5ats9ckqjb7bTOGMAbrhRPc6IQMkcfx+87lnqFactyobGuDmFvCxC383/OxM+DCrCncd95ffvg==}
+
+  '@mtcute/wasm@0.32.9':
+    resolution: {integrity: sha512-LD1V7Y1H96/S9L8R2sZMUrxhRDPbxFgSZahVszYS817nI/KcXCw//z+mT5wU8dDWcEVpunWlKaSeEct/9LWfKw==}
+
+  '@mtcute/web@0.32.9':
+    resolution: {integrity: sha512-9Fzilfq2QS9CM5Iw6msdtfUSHEZ7zPInjZPSo/Q0pp9rPVh4ulmHy3wUVeEJj0mbr3yG8+5Io031J8AooYaP0g==}
 
   '@next/env@16.5.1':
     resolution: {integrity: sha512-D1m3eyvnEKz7i2HtYrcghprEvR5WGLI1AfVaWRmJzdWy2glqibp9r03UGhdqyR5XVKmLVvn7eABIvDDe622CgA==}
@@ -1268,6 +1310,9 @@ packages:
 
   '@types/estree@1.0.10':
     resolution: {integrity: sha512-lTyOMnOcmRBzdCv6/4zUZCrEhV0xrqQiUZBZtVcbmLHBXKLnN8q89v/wKRF/Q0HbwVsqbIG3o5HDoFl9sduM+g==}
+
+  '@types/events@3.0.0':
+    resolution: {integrity: sha512-EaObqwIvayI5a8dCzhFrjKzVwKLxjoG9T6Ppd5CEo07LRKfQ8Yokw54r5+Wq7FaBQ+yXRvQAYPrHwya1/UFt9g==}
 
   '@types/json-schema@7.0.15':
     resolution: {integrity: sha512-5+fP8P8MFNC+AyZCDxrB2pkZFPGzqQWUzpSeuuVLvm8VMcorNYavBqoFcxK8bQz4Qsbn4oUEEem4wDLfcysGHA==}
@@ -1951,6 +1996,9 @@ packages:
     resolution: {integrity: sha512-Btj2BOOO83o3WyH59e8MgXsxEQVcarkUOpEYrubB0urwnN10yQ364rsiByU11nZlqWYZm05i/of7io4mzihBtQ==}
     engines: {node: '>=8'}
 
+  dexie@4.4.7:
+    resolution: {integrity: sha512-wemFiCl3DTCnfzyqepUTX1ugbYbkTrw3aEZOG7YjAOUoEQB5g5PrEywPzk5JpbX/SxqQ9IvjUpxCDIEjoOWEfA==}
+
   diff@8.0.4:
     resolution: {integrity: sha512-DPi0FmjiSU5EvQV0++GFDOJ9ASQUVFh5kD+OzOnYdi7n3Wpm9hWWGfB/O2blfHcMVTL5WkQXSnRiK9makhrcnw==}
     engines: {node: '>=0.3.1'}
@@ -2189,6 +2237,9 @@ packages:
     resolution: {integrity: sha512-9Be3ZoN4LmYR90tUoVu2te2BsbzHfhJyfEiAVfz7N5/zv+jduIfLrV2xdQXOHbaD6KgpGdO9PRPM1Y4Q9QkPkA==}
     engines: {node: ^18.19.0 || >=20.5.0}
 
+  exifr@7.1.3:
+    resolution: {integrity: sha512-g/aje2noHivrRSLbAUtBPWFbxKdKhgj/xr1vATDdUXPOFYJlQ62Ft0oy+72V6XLIpDJfHs6gXLbBLAolqOXYRw==}
+
   expect-type@1.4.0:
     resolution: {integrity: sha512-KfYbmpRm0VbLjEvVa9yGwCi9GI34xvi7A/HXYWQO65CSD2u3MczUJSuwXKFIxlGsgBQizV9q5J9NHj4VG0n+pA==}
     engines: {node: '>=12.0.0'}
@@ -2383,6 +2434,9 @@ packages:
     resolution: {integrity: sha512-NqADB8VjPFLM2V0VvHUewwwsw0ZWBaIdgo+ieHtK3hasLz4qeCRjYcqfB6AQrBggRKppKF8L52/VqdVsO47Dlw==}
     engines: {node: '>= 0.4'}
 
+  hash-wasm@4.13.0:
+    resolution: {integrity: sha512-GrWl7wsV46fKIXQZB5ebskLZLAmKL6d9RS0fspCxDeQyjoNu1AfTJTMLPOJyfzaQm0ldFiwFN21/w+sE/kgEFQ==}
+
   hashery@1.5.1:
     resolution: {integrity: sha512-iZyKG96/JwPz1N55vj2Ie2vXbhu440zfUfJvSwEqEbeLluk7NnapfGqa7LH0mOsnDxTF85Mx8/dyR6HfqcbmbQ==}
     engines: {node: '>=20'}
@@ -2390,6 +2444,9 @@ packages:
   hasown@2.0.4:
     resolution: {integrity: sha512-T2UbfbBEF32wiepXIsMlTW9+dDYC6wMh/t/vYA4tuOMKqWz/n3vr1NFSxQiyP+zk2mXsoMA/i/7qV6LKut1t1A==}
     engines: {node: '>= 0.4'}
+
+  heic-to@1.6.7:
+    resolution: {integrity: sha512-GCPYNl86u6eZ7mr2aa+uQB+PrQOVKSBYfH8esovr8kh2c6EYQSDYIJ6uhXSmM2hPC8PdBVJ/Trn0jnfM9H9gvg==}
 
   hermes-estree@0.25.1:
     resolution: {integrity: sha512-0wUoCcLp+5Ev5pDW2OriHC2MJCbwLwuRx+gAqMTOkGKJJiBCLjtrvy4PWUGn6MIVefecRpzoOZ/UV6iGdOr+Cw==}
@@ -2833,6 +2890,9 @@ packages:
   log-symbols@6.0.0:
     resolution: {integrity: sha512-i24m8rpwhmPIS4zscNzK6MSEhk0DUWa/8iYQWxhffV8jkI4Phvs3F+quL5xvS0gdQR0FyTCMMH33Y78dDTzzIw==}
     engines: {node: '>=18'}
+
+  long@5.3.2:
+    resolution: {integrity: sha512-mNAgZ1GmyNhD7AuqnTG3/VQ26o760+ZYBPKjPvugO8+nLbYfX6TVpJPseBvopbdY+qpZ/lKUnmEc1LeZYS3QAA==}
 
   loose-envify@1.4.0:
     resolution: {integrity: sha512-lyuxPGr/Wfhrlem2CL/UcnUc1zcqKAImBDzukY7Y5F/yQiNdko6+fRLevlw1HgMySw7f611UIY408EtxRSoK3Q==}
@@ -3748,6 +3808,9 @@ packages:
   update-check@1.5.4:
     resolution: {integrity: sha512-5YHsflzHP4t1G+8WGPlvKbJEbAJGCgw+Em+dGR1KmBUbr1J36SJBqlHLjR7oob7sco5hWHGQVcr9B2poIVDDTQ==}
 
+  uqr@0.1.3:
+    resolution: {integrity: sha512-0rjE8iEJe4YmT9TOhwsZtqCMRLc5DXZUI2UEYUUg63ikBkqqE5EYWaI0etFe/5KUcmcYwLih2RND1kq+hrUJXA==}
+
   uri-js@4.4.1:
     resolution: {integrity: sha512-7rKUyy33Q1yc98pQ1DAmLtwX109F7TIfWlW1Ydo8Wl1ii1SeHieeh0HHfPeL2fMXK6z0s8ecKs9frCuLJvndBg==}
 
@@ -4403,6 +4466,17 @@ snapshots:
 
   '@floating-ui/utils@0.2.12': {}
 
+  '@fuman/io@0.0.24':
+    dependencies:
+      '@fuman/utils': 0.0.24
+
+  '@fuman/net@0.0.24':
+    dependencies:
+      '@fuman/io': 0.0.24
+      '@fuman/utils': 0.0.24
+
+  '@fuman/utils@0.0.24': {}
+
   '@humanfs/core@0.19.2':
     dependencies:
       '@humanfs/types': 0.15.0
@@ -4562,6 +4636,36 @@ snapshots:
     dependencies:
       '@modelcontextprotocol/core': 2.4.0
       zod: 4.6.7
+
+  '@mtcute/core@0.32.9':
+    dependencies:
+      '@fuman/io': 0.0.24
+      '@fuman/net': 0.0.24
+      '@fuman/utils': 0.0.24
+      '@mtcute/file-id': 0.32.9
+      '@mtcute/tl-runtime': 0.32.9
+      '@types/events': 3.0.0
+      long: 5.3.2
+
+  '@mtcute/file-id@0.32.9':
+    dependencies:
+      '@fuman/utils': 0.0.24
+      '@mtcute/tl-runtime': 0.32.9
+      long: 5.3.2
+
+  '@mtcute/tl-runtime@0.32.9':
+    dependencies:
+      '@fuman/utils': 0.0.24
+      long: 5.3.2
+
+  '@mtcute/wasm@0.32.9': {}
+
+  '@mtcute/web@0.32.9':
+    dependencies:
+      '@fuman/net': 0.0.24
+      '@fuman/utils': 0.0.24
+      '@mtcute/core': 0.32.9
+      '@mtcute/wasm': 0.32.9
 
   '@next/env@16.5.1': {}
 
@@ -4869,6 +4973,8 @@ snapshots:
   '@types/deep-eql@4.0.2': {}
 
   '@types/estree@1.0.10': {}
+
+  '@types/events@3.0.0': {}
 
   '@types/json-schema@7.0.15': {}
 
@@ -5512,6 +5618,8 @@ snapshots:
 
   detect-libc@2.1.2: {}
 
+  dexie@4.4.7: {}
+
   diff@8.0.4: {}
 
   doctrine@2.1.0:
@@ -5909,6 +6017,8 @@ snapshots:
       strip-final-newline: 4.0.0
       yoctocolors: 2.2.0
 
+  exifr@7.1.3: {}
+
   expect-type@1.4.0: {}
 
   fast-deep-equal@3.1.3: {}
@@ -6098,6 +6208,8 @@ snapshots:
     dependencies:
       has-symbols: 1.1.0
 
+  hash-wasm@4.13.0: {}
+
   hashery@1.5.1:
     dependencies:
       hookified: 1.15.1
@@ -6105,6 +6217,8 @@ snapshots:
   hasown@2.0.4:
     dependencies:
       function-bind: 1.1.2
+
+  heic-to@1.6.7: {}
 
   hermes-estree@0.25.1: {}
 
@@ -6491,6 +6605,8 @@ snapshots:
     dependencies:
       chalk: 5.6.2
       is-unicode-supported: 1.3.0
+
+  long@5.3.2: {}
 
   loose-envify@1.4.0:
     dependencies:
@@ -7477,6 +7593,8 @@ snapshots:
     dependencies:
       registry-auth-token: 3.3.2
       registry-url: 3.1.0
+
+  uqr@0.1.3: {}
 
   uri-js@4.4.1:
     dependencies:

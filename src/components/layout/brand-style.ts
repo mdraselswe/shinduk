@@ -9,6 +9,8 @@ export const brandStyle = {
   "--brand-foreground-dark": site.theme.primaryForeground.dark,
   "--page-bg": site.theme.background.light,
   "--page-bg-dark": site.theme.background.dark,
+  "--brand-highlight": site.theme.highlight.light,
+  "--brand-highlight-dark": site.theme.highlight.dark,
   ...designStyle(projectDesign),
 } as CSSProperties;
 

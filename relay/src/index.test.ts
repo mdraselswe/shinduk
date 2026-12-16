@@ -1,0 +1,199 @@
+// @vitest-environment node
+import { afterEach, describe, expect, it, vi } from "vitest";
+import worker, { type Env, type KV } from "./index";
+
+function memoryKv(): KV & { data: Map<string, string> } {
+  const data = new Map<string, string>();
+  return {
+    data,
+    get: (key) => Promise.resolve(data.get(key) ?? null),
+    put: (key, value) => {
+      data.set(key, value);
+      return Promise.resolve();
+    },
+    delete: (key) => {
+      data.delete(key);
+      return Promise.resolve();
+    },
+    list: ({ prefix }) =>
+      Promise.resolve({
+        keys: [...data.keys()].filter((k) => k.startsWith(prefix)).map((name) => ({ name })),
+      }),
+  };
+}
+
+const ORIGIN = "https://shinduk.example";
+const ID = "AbCdEfGhIjKlMnOpQrStUv";
+
+function env(): Env & { KV: ReturnType<typeof memoryKv> } {
+  return {
+    KV: memoryKv(),
+    BOT_TOKEN: "123:abc",
+    WEBHOOK_SECRET: "hook-secret",
+    ADMIN_TOKEN: "admin-token",
+    ALLOWED_ORIGINS: ORIGIN,
+    TELEGRAM_API: "https://tg.test",
+  };
+}
+
+const call = (e: Env, path: string, init: RequestInit = {}) =>
+  worker.fetch(
+    new Request(`https://relay.test${path}`, { ...init, headers: { Origin: ORIGIN, ...init.headers } }),
+    e,
+  );
+
+async function invite(e: Env): Promise<string> {
+  const res = await call(e, "/api/invites", {
+    method: "POST",
+    headers: { Authorization: "Bearer admin-token" },
+    body: "{}",
+  });
+  const { codes } = (await res.json()) as { codes: string[] };
+  const code = codes[0] ?? "";
+  await call(e, "/api/invites/redeem", { method: "POST", body: JSON.stringify({ code }) });
+  return code;
+}
+
+const shareBody = (pieces = 2) =>
+  JSON.stringify({
+    id: ID,
+    ownerTgId: 42,
+    ownerSecret: "owner-secret-owner-secret",
+    manifest: "encrypted-manifest",
+    pieces,
+    expiresInDays: 7,
+    maxDownloads: 1,
+    hasPassword: false,
+  });
+
+const hook = (e: Env, caption: string, fromId = 42, secret = "hook-secret") =>
+  call(e, "/tg/webhook", {
+    method: "POST",
+    headers: { "X-Telegram-Bot-Api-Secret-Token": secret },
+    body: JSON.stringify({
+      message: {
+        message_id: 1,
+        from: { id: fromId },
+        chat: { id: fromId },
+        caption,
+        document: { file_id: `file-${caption}` },
+      },
+    }),
+  });
+
+afterEach(() => vi.unstubAllGlobals());
+
+describe("relay", () => {
+  it("answers health checks with CORS for allowed origins only", async () => {
+    const e = env();
+    const ok = await call(e, "/api/health");
+    expect(ok.status).toBe(200);
+    expect(ok.headers.get("Access-Control-Allow-Origin")).toBe(ORIGIN);
+    const other = await worker.fetch(
+      new Request("https://relay.test/api/health", { headers: { Origin: "https://evil.example" } }),
+      e,
+    );
+    expect(other.headers.get("Access-Control-Allow-Origin")).toBeNull();
+  });
+
+  it("creates invites for the admin only, and each code works once", async () => {
+    const e = env();
+    expect((await call(e, "/api/invites", { method: "POST", body: "{}" })).status).toBe(403);
+    const res = await call(e, "/api/invites", {
+      method: "POST",
+      headers: { Authorization: "Bearer admin-token" },
+      body: JSON.stringify({ count: 2 }),
+    });
+    const { codes } = (await res.json()) as { codes: string[] };
+    expect(codes).toHaveLength(2);
+    expect(codes[0]).toMatch(/^SHK-[A-Z0-9]{4}-[A-Z0-9]{4}$/);
+    const redeem = () =>
+      call(e, "/api/invites/redeem", {
+        method: "POST",
+        body: JSON.stringify({ code: codes[0]?.toLowerCase() }),
+      });
+    expect((await redeem()).status).toBe(200);
+    expect((await redeem()).status).toBe(410);
+    expect(
+      (
+        await call(e, "/api/invites/redeem", {
+          method: "POST",
+          body: JSON.stringify({ code: "SHK-NOPE-NOPE" }),
+        })
+      ).status,
+    ).toBe(404);
+  });
+
+  it("needs an invite to create a share", async () => {
+    const e = env();
+    expect((await call(e, "/api/shares", { method: "POST", body: shareBody() })).status).toBe(403);
+    const code = await invite(e);
+    const res = await call(e, "/api/shares", {
+      method: "POST",
+      headers: { "X-Invite": code },
+      body: shareBody(),
+    });
+    expect(res.status).toBe(201);
+    expect(await res.json()).toMatchObject({ id: ID, pieces: 2, ready: false, received: 0 });
+  });
+
+  it("records pieces from the owner's webhook messages, then serves them with a ticket", async () => {
+    const e = env();
+    const code = await invite(e);
+    await call(e, "/api/shares", { method: "POST", headers: { "X-Invite": code }, body: shareBody() });
+
+    expect((await hook(e, `shk-share:${ID}:0`, 42, "wrong")).status).toBe(403);
+    await hook(e, `shk-share:${ID}:0`, 99); // not the owner: ignored
+    expect(await (await call(e, `/api/shares/${ID}`)).json()).toMatchObject({ received: 0 });
+    expect((await call(e, `/api/shares/${ID}/start`, { method: "POST" })).status).toBe(409);
+
+    await hook(e, `shk-share:${ID}:0`);
+    await hook(e, `shk-share:${ID}:1`);
+    await hook(e, `shk-share:${ID}:7`); // out of range: ignored
+    expect(await (await call(e, `/api/shares/${ID}`)).json()).toMatchObject({
+      received: 2,
+      ready: true,
+      downloadsLeft: 1,
+    });
+
+    const start = await call(e, `/api/shares/${ID}/start`, { method: "POST" });
+    const { ticket } = (await start.json()) as { ticket: string };
+    expect((await call(e, `/api/shares/${ID}/start`, { method: "POST" })).status).toBe(410);
+
+    const fetchMock = vi.fn((input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.endsWith("/getFile"))
+        return Promise.resolve(Response.json({ ok: true, result: { file_path: "documents/p0" } }));
+      if (url.endsWith("/documents/p0")) return Promise.resolve(new Response(new Uint8Array([1, 2, 3])));
+      return Promise.resolve(new Response("no", { status: 404 }));
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    expect((await call(e, `/api/shares/${ID}/piece/0`)).status).toBe(403);
+    const piece = await call(e, `/api/shares/${ID}/piece/0`, { headers: { "X-Ticket": ticket } });
+    expect(piece.status).toBe(200);
+    expect([...new Uint8Array(await piece.arrayBuffer())]).toEqual([1, 2, 3]);
+    expect(String(fetchMock.mock.calls[0]?.[0])).toBe("https://tg.test/bot123:abc/getFile");
+  });
+
+  it("lets only the owner delete a share", async () => {
+    const e = env();
+    const code = await invite(e);
+    await call(e, "/api/shares", { method: "POST", headers: { "X-Invite": code }, body: shareBody(1) });
+    await hook(e, `shk-share:${ID}:0`);
+    expect(
+      (await call(e, `/api/shares/${ID}`, { method: "DELETE", headers: { "X-Owner-Secret": "nope" } }))
+        .status,
+    ).toBe(403);
+    expect(
+      (
+        await call(e, `/api/shares/${ID}`, {
+          method: "DELETE",
+          headers: { "X-Owner-Secret": "owner-secret-owner-secret" },
+        })
+      ).status,
+    ).toBe(200);
+    expect((await call(e, `/api/shares/${ID}`)).status).toBe(404);
+    expect([...e.KV.data.keys()].some((k) => k.startsWith("piece:"))).toBe(false);
+  });
+});

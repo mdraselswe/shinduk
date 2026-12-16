@@ -8,6 +8,12 @@ const PRECACHE = __PRECACHE__;
  * can't show someone else's account offline or after sign-out.
  */
 const PRIVATE = __PRIVATE__;
+/**
+ * Static builds: private pages are generic app shells (every person's data
+ * stays in their browser's IndexedDB, never in the HTML), so they may be
+ * served from the cache when offline. Server builds never cache them.
+ */
+const SHELL_PRIVATE = __SHELL_PRIVATE__;
 const CACHE = `site-${VERSION}`;
 /** How long a page request may take before the cached copy is shown. */
 const NETWORK_TIMEOUT_MS = 3500;
@@ -32,13 +38,97 @@ self.addEventListener("activate", (event) => {
   );
 });
 
+// ── Shinduk: share target + video streaming ─────────────────────────────────
+
+const INBOX = "shinduk-share-inbox";
+const SHARE_TARGET = "/app/share-target/";
+const STREAM_PREFIX = "/__stream/";
+const BLOCK = 1024 * 1024;
+
+/** Files shared to the installed app (Android share sheet) wait here until the page picks them up. */
+async function receiveShare(request) {
+  const form = await request.formData();
+  const cache = await caches.open(INBOX);
+  let n = 0;
+  for (const value of form.getAll("files")) {
+    if (typeof value === "string") continue;
+    const key = `/__inbox/${Date.now()}-${n++}`;
+    await cache.put(
+      key,
+      new Response(value, {
+        headers: {
+          "Content-Type": value.type || "application/octet-stream",
+          "X-File-Name": encodeURIComponent(value.name || "shared-file"),
+          "X-Last-Modified": String(value.lastModified || Date.now()),
+        },
+      }),
+    );
+  }
+  return Response.redirect(`/app/upload/?shared=${n}`, 303);
+}
+
+/** Asks an open Shinduk tab for bytes [start, end) of a file (the Telegram connection lives in the page). */
+async function askPage(fileId, start, end) {
+  const windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+  for (const client of windows) {
+    const channel = new MessageChannel();
+    const answer = new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error("timeout")), 60000);
+      channel.port1.onmessage = (e) => {
+        clearTimeout(timer);
+        if (e.data?.ok) resolve(e.data.bytes);
+        else reject(new Error(e.data?.error || "failed"));
+      };
+    });
+    client.postMessage({ type: "shk-range", fileId, start, end }, [channel.port2]);
+    try {
+      return await answer;
+    } catch {
+      /* try the next tab */
+    }
+  }
+  throw new Error("no-tab");
+}
+
+/** /__stream/<fileId>?size=<bytes>&type=<mime>: answers Range requests so <video> can seek. */
+async function stream(request, url) {
+  const fileId = decodeURIComponent(url.pathname.slice(STREAM_PREFIX.length).replace(/\/$/, ""));
+  const size = Number(url.searchParams.get("size") || "0");
+  const type = url.searchParams.get("type") || "application/octet-stream";
+  const range = /bytes=(\d*)-(\d*)/.exec(request.headers.get("Range") || "");
+  const start = range && range[1] ? Number(range[1]) : 0;
+  // One aligned block per response keeps memory flat; the player asks for the rest.
+  const blockEnd = Math.min(size, (Math.floor(start / BLOCK) + 1) * BLOCK);
+  const wanted = range && range[2] ? Math.min(Number(range[2]) + 1, blockEnd) : blockEnd;
+  if (start >= size) {
+    return new Response(null, { status: 416, headers: { "Content-Range": `bytes */${size}` } });
+  }
+  try {
+    const bytes = await askPage(fileId, start, wanted);
+    return new Response(bytes, {
+      status: 206,
+      headers: {
+        "Content-Type": type,
+        "Content-Length": String(bytes.byteLength),
+        "Content-Range": `bytes ${start}-${start + bytes.byteLength - 1}/${size}`,
+        "Accept-Ranges": "bytes",
+        "Cache-Control": "no-store",
+      },
+    });
+  } catch {
+    return new Response("Stream unavailable", { status: 503 });
+  }
+}
+
 /** The page calls clearOfflineCache() (src/features/pwa) on sign-out. */
 self.addEventListener("message", (event) => {
   if (event.data?.type === "clear-cache") {
     event.waitUntil(
       caches
         .keys()
-        .then((keys) => Promise.all(keys.filter((k) => k.startsWith("site-")).map((k) => caches.delete(k)))),
+        .then((keys) =>
+          Promise.all(keys.filter((k) => k.startsWith("site-") || k === INBOX).map((k) => caches.delete(k))),
+        ),
     );
   }
 });
@@ -107,12 +197,25 @@ async function staleWhileRevalidate(request) {
 
 self.addEventListener("fetch", (event) => {
   const { request } = event;
-  if (request.method !== "GET") return;
   const url = new URL(request.url);
-  if (url.origin !== self.location.origin) return; // maps embed, fonts CDN etc. stay online-only
+  if (request.method === "POST" && url.origin === self.location.origin && url.pathname === SHARE_TARGET) {
+    event.respondWith(receiveShare(request));
+    return;
+  }
+  if (request.method !== "GET") return;
+  if (url.origin !== self.location.origin) return; // Telegram, the relay etc. stay online-only
+  if (url.pathname.startsWith(STREAM_PREFIX)) {
+    event.respondWith(stream(request, url));
+    return;
+  }
   if (request.headers.has("Authorization")) return;
 
   // Private pages and their router data: network only. Offline, a navigation shows the home page.
+  if (isPrivate(url) && SHELL_PRIVATE) {
+    if (request.mode === "navigate") event.respondWith(page(request));
+    else if (isRouterData(url, request)) event.respondWith(staleWhileRevalidate(request));
+    return;
+  }
   if (isPrivate(url)) {
     if (request.mode === "navigate") {
       event.respondWith(

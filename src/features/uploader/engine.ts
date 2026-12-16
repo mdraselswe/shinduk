@@ -1,0 +1,462 @@
+import {
+  buildCaption,
+  effectiveDate,
+  ensureSourceTopic,
+  kindOf,
+  libraryDb,
+  logActivity,
+  markDirty,
+  META,
+  getMeta,
+  mimeOf,
+  type FileEntry,
+  type QueueItem,
+  type RemotePart,
+  type Source,
+} from "@/features/library";
+import { telegram, TgAuthError } from "@/infrastructure/telegram";
+import { encryptBlob, encryptedSize } from "@/lib/crypto";
+import { fullHash, quickFingerprint } from "./hashing";
+import { readMediaInfo } from "./media-info";
+import { maxPartSize, partFileName, planParts } from "./parts";
+import { fileFromSource } from "./sources";
+
+/**
+ * The upload queue (ADR 0008). Items live in IndexedDB, so a reload or a
+ * crash never loses the plan; this engine works through them while the app is
+ * open: hash → skip duplicates → read dates/thumbnail → (encrypt) → split →
+ * send each part as a document → write the index entry.
+ */
+
+export interface ActiveUpload {
+  id: string;
+  name: string;
+  size: number;
+  done: number;
+  phase: "reading" | "uploading";
+  speed: number;
+}
+
+export interface EngineSnapshot {
+  running: boolean;
+  paused: boolean;
+  active: ActiveUpload[];
+  /** bytes per second, smoothed */
+  speed: number;
+  lastError: string | null;
+  /** files uploaded in this session */
+  sessionDone: number;
+  lastFinishedAt: number | null;
+}
+
+type Listener = () => void;
+
+const CONCURRENCY = 2;
+const MAX_ATTEMPTS = 6;
+
+export interface VaultCipher {
+  key: CryptoKey;
+  encryptName: (name: string) => Promise<string>;
+}
+
+class UploadEngine {
+  private listeners = new Set<Listener>();
+  private snapshot: EngineSnapshot = {
+    running: false,
+    paused: false,
+    active: [],
+    speed: 0,
+    lastError: null,
+    sessionDone: 0,
+    lastFinishedAt: null,
+  };
+  private controllers = new Map<string, AbortController>();
+  private pumping = false;
+  private vault: VaultCipher | null = null;
+  private wakeLock: { release: () => Promise<void> } | null = null;
+  private speedSamples: { at: number; bytes: number }[] = [];
+
+  subscribe = (fn: Listener) => {
+    this.listeners.add(fn);
+    return () => this.listeners.delete(fn);
+  };
+
+  getSnapshot = () => this.snapshot;
+
+  private set(patch: Partial<EngineSnapshot>) {
+    this.snapshot = { ...this.snapshot, ...patch };
+    for (const fn of this.listeners) fn();
+  }
+
+  setVault(cipher: VaultCipher | null) {
+    this.vault = cipher;
+  }
+
+  /** Starts (or continues) working through the queue. */
+  kick() {
+    if (this.snapshot.paused) return;
+    void this.pump();
+  }
+
+  pause() {
+    this.set({ paused: true });
+    for (const c of this.controllers.values()) c.abort(new DOMException("Paused", "AbortError"));
+  }
+
+  resume() {
+    this.set({ paused: false, lastError: null });
+    this.kick();
+  }
+
+  async cancel(id: string) {
+    this.controllers.get(id)?.abort(new DOMException("Cancelled", "AbortError"));
+    await libraryDb().queue.delete(id);
+  }
+
+  async retryFailed() {
+    const db = libraryDb();
+    await db.queue.where("state").equals("failed").modify({ state: "queued", attempts: 0, error: null });
+    this.kick();
+  }
+
+  async clearFinished() {
+    const db = libraryDb();
+    await db.queue.where("state").anyOf("done", "skipped").delete();
+  }
+
+  private async pump() {
+    if (this.pumping) return;
+    this.pumping = true;
+    this.set({ running: true });
+    await this.holdWakeLock();
+    try {
+      const db = libraryDb();
+      // Items left "uploading" by a closed tab go back to the queue.
+      await db.queue.where("state").anyOf("reading", "uploading", "paused").modify({ state: "queued" });
+      const workers = Array.from({ length: CONCURRENCY }, () => this.worker());
+      await Promise.all(workers);
+    } finally {
+      this.pumping = false;
+      this.set({ running: false, active: [], speed: 0 });
+      await this.releaseWakeLock();
+    }
+  }
+
+  private async worker(): Promise<void> {
+    const db = libraryDb();
+    for (;;) {
+      if (this.snapshot.paused) return;
+      const next = await db.transaction("rw", db.queue, async () => {
+        const item = await db.queue
+          .where("state")
+          .equals("queued")
+          .sortBy("createdAt")
+          .then((list) => list[0]);
+        if (item) await db.queue.update(item.id, { state: "reading", updatedAt: Date.now() });
+        return item;
+      });
+      if (!next) return;
+      await this.process(next);
+    }
+  }
+
+  private trackActive(id: string, patch: Partial<ActiveUpload> | null) {
+    const others = this.snapshot.active.filter((a) => a.id !== id);
+    if (!patch) {
+      this.set({ active: others });
+      return;
+    }
+    const current = this.snapshot.active.find((a) => a.id === id);
+    const merged = {
+      ...(current ?? { id, name: "", size: 0, done: 0, phase: "reading", speed: 0 }),
+      ...patch,
+    } as ActiveUpload;
+    this.set({ active: [...others, merged] });
+  }
+
+  private sampleSpeed(bytes: number) {
+    const now = performance.now();
+    this.speedSamples.push({ at: now, bytes });
+    this.speedSamples = this.speedSamples.filter((s) => now - s.at < 5000);
+    const total = this.speedSamples.reduce((n, s) => n + s.bytes, 0);
+    const first = this.speedSamples[0];
+    const span = first ? Math.max(1, now - first.at) / 1000 : 1;
+    this.set({ speed: total / span });
+  }
+
+  private async process(item: QueueItem) {
+    const db = libraryDb();
+    const controller = new AbortController();
+    this.controllers.set(item.id, controller);
+    const { signal } = controller;
+    this.trackActive(item.id, { name: item.name, size: item.size, done: 0, phase: "reading" });
+    try {
+      const source = await db.sources.get(item.sourceId);
+      if (!source) throw new Error("source-missing");
+      const file = item.blob ?? (await fileFromSource(item.sourceId, item.path));
+      if (!file) throw new Error("file-missing");
+
+      const quick = await quickFingerprint(file);
+      const hash = await fullHash(file, { signal });
+      signal.throwIfAborted();
+
+      // Same path, same content: nothing to do.
+      const samePath = await db.files
+        .where("[sourceId+path]")
+        .equals([item.sourceId, item.path])
+        .filter((f) => !f.trashedAt)
+        .first();
+      if (samePath?.hash === hash) {
+        await db.queue.update(item.id, { state: "skipped", skipReason: "unchanged", updatedAt: Date.now() });
+        return;
+      }
+
+      const kind = kindOf(item.name, file.type);
+      const mime = mimeOf(item.name, file.type);
+      const now = Date.now();
+      const id = crypto.randomUUID();
+
+      // Same content elsewhere in the library: reuse its Telegram copy instead of uploading again.
+      const twin =
+        source.kind === "vault"
+          ? undefined
+          : await db.files
+              .where("hash")
+              .equals(hash)
+              .filter((f) => !f.vault && !f.trashedAt)
+              .first();
+      if (twin) {
+        await db.files.add({
+          ...twin,
+          id,
+          sourceId: item.sourceId,
+          path: item.path,
+          name: item.name,
+          modifiedAt: item.lastModified,
+          date: effectiveDate({ takenAt: twin.takenAt, modifiedAt: item.lastModified }),
+          uploadedAt: now,
+          favorite: false,
+          trashedAt: null,
+        });
+        if (samePath) await db.files.update(samePath.id, { trashedAt: now });
+        await db.queue.update(item.id, {
+          state: "skipped",
+          skipReason: "duplicate",
+          fileId: id,
+          updatedAt: now,
+        });
+        await markDirty();
+        return;
+      }
+
+      const info = await readMediaInfo(file, item.name, kind);
+      signal.throwIfAborted();
+      const chatId = (await getMeta<number>(META.libraryChatId)) ?? null;
+      if (!chatId) throw new Error("library-missing");
+      const topicId = await ensureSourceTopic(source);
+      const premium = (await getMeta<boolean>(META.premium)) ?? false;
+
+      const vault = source.kind === "vault" ? this.vault : null;
+      if (source.kind === "vault" && !vault) throw new Error("vault-locked");
+
+      const plain = planParts(file.size, vault ? maxPartSize(premium) - 64 * 1024 : maxPartSize(premium));
+      const parts: RemotePart[] = [];
+      let uploadedBefore = 0;
+      await db.queue.update(item.id, { state: "uploading", updatedAt: Date.now() });
+      this.trackActive(item.id, { phase: "uploading" });
+
+      const displayDate = new Intl.DateTimeFormat("en-GB", {
+        dateStyle: "medium",
+        timeZone: "Asia/Dhaka",
+      }).format(effectiveDate({ takenAt: info.takenAt, modifiedAt: item.lastModified }));
+      const storedName = vault ? await vault.encryptName(item.path) : item.path;
+
+      for (const part of plain) {
+        const slice = file.slice(part.start, part.end);
+        const body = vault ? encryptBlob(slice, vault.key) : slice;
+        const size = vault ? encryptedSize(part.size) : part.size;
+        const fileName = vault ? `${id}.${String(part.index + 1)}.shk` : partFileName(item.name, part);
+        const caption = buildCaption(
+          {
+            id,
+            src: item.sourceId,
+            p: vault ? storedName : item.path,
+            s: file.size,
+            m: item.lastModified,
+            ...(info.takenAt ? { t: info.takenAt } : {}),
+            h: hash,
+            ...(part.count > 1 ? { pi: part.index, pc: part.count } : {}),
+            ...(vault ? { e: 1 as const } : {}),
+          },
+          displayDate,
+        );
+        let lastReported = 0;
+        const doc = await this.withRetry(
+          () =>
+            telegram().sendDocument({
+              chatId,
+              topicId,
+              file: body,
+              fileName,
+              fileSize: size,
+              mime: vault ? "application/octet-stream" : mime,
+              caption,
+              ...(part.index === 0 && info.thumb && !vault ? { thumb: info.thumb } : {}),
+              signal,
+              onProgress: (sent) => {
+                const delta = sent - lastReported;
+                lastReported = sent;
+                if (delta > 0) this.sampleSpeed(delta);
+                this.trackActive(item.id, { done: uploadedBefore + Math.min(sent, size) });
+              },
+            }),
+          signal,
+          item,
+        );
+        parts.push({ chatId, messageId: doc.messageId, size });
+        uploadedBefore += size;
+        await db.queue.update(item.id, { uploaded: uploadedBefore, updatedAt: Date.now() });
+      }
+
+      const entry: FileEntry = {
+        id,
+        sourceId: item.sourceId,
+        path: vault ? storedName : item.path,
+        name: vault ? await vault.encryptName(item.name) : item.name,
+        size: file.size,
+        mime,
+        kind,
+        modifiedAt: item.lastModified,
+        takenAt: info.takenAt,
+        date: effectiveDate({ takenAt: info.takenAt, modifiedAt: item.lastModified }),
+        hash,
+        quick,
+        parts,
+        vault: Boolean(vault),
+        uploadedAt: Date.now(),
+        trashedAt: null,
+        favorite: false,
+        ...(info.width ? { width: info.width } : {}),
+        ...(info.height ? { height: info.height } : {}),
+        ...(info.duration ? { duration: info.duration } : {}),
+      };
+      await db.transaction("rw", [db.files, db.queue, db.thumbs], async () => {
+        await db.files.add(entry);
+        if (samePath) await db.files.update(samePath.id, { trashedAt: Date.now() });
+        if (info.thumb) await db.thumbs.put({ fileId: id, blob: info.thumb, at: Date.now() });
+        await db.queue.update(item.id, {
+          state: "done",
+          fileId: id,
+          uploaded: uploadedBefore,
+          updatedAt: Date.now(),
+          blob: undefined,
+        });
+      });
+      await markDirty();
+      this.set({ sessionDone: this.snapshot.sessionDone + 1, lastFinishedAt: Date.now() });
+    } catch (error) {
+      const aborted = signal.aborted;
+      const message = errorText(error);
+      if (aborted) {
+        const exists = await db.queue.get(item.id);
+        if (exists)
+          await db.queue.update(item.id, {
+            state: this.snapshot.paused ? "paused" : "queued",
+            updatedAt: Date.now(),
+          });
+      } else {
+        const attempts = item.attempts + 1;
+        const fatal = ["file-missing", "source-missing", "vault-locked"].includes(message);
+        await db.queue.update(item.id, {
+          state: fatal || attempts >= MAX_ATTEMPTS ? "failed" : "queued",
+          attempts,
+          error: message,
+          updatedAt: Date.now(),
+        });
+        this.set({ lastError: message });
+        if (attempts >= MAX_ATTEMPTS || fatal)
+          await logActivity({ kind: "error", text: `upload.failed:${item.name}` });
+        if (message === "auth") this.pause();
+      }
+    } finally {
+      this.controllers.delete(item.id);
+      this.trackActive(item.id, null);
+    }
+  }
+
+  private async withRetry<T>(fn: () => Promise<T>, signal: AbortSignal, item: QueueItem): Promise<T> {
+    for (let attempt = 0; ; attempt += 1) {
+      try {
+        return await fn();
+      } catch (error) {
+        if (signal.aborted) throw error;
+        const wait = floodSeconds(error);
+        if (wait !== null && wait < 600) {
+          this.set({ lastError: `flood:${String(wait)}` });
+          await sleep(wait * 1000 + 500, signal);
+          continue;
+        }
+        if (attempt >= 3 || !isTransient(error)) throw error;
+        await sleep(2000 * 2 ** attempt, signal);
+        void item;
+      }
+    }
+  }
+
+  private async holdWakeLock() {
+    try {
+      const nav = navigator as Navigator & {
+        wakeLock?: { request: (t: "screen") => Promise<{ release: () => Promise<void> }> };
+      };
+      this.wakeLock = (await nav.wakeLock?.request("screen")) ?? null;
+    } catch {
+      this.wakeLock = null;
+    }
+  }
+
+  private async releaseWakeLock() {
+    await this.wakeLock?.release().catch(() => undefined);
+    this.wakeLock = null;
+  }
+}
+
+function sleep(ms: number, signal: AbortSignal) {
+  return new Promise<void>((resolve, reject) => {
+    const timer = setTimeout(resolve, ms);
+    signal.addEventListener(
+      "abort",
+      () => {
+        clearTimeout(timer);
+        reject(signal.reason instanceof Error ? signal.reason : new DOMException("Aborted", "AbortError"));
+      },
+      { once: true },
+    );
+  });
+}
+
+function floodSeconds(error: unknown): number | null {
+  if (error instanceof TgAuthError && error.code === "FLOOD") return error.waitSeconds ?? 60;
+  const text = error instanceof Error ? error.message : String(error);
+  const m = /FLOOD_(?:PREMIUM_)?WAIT_(\d+)/.exec(text);
+  return m?.[1] ? Number(m[1]) : null;
+}
+
+function isTransient(error: unknown): boolean {
+  const text = error instanceof Error ? `${error.name} ${error.message}` : String(error);
+  return /timeout|network|websocket|connection|closed|reset|ECONN|5\d\d|INTERNAL|RPC_CALL_FAIL|Failed to fetch/i.test(
+    text,
+  );
+}
+
+function errorText(error: unknown): string {
+  if (error instanceof TgAuthError) return error.code === "NOT_CONFIGURED" ? "not-configured" : "auth";
+  if (error instanceof Error) {
+    if (/AUTH_KEY_UNREGISTERED|SESSION_REVOKED|USER_DEACTIVATED/.test(error.message)) return "auth";
+    return error.message.slice(0, 200);
+  }
+  return String(error).slice(0, 200);
+}
+
+export const uploadEngine = new UploadEngine();
+
+export type { Source };

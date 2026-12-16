@@ -1,0 +1,496 @@
+import type * as Mt from "@mtcute/web";
+import type { Message, Peer, RawDocument, TelegramClient, User } from "@mtcute/web";
+import type {
+  MediaFilter,
+  SentCode,
+  SentCodeKind,
+  TelegramGateway,
+  TgDialog,
+  TgDocument,
+  TgTopic,
+  TgUser,
+} from "./types";
+import { TgAuthError } from "./types";
+
+/**
+ * mtcute implementation of TelegramGateway. The client and mtcute itself are
+ * loaded lazily (dynamic import), so pages that never touch Telegram (the
+ * landing page, share pages) don't download the MTProto stack.
+ */
+
+type Mtcute = typeof Mt;
+
+export interface GatewayOptions {
+  apiId: number | undefined;
+  apiHash: string | undefined;
+  testMode: boolean;
+  /** IndexedDB database name for the session. */
+  storageName: string;
+  appVersion: string;
+}
+
+const MESSAGE_CACHE = 400;
+
+export function createGateway(options: GatewayOptions): TelegramGateway {
+  let mtPromise: Promise<Mtcute> | null = null;
+  let clientPromise: Promise<TelegramClient> | null = null;
+  let password: { hint: string | null } | null = null;
+  const messages = new Map<string, Message>();
+
+  const configured = Boolean(options.apiId && options.apiHash);
+
+  const mt = () => (mtPromise ??= import("@mtcute/web"));
+
+  const client = () =>
+    (clientPromise ??= (async () => {
+      if (!options.apiId || !options.apiHash) throw new TgAuthError("NOT_CONFIGURED");
+      const { TelegramClient } = await mt();
+      const tg = new TelegramClient({
+        apiId: options.apiId,
+        apiHash: options.apiHash,
+        storage: options.storageName,
+        testMode: options.testMode,
+        // Shinduk never needs chat updates; skipping them saves traffic and work.
+        disableUpdates: true,
+        initConnectionOptions: {
+          deviceModel: deviceModel(),
+          systemVersion: navigator.platform || "Web",
+          appVersion: options.appVersion,
+          langCode: document.documentElement.lang || "en",
+        },
+        logLevel: 1,
+      });
+      await tg.connect();
+      return tg;
+    })().catch((error: unknown) => {
+      clientPromise = null;
+      throw error;
+    }));
+
+  const remember = (msg: Message) => {
+    const key = `${String(msg.chat.id)}:${String(msg.id)}`;
+    messages.delete(key);
+    messages.set(key, msg);
+    if (messages.size > MESSAGE_CACHE) {
+      const oldest = messages.keys().next().value;
+      if (oldest !== undefined) messages.delete(oldest);
+    }
+    return msg;
+  };
+
+  const getMessage = async (chatId: number, messageId: number): Promise<Message | null> => {
+    const cached = messages.get(`${String(chatId)}:${String(messageId)}`);
+    if (cached) return cached;
+    const tg = await client();
+    const [msg] = await tg.getMessages(chatId, [messageId]);
+    return msg ? remember(msg) : null;
+  };
+
+  const documentOf = async (chatId: number, messageId: number): Promise<RawDocument> => {
+    const msg = await getMessage(chatId, messageId);
+    const media = msg ? asDocument(msg) : null;
+    if (!media) throw new Error(`Message ${String(messageId)} has no file`);
+    return media;
+  };
+
+  const authError = async (error: unknown): Promise<never> => {
+    const { tl } = await mt();
+    if (error instanceof TgAuthError) throw error;
+    if (tl.RpcError.is(error, "SESSION_PASSWORD_NEEDED")) throw new TgAuthError("PASSWORD_NEEDED");
+    if (tl.RpcError.is(error, "PHONE_CODE_INVALID") || tl.RpcError.is(error, "PHONE_CODE_EMPTY"))
+      throw new TgAuthError("CODE_INVALID");
+    if (tl.RpcError.is(error, "PHONE_CODE_EXPIRED")) throw new TgAuthError("CODE_EXPIRED");
+    if (tl.RpcError.is(error, "PASSWORD_HASH_INVALID")) throw new TgAuthError("PASSWORD_INVALID");
+    if (
+      tl.RpcError.is(error, "PHONE_NUMBER_INVALID") ||
+      tl.RpcError.is(error, "PHONE_NUMBER_UNOCCUPIED") ||
+      tl.RpcError.is(error, "PHONE_NUMBER_FLOOD")
+    )
+      throw new TgAuthError("PHONE_INVALID");
+    if (tl.RpcError.is(error, "PHONE_NUMBER_BANNED") || tl.RpcError.is(error, "USER_DEACTIVATED_BAN"))
+      throw new TgAuthError("BANNED");
+    if (tl.RpcError.is(error) && error.code === 420) {
+      const seconds = Number(/(\d+)/.exec(error.text)?.[1] ?? "60");
+      throw new TgAuthError("FLOOD", seconds);
+    }
+    if (error instanceof Error && /network|websocket|connect|timeout/i.test(error.message)) {
+      throw new TgAuthError("NETWORK", null, error.message);
+    }
+    throw new TgAuthError("UNKNOWN", null, error instanceof Error ? error.message : String(error));
+  };
+
+  return {
+    configured,
+    testMode: options.testMode,
+
+    async currentUser() {
+      if (!configured) return null;
+      const tg = await client();
+      try {
+        return toUser(await tg.getMe());
+      } catch {
+        return null;
+      }
+    },
+
+    async sendCode(phone) {
+      const tg = await client();
+      try {
+        const sent = await tg.sendCode({ phone });
+        if ("phoneCodeHash" in sent) return toSentCode(phone, sent);
+        throw new TgAuthError("UNKNOWN", null, "Already signed in");
+      } catch (error) {
+        return authError(error);
+      }
+    },
+
+    async resendCode(code) {
+      const tg = await client();
+      try {
+        return toSentCode(
+          code.phone,
+          await tg.resendCode({ phone: code.phone, phoneCodeHash: code.phoneCodeHash }),
+        );
+      } catch (error) {
+        return authError(error);
+      }
+    },
+
+    async signIn(code, phoneCode) {
+      const tg = await client();
+      try {
+        return toUser(await tg.signIn({ phone: code.phone, phoneCodeHash: code.phoneCodeHash, phoneCode }));
+      } catch (error) {
+        return authError(error);
+      }
+    },
+
+    async checkPassword(pw) {
+      const tg = await client();
+      try {
+        return toUser(await tg.checkPassword(pw));
+      } catch (error) {
+        return authError(error);
+      }
+    },
+
+    async passwordHint() {
+      const tg = await client();
+      if (password) return password.hint;
+      const hint = await tg.getPasswordHint().catch(() => null);
+      password = { hint };
+      return hint;
+    },
+
+    async signInQr({ onUrl, onScanned, password: askPassword, signal }) {
+      const tg = await client();
+      try {
+        return toUser(
+          await tg.signInQr({
+            onUrlUpdated: onUrl,
+            ...(onScanned ? { onQrScanned: onScanned } : {}),
+            password: askPassword,
+            abortSignal: signal,
+          }),
+        );
+      } catch (error) {
+        return authError(error);
+      }
+    },
+
+    async signInTest() {
+      const tg = await client();
+      return toUser(await tg.startTest());
+    },
+
+    async logOut() {
+      const tg = await client();
+      await tg.logOut().catch(() => undefined);
+      messages.clear();
+    },
+
+    async findChatByDescriptionMarker(title, marker) {
+      const tg = await client();
+      for await (const dialog of tg.iterDialogs({ archived: "keep" })) {
+        const peer = dialog.peer;
+        if (peer.type !== "chat" || peer.title !== title) continue;
+        const full = await tg.getFullChat(peer.id).catch(() => null);
+        if (full?.bio.includes(marker)) return peer.id;
+      }
+      return null;
+    },
+
+    async createForumGroup(title, description) {
+      const tg = await client();
+      const chat = await tg.createSupergroup({ title, description, forum: true });
+      return chat.id;
+    },
+
+    async createTopic(chatId, title, icon) {
+      const tg = await client();
+      const msg = await tg.createForumTopic({ chatId, title, ...(icon === undefined ? {} : { icon }) });
+      return msg.id;
+    },
+
+    async listTopics(chatId) {
+      const tg = await client();
+      const topics: TgTopic[] = [];
+      for await (const topic of tg.iterForumTopics(chatId)) topics.push({ id: topic.id, title: topic.title });
+      return topics;
+    },
+
+    async sendDocument(input) {
+      const tg = await client();
+      const { InputMedia } = await mt();
+      const msg = await tg.sendMedia(
+        input.chatId,
+        InputMedia.document(input.file, {
+          fileName: input.fileName,
+          fileMime: input.mime,
+          fileSize: input.fileSize,
+          caption: input.caption,
+          ...(input.thumb ? { thumb: input.thumb } : {}),
+        }),
+        {
+          ...(input.topicId ? { threadId: input.topicId } : {}),
+          ...(input.onProgress ? { progressCallback: input.onProgress } : {}),
+          silent: true,
+          ...(input.signal ? { abortSignal: input.signal } : {}),
+        },
+      );
+      return toDocument(remember(msg), input.topicId) ?? fail("Upload did not return a file");
+    },
+
+    async sendDocumentTo(username, input) {
+      const tg = await client();
+      const { InputMedia } = await mt();
+      const msg = await tg.sendMedia(
+        username,
+        InputMedia.document(input.file, {
+          fileName: input.fileName,
+          fileMime: input.mime,
+          fileSize: input.fileSize,
+          caption: input.caption,
+        }),
+        {
+          ...(input.onProgress ? { progressCallback: input.onProgress } : {}),
+          silent: true,
+          ...(input.signal ? { abortSignal: input.signal } : {}),
+        },
+      );
+      return toDocument(msg, null) ?? fail("Upload did not return a file");
+    },
+
+    async editCaption(chatId, messageId, caption) {
+      const tg = await client();
+      const msg = await getMessage(chatId, messageId);
+      const media = msg ? asDocument(msg) : null;
+      if (!msg || !media) return;
+      const { InputMedia } = await mt();
+      const edited = await tg.editMessage({
+        chatId,
+        message: messageId,
+        media: InputMedia.document(media.fileId, { caption }),
+      });
+      remember(edited);
+    },
+
+    async deleteMessages(chatId, messageIds) {
+      if (messageIds.length === 0) return;
+      const tg = await client();
+      for (let i = 0; i < messageIds.length; i += 100) {
+        await tg.deleteMessagesById(chatId, messageIds.slice(i, i + 100));
+      }
+      for (const id of messageIds) messages.delete(`${String(chatId)}:${String(id)}`);
+    },
+
+    async pin(chatId, messageId) {
+      const tg = await client();
+      await tg.pinMessage({ chatId, message: messageId, notify: false }).catch(() => undefined);
+    },
+
+    async getDocuments(chatId, messageIds) {
+      const tg = await client();
+      const out: (TgDocument | null)[] = [];
+      for (let i = 0; i < messageIds.length; i += 100) {
+        const batch = await tg.getMessages(chatId, messageIds.slice(i, i + 100));
+        for (const msg of batch) out.push(msg ? toDocument(remember(msg), null) : null);
+      }
+      return out;
+    },
+
+    async searchDocuments({ chatId, topicId, filter = "all", query = "", offsetId = 0, limit = 100 }) {
+      const tg = await client();
+      const { SearchFilters } = await mt();
+      const filters: Record<MediaFilter, (typeof SearchFilters)[keyof typeof SearchFilters]> = {
+        all: SearchFilters.Document,
+        document: SearchFilters.Document,
+        photoVideo: SearchFilters.PhotoAndVideo,
+        audio: SearchFilters.Audio,
+      };
+      const page = await tg.searchMessages({
+        chatId,
+        query,
+        filter: filters[filter],
+        limit,
+        ...(topicId ? { threadId: topicId } : {}),
+        ...(offsetId ? { maxId: offsetId } : {}),
+      });
+      const items = page
+        .map((m) => toDocument(remember(m), topicId ?? null))
+        .filter((d): d is TgDocument => !!d);
+      const last = page.at(-1);
+      return { items, nextOffsetId: page.length < limit || !last ? null : last.id };
+    },
+
+    download(input) {
+      let reader: ReadableStreamDefaultReader<Uint8Array> | null = null;
+      return new ReadableStream<Uint8Array>({
+        async start() {
+          const tg = await client();
+          const media = await documentOf(input.chatId, input.messageId);
+          reader = tg
+            .downloadAsStream(media, {
+              ...(input.offset ? { offset: input.offset } : {}),
+              ...(input.limit ? { limit: input.limit } : {}),
+              ...(input.onProgress ? { progressCallback: input.onProgress } : {}),
+              ...(input.signal ? { abortSignal: input.signal } : {}),
+              highWaterMark: 4 * 1024 * 1024,
+            })
+            .getReader();
+        },
+        async pull(controller) {
+          if (!reader) return;
+          const { done, value } = await reader.read();
+          if (done) controller.close();
+          else controller.enqueue(value);
+        },
+        async cancel(reason) {
+          await reader?.cancel(reason);
+        },
+      });
+    },
+
+    async downloadChunk({ chatId, messageId, offset, limit }) {
+      const tg = await client();
+      const media = await documentOf(chatId, messageId);
+      return tg.downloadChunk({ location: media, offset, limit });
+    },
+
+    async thumbnail(chatId, messageId, size = "m") {
+      const tg = await client();
+      const media = await documentOf(chatId, messageId).catch(() => null);
+      if (!media) return null;
+      const thumb = media.getThumbnail(size) ?? media.getThumbnail("m") ?? media.getThumbnail("s");
+      if (!thumb) return null;
+      const data = await tg.downloadAsBuffer(thumb).catch(() => null);
+      return data ? new Blob([new Uint8Array(data)], { type: "image/jpeg" }) : null;
+    },
+
+    async listDialogs(limit = 200) {
+      const tg = await client();
+      const out: TgDialog[] = [];
+      for await (const dialog of tg.iterDialogs({ limit, archived: "keep" })) {
+        out.push(toDialog(dialog.peer, dialog.unreadCount, dialog.lastMessage?.date.getTime() ?? null));
+      }
+      return out;
+    },
+  };
+}
+
+// ── mapping ──────────────────────────────────────────────────────────────────
+
+function fail(message: string): never {
+  throw new Error(message);
+}
+
+function deviceModel(): string {
+  const ua = navigator.userAgent;
+  const browser = /Edg\//.test(ua)
+    ? "Edge"
+    : /Chrome\//.test(ua)
+      ? "Chrome"
+      : /Firefox\//.test(ua)
+        ? "Firefox"
+        : /Safari\//.test(ua)
+          ? "Safari"
+          : "Browser";
+  const os = /Android/.test(ua)
+    ? "Android"
+    : /iPhone|iPad/.test(ua)
+      ? "iOS"
+      : /Windows/.test(ua)
+        ? "Windows"
+        : /Mac/.test(ua)
+          ? "macOS"
+          : /Linux/.test(ua)
+            ? "Linux"
+            : "Web";
+  return `Shinduk · ${browser} on ${os}`;
+}
+
+function toUser(user: User): TgUser {
+  return {
+    id: user.id,
+    firstName: user.firstName,
+    lastName: user.lastName,
+    username: user.username,
+    phone: user.phoneNumber,
+    premium: user.isPremium,
+  };
+}
+
+function toSentCode(
+  phone: string,
+  sent: { type: string; phoneCodeHash: string; length: number; timeout: number },
+): SentCode {
+  const kinds: Record<string, SentCodeKind> = { app: "app", sms: "sms", call: "call", email: "email" };
+  return {
+    phone,
+    phoneCodeHash: sent.phoneCodeHash,
+    kind: kinds[sent.type] ?? "other",
+    length: sent.length || null,
+    timeout: sent.timeout || null,
+  };
+}
+
+function asDocument(msg: Message): RawDocument | null {
+  const media = msg.media;
+  if (!media) return null;
+  return "fileName" in media && "getThumbnail" in media ? (media as RawDocument) : null;
+}
+
+function toDocument(msg: Message, topicId: number | null): TgDocument | null {
+  const media = asDocument(msg);
+  if (!media) return null;
+  return {
+    chatId: msg.chat.id,
+    messageId: msg.id,
+    topicId,
+    date: msg.date.getTime(),
+    fileName: media.fileName,
+    mime: media.mimeType,
+    size: media.fileSize ?? 0,
+    caption: msg.text,
+    hasThumb: media.thumbnails.length > 0,
+  };
+}
+
+function toDialog(peer: Peer, unread: number, lastDate: number | null): TgDialog {
+  if (peer.type === "user") {
+    return {
+      id: peer.id,
+      title: peer.isSelf ? "Saved Messages" : [peer.firstName, peer.lastName].filter(Boolean).join(" "),
+      kind: peer.isSelf ? "saved" : peer.isBot ? "bot" : "user",
+      unread,
+      lastDate,
+    };
+  }
+  return {
+    id: peer.id,
+    title: peer.title,
+    kind: peer.chatType === "channel" ? "channel" : "group",
+    unread,
+    lastDate,
+  };
+}

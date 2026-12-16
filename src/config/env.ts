@@ -11,6 +11,24 @@ import { RENDER_MODES } from "./schema.ts";
  */
 const publicSchema = z.object({
   NEXT_PUBLIC_SITE_URL: z.url().optional(),
+  /**
+   * Telegram app credentials from my.telegram.org. Every Telegram client ships
+   * these inside the app (they identify the app, not a user), so they are public.
+   */
+  NEXT_PUBLIC_TELEGRAM_API_ID: z.coerce.number().int().positive().optional(),
+  NEXT_PUBLIC_TELEGRAM_API_HASH: z
+    .string()
+    .regex(/^[0-9a-f]{32}$/)
+    .optional(),
+  /** "1" connects to Telegram's test servers (development and e2e tests). */
+  NEXT_PUBLIC_TELEGRAM_TEST_MODE: z.enum(["0", "1"]).default("0"),
+  /** Share/invite relay (Cloudflare Worker), without a trailing slash. */
+  NEXT_PUBLIC_RELAY_URL: z.url().optional(),
+  /** Username of the share bot, without "@". */
+  NEXT_PUBLIC_SHARE_BOT: z
+    .string()
+    .regex(/^[A-Za-z0-9_]{5,32}$/)
+    .default("shinduk_cloud_bot"),
 });
 
 const buildSchema = z.object({
@@ -24,6 +42,11 @@ const serverSchema = z.object({
 
 export const publicEnv = publicSchema.parse({
   NEXT_PUBLIC_SITE_URL: process.env.NEXT_PUBLIC_SITE_URL || undefined,
+  NEXT_PUBLIC_TELEGRAM_API_ID: process.env.NEXT_PUBLIC_TELEGRAM_API_ID || undefined,
+  NEXT_PUBLIC_TELEGRAM_API_HASH: process.env.NEXT_PUBLIC_TELEGRAM_API_HASH || undefined,
+  NEXT_PUBLIC_TELEGRAM_TEST_MODE: process.env.NEXT_PUBLIC_TELEGRAM_TEST_MODE || undefined,
+  NEXT_PUBLIC_RELAY_URL: process.env.NEXT_PUBLIC_RELAY_URL || undefined,
+  NEXT_PUBLIC_SHARE_BOT: process.env.NEXT_PUBLIC_SHARE_BOT || undefined,
 });
 
 export const buildEnv = buildSchema.parse({

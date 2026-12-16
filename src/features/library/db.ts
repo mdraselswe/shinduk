@@ -1,0 +1,102 @@
+import Dexie, { type EntityTable } from "dexie";
+import type { ActivityEntry, FileEntry, QueueItem, Source, SourceHandle } from "./types";
+
+/**
+ * The local index (ADR 0008). Everything the UI shows is read from here, so
+ * browsing is instant and works offline; Telegram is only touched to move bytes.
+ */
+export class LibraryDb extends Dexie {
+  files!: EntityTable<FileEntry, "id">;
+  sources!: EntityTable<Source, "id">;
+  handles!: EntityTable<SourceHandle, "sourceId">;
+  queue!: EntityTable<QueueItem, "id">;
+  activity!: EntityTable<ActivityEntry, "id">;
+  meta!: EntityTable<{ key: string; value: unknown }, "key">;
+  thumbs!: EntityTable<{ fileId: string; blob: Blob; at: number }, "fileId">;
+
+  constructor(name: string) {
+    super(name);
+    this.version(1).stores({
+      files:
+        "id, sourceId, [sourceId+path], hash, quick, kind, date, size, uploadedAt, trashedAt, favorite, vault",
+      sources: "id, kind, createdAt",
+      handles: "sourceId",
+      queue: "id, state, sourceId, [sourceId+path], createdAt",
+      activity: "++id, at, kind",
+      meta: "key",
+      thumbs: "fileId, at",
+    });
+  }
+}
+
+let db: LibraryDb | null = null;
+let dbOwner: number | null = null;
+
+/** One database per Telegram account, so two people sharing a browser never see each other's index. */
+export function libraryDb(userId?: number): LibraryDb {
+  if (userId !== undefined && userId !== dbOwner) {
+    db?.close();
+    db = new LibraryDb(`shinduk-library-${String(userId)}`);
+    dbOwner = userId;
+  }
+  if (!db) throw new Error("Library is not open: sign in first");
+  return db;
+}
+
+export function hasLibraryDb(): boolean {
+  return db !== null;
+}
+
+export async function closeLibraryDb(options: { delete?: boolean } = {}): Promise<void> {
+  if (!db) return;
+  const current = db;
+  db = null;
+  dbOwner = null;
+  if (options.delete) await current.delete();
+  else current.close();
+}
+
+// ── meta helpers ─────────────────────────────────────────────────────────────
+
+export const META = {
+  libraryChatId: "libraryChatId",
+  systemTopicId: "systemTopicId",
+  vaultTopicId: "vaultTopicId",
+  phoneTopicId: "phoneTopicId",
+  lastBackupAt: "lastBackupAt",
+  lastBackupMessageId: "lastBackupMessageId",
+  dirtySince: "dirtySince",
+  vaultKeys: "vaultKeys",
+  lastPhoneBackupAt: "lastPhoneBackupAt",
+  inviteCode: "inviteCode",
+  premium: "premium",
+} as const;
+
+export async function getMeta<T>(key: string): Promise<T | undefined> {
+  const row = await libraryDb().meta.get(key);
+  return row?.value as T | undefined;
+}
+
+export async function setMeta(key: string, value: unknown): Promise<void> {
+  await libraryDb().meta.put({ key, value });
+}
+
+export async function logActivity(entry: Omit<ActivityEntry, "id" | "at">): Promise<void> {
+  const table = libraryDb().activity;
+  await table.add({ ...entry, at: Date.now() });
+  // Keep the log small.
+  const count = await table.count();
+  if (count > 500) {
+    const old = await table
+      .orderBy("at")
+      .limit(count - 500)
+      .primaryKeys();
+    await table.bulkDelete(old);
+  }
+}
+
+/** Marks the index as changed so the backup scheduler uploads a new snapshot. */
+export async function markDirty(): Promise<void> {
+  const since = await getMeta<number>(META.dirtySince);
+  if (!since) await setMeta(META.dirtySince, Date.now());
+}

@@ -9,14 +9,16 @@ import { designSchema, type DesignConfig } from "./schema.ts";
  * /dev/directions, then add the project's own fonts, colours and signature.
  */
 const design: DesignConfig = {
-  radius: "0.625rem",
+  // Shinduk "Brass & Teak": soft 14px corners, hairline lines, gentle layered
+  // shadows, warm paper greys and a faint grain, like an heirloom chest.
+  radius: "0.875rem",
   controlShape: "rounded",
   border: "hairline",
-  elevation: "flat",
+  elevation: "soft",
   density: "comfortable",
   motion: "smooth",
-  texture: "none",
-  neutral: { hue: 0, chroma: 0 },
+  texture: "grain",
+  neutral: { hue: 85, chroma: 0.012 },
 };
 
 export const designConfig = designSchema.parse(design);

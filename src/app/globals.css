@@ -11,6 +11,8 @@
   --font-sans: var(--font-latin), var(--font-bengali), ui-sans-serif, system-ui, sans-serif;
   --font-heading: var(--font-latin-heading), var(--font-bengali), ui-sans-serif, system-ui, sans-serif;
   --font-mono: var(--font-latin-mono), ui-monospace, SFMono-Regular, monospace;
+  --color-highlight: var(--highlight);
+  --color-highlight-foreground: var(--highlight-foreground);
   --color-success: var(--success);
   --color-success-foreground: var(--success-foreground);
   --color-warning: var(--warning);
@@ -74,6 +76,8 @@
   --accent-foreground: oklch(0.205 var(--nc, 0) var(--nh, 0));
   --destructive: oklch(0.577 0.245 27.325);
   /* Status colours: badges, alerts, toasts. Text on them uses the -foreground token. */
+  --highlight: var(--brand-highlight, oklch(0.7 0.12 75));
+  --highlight-foreground: oklch(0.22 0.04 70);
   --success: oklch(0.52 0.14 150);
   --success-foreground: oklch(0.985 var(--nc, 0) var(--nh, 0));
   --warning: oklch(0.8 0.16 80);
@@ -116,6 +120,8 @@
   --accent: oklch(0.269 var(--nc, 0) var(--nh, 0));
   --accent-foreground: oklch(0.985 var(--nc, 0) var(--nh, 0));
   --destructive: oklch(0.704 0.191 22.216);
+  --highlight: var(--brand-highlight-dark, oklch(0.8 0.11 80));
+  --highlight-foreground: oklch(0.2 0.04 70);
   --success: oklch(0.72 0.15 150);
   --success-foreground: oklch(0.2 0.04 150);
   --warning: oklch(0.82 0.15 80);
@@ -658,4 +664,14 @@ svg.lucide {
   ::view-transition-new(*) {
     animation: none !important;
   }
+}
+
+/* Shinduk: dark surfaces lean teal-ink (the page background) instead of the warm paper neutral. */
+.dark {
+  --card: oklch(0.205 0.017 212);
+  --popover: oklch(0.215 0.018 212);
+  --secondary: oklch(0.26 0.02 206);
+  --muted: oklch(0.25 0.018 206);
+  --accent: oklch(0.275 0.024 200);
+  --sidebar: oklch(0.185 0.016 212);
 }

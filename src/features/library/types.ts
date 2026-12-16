@@ -1,0 +1,113 @@
+import type { FileKind } from "./kinds";
+
+/** Where a file came from: a PC folder, a phone pick, the vault, a linked chat. */
+export type SourceKind = "folder" | "device" | "vault" | "linked";
+
+export interface RemotePart {
+  /** Telegram chat (the library supergroup, or a linked chat) */
+  chatId: number;
+  messageId: number;
+  size: number;
+}
+
+export interface FileEntry {
+  id: string;
+  sourceId: string;
+  /** Relative path inside the source, POSIX style. For vault files this is encrypted at rest. */
+  path: string;
+  name: string;
+  size: number;
+  mime: string;
+  kind: FileKind;
+  modifiedAt: number;
+  takenAt: number | null;
+  /** effectiveDate(): capture date if plausible, else modified time. Indexed for the timeline. */
+  date: number;
+  /** SHA-256 of the whole file, base64url */
+  hash: string | null;
+  /** size + first/last 64 KiB fingerprint, base64url */
+  quick: string;
+  parts: RemotePart[];
+  vault: boolean;
+  uploadedAt: number;
+  trashedAt: number | null;
+  favorite: boolean;
+  /** Photo/video width and height, when known. */
+  width?: number;
+  height?: number;
+  /** Video/audio duration in seconds, when known. */
+  duration?: number;
+}
+
+export interface Source {
+  id: string;
+  kind: SourceKind;
+  label: string;
+  /** Forum topic (top message id) in the library supergroup */
+  topicId: number | null;
+  createdAt: number;
+  lastScanAt: number | null;
+  autoSync: boolean;
+  excludes: string[];
+  /** For linked chats: the chat they mirror. */
+  chatId?: number;
+}
+
+/** Folder handles can't be serialised into the index backup, so they live in their own table. */
+export interface SourceHandle {
+  sourceId: string;
+  handle: FileSystemDirectoryHandle;
+}
+
+export type QueueState = "queued" | "reading" | "uploading" | "paused" | "done" | "failed" | "skipped";
+
+export interface QueueItem {
+  id: string;
+  sourceId: string;
+  path: string;
+  name: string;
+  size: number;
+  lastModified: number;
+  state: QueueState;
+  /** bytes uploaded so far (all parts) */
+  uploaded: number;
+  attempts: number;
+  error: string | null;
+  createdAt: number;
+  updatedAt: number;
+  /** Files picked on a phone have no folder handle; we keep the File itself (IndexedDB stores Blobs). */
+  blob?: File;
+  /** When set, this upload replaces a changed file. */
+  replaces?: string;
+  /** Result once done. */
+  fileId?: string;
+  skipReason?: "duplicate" | "excluded" | "unchanged";
+}
+
+export interface ActivityEntry {
+  id?: number;
+  at: number;
+  kind: "upload" | "delete" | "restore" | "share" | "scan" | "vault" | "error" | "signin";
+  text: string;
+  count?: number;
+}
+
+/** What gets backed up to Telegram so a new device can restore the library. */
+export interface IndexSnapshot {
+  format: "shinduk-index";
+  version: 1;
+  exportedAt: number;
+  libraryChatId: number;
+  sources: Source[];
+  files: FileEntry[];
+  vault: VaultKeys | null;
+}
+
+export interface VaultKeys {
+  /** PBKDF2 salt, base64url */
+  salt: string;
+  iterations: number;
+  byPassword: { iv: string; data: string };
+  byRecovery: { iv: string; data: string };
+  createdAt: number;
+}

@@ -6,11 +6,12 @@ import { siteSchema, type SiteConfig } from "./schema.ts";
  * Fonts: src/config/fonts.ts · UI text: src/i18n/messages · page content: src/content.
  */
 const site: SiteConfig = {
-  name: "Next Starter",
-  shortName: "Starter",
+  name: "Shinduk",
+  shortName: "Shinduk",
   /** Web app manifest and package description. Page meta text is `meta.description` in each language file. */
-  description: "A strict, configurable Next.js starter with static and server modes.",
-  url: "https://example.com",
+  description:
+    "Organised, private backup of your PC and phone files in your own Telegram cloud: folders, a photo timeline, original quality, sharing and a locked vault.",
+  url: "https://shinduk.shojashapta.com",
   i18n: {
     defaultLocale: "bn",
     locales: ["bn", "en"],
@@ -18,22 +19,23 @@ const site: SiteConfig = {
     currency: "BDT",
   },
   render: "static",
-  renderLocked: false,
-  host: "vercel",
-  privatePaths: ["/account", "/dashboard", "/admin", "/api", "/auth"],
+  renderLocked: true,
+  host: "other",
+  privatePaths: ["/app"],
   theme: {
     defaultMode: "system",
-    primary: { light: "oklch(0.55 0.2 264)", dark: "oklch(0.72 0.16 264)" },
-    primaryForeground: { light: "oklch(0.985 0 0)", dark: "oklch(0.18 0.02 264)" },
-    background: { light: "#ffffff", dark: "#0b0b0f" },
+    primary: { light: "oklch(0.5 0.085 196)", dark: "oklch(0.8 0.1 186)" },
+    primaryForeground: { light: "oklch(0.985 0.006 85)", dark: "oklch(0.2 0.03 200)" },
+    background: { light: "#fbf8f1", dark: "#0e1517" },
+    highlight: { light: "oklch(0.7 0.12 75)", dark: "oklch(0.8 0.11 80)" },
   },
   contact: {
-    email: "hello@example.com",
+    email: "mdraselswe@gmail.com",
   },
-  socials: [{ kind: "github", url: "https://github.com" }],
+  socials: [{ kind: "github", url: "https://github.com/mdraselswe/shinduk" }],
   seo: {
-    title: "Next Starter",
-    keywords: ["next.js", "starter"],
+    title: "Shinduk — your files, safe in your own Telegram cloud",
+    keywords: ["telegram backup", "telegram cloud storage", "photo backup", "file backup", "শিন্দুক", "ব্যাকআপ"],
   },
 };
 

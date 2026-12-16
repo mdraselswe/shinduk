@@ -125,7 +125,8 @@ if (features.pwa) {
   const sw = readFileSync(path.resolve("scripts/sw.template.js"), "utf8")
     .replace("__VERSION__", version)
     .replace("__PRECACHE__", JSON.stringify(all.map(urlFor)))
-    .replace("__PRIVATE__", JSON.stringify(privatePathVariants()));
+    .replace("__PRIVATE__", JSON.stringify(privatePathVariants()))
+    .replace("__SHELL_PRIVATE__", "true");
   writeFileSync(path.join(OUT, "sw.js"), sw);
   process.stdout.write(`postbuild: sw.js precaches ${all.length} files (version ${version})\n`);
 }
