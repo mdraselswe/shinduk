@@ -16,3 +16,12 @@ What the starter does, and what each project adds.
 - **Auth.** Short sessions, rate limits on sign-in and OTP, re-auth for sensitive actions. Authorise on the server for every request (and in the database with row-level security where available), never only in the UI.
 - **Audit log** for sensitive data (health, money): who read or changed what, when.
 - **Dependencies** stay current automatically (docs/updating.md).
+
+## Shinduk specifics
+
+- **Telegram session** lives only in this browser's IndexedDB (`shinduk-session`); Shinduk has no server that could leak it. Sign-out logs the session out at Telegram and deletes the database; "erase" also deletes the local index.
+- **One tab works at a time** (`navigator.locks`), so two tabs never upload the same file twice.
+- **Vault:** AES-256-GCM in 1 MiB chunks; the key is wrapped by a PBKDF2 (600 000 rounds) password key and by an HKDF recovery key. Names are encrypted; no hash or thumbnail is stored for vault files. Auto-lock after 10 minutes.
+- **Share links:** encrypted in the browser with a fresh key that exists only in the link's `#fragment` (never sent to a server). The relay stores only encrypted pieces' Telegram file ids, an owner-secret hash and expiry; KV entries expire with the link.
+- **CSP:** per-page meta with script hashes; `connect-src` limited to this site, `*.web.telegram.org` and the relay; no third-party scripts, no analytics.
+- **Local files are never deleted** automatically. "Free up space" re-hashes each file, lists only exact backed-up copies, and needs the typed word DELETE.

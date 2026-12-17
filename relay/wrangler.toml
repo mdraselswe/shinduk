@@ -1,0 +1,16 @@
+# Shinduk share relay: a free Cloudflare Worker + KV. See relay/README.md.
+name = "shinduk-relay"
+main = "src/index.ts"
+compatibility_date = "2026-12-01"
+workers_dev = true
+
+[vars]
+ALLOWED_ORIGINS = "https://shinduk.shojashapta.com,http://localhost:3000"
+
+# Create it once with `npx wrangler kv namespace create KV` and paste the id here.
+[[kv_namespaces]]
+binding = "KV"
+id = "REPLACE_WITH_KV_NAMESPACE_ID"
+
+# Secrets (never in this file): BOT_TOKEN, WEBHOOK_SECRET, ADMIN_TOKEN
+#   npx wrangler secret put BOT_TOKEN

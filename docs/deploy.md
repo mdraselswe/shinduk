@@ -1,38 +1,44 @@
 # Deploy
 
-Pick the host once: `pnpm mode <static|server> [--lock] --host <vercel|cloudflare|other>`. It writes the host's config file; then connect the repo in the host's dashboard (you sign in yourself).
+Shinduk is a static site (`site.render = "static"`, locked). The build output in `out/` runs on any static host; production is the existing shared hosting at **shinduk.shojashapta.com** (Apache, so the generated `out/.htaccess` applies). Share links need the free relay Worker ([relay/README.md](../relay/README.md)).
 
-| Host       | Static mode                                                                      | Server mode                                               |
-| ---------- | -------------------------------------------------------------------------------- | --------------------------------------------------------- |
-| Vercel     | `vercel.json` serves `out/` with security headers. Hobby plan: non-commercial    | Vercel's Next.js integration (no file). Commercial: Pro   |
-| Cloudflare | `wrangler.jsonc` serves `out/` as Workers static assets; headers from `_headers` | OpenNext adapter (below). Free plan allows commercial use |
-| Other      | Upload `out/` to any static host                                                 | Any Node host: `pnpm build && pnpm start`                 |
+## 1. Build
 
-Set `NEXT_PUBLIC_SITE_URL` on the host if it differs from `site.url`.
+Set the production values in `.env.production.local` (never committed):
 
-## Cloudflare, static
+```sh
+NEXT_PUBLIC_SITE_URL=https://shinduk.shojashapta.com
+NEXT_PUBLIC_TELEGRAM_API_ID=…
+NEXT_PUBLIC_TELEGRAM_API_HASH=…
+NEXT_PUBLIC_TELEGRAM_TEST_MODE=0
+NEXT_PUBLIC_RELAY_URL=https://shinduk-relay.<you>.workers.dev
+NEXT_PUBLIC_SHARE_BOT=shinduk_cloud_bot
+```
 
-1. `pnpm mode static --host cloudflare`
-2. Cloudflare dashboard → Workers & Pages → Create → Import a repository. Build command `pnpm build`, deploy command `npx wrangler deploy`.
+The API id and hash end up in the browser bundle by design: every Telegram web client ships them. Keep the bot token only in the Worker's secrets.
 
-## Cloudflare, server (OpenNext)
+```sh
+pnpm build
+```
 
-Check first that the current OpenNext release supports this Next.js major and Cache Components (its README and changelog); if not, use a Node host until it does.
+`out/` now holds the site, `sw.js`, `manifest.webmanifest`, the icons, and `.htaccess` (HTTPS redirect, `application/wasm` type, security headers, caching). Each page carries its own Content-Security-Policy meta tag (`scripts/csp.ts`) with the hashes of its inline scripts; `connect-src` allows only this site, Telegram's web servers and the relay.
 
-1. `pnpm mode server --lock --host cloudflare` (writes `wrangler.jsonc` for `.open-next/`).
-2. `pnpm add -D @opennextjs/cloudflare wrangler`
-3. Add `open-next.config.ts`:
+## 2. Hosting (subdomain on the existing account)
 
-   ```ts
-   import { defineCloudflareConfig } from "@opennextjs/cloudflare";
-   export default defineCloudflareConfig();
-   ```
+1. In the hosting panel (cPanel or similar), add the subdomain `shinduk.shojashapta.com` with its own document root (e.g. `~/shinduk.shojashapta.com/`). Keep the other app's folder untouched.
+2. DNS: at the domain's registrar/DNS host, add `shinduk` as an `A` record to the hosting server's IP (or a `CNAME` to the main host name, whichever the panel tells you).
+3. Turn on free SSL for the subdomain (AutoSSL / Let's Encrypt in the panel).
+4. Upload the **contents** of `out/` to the document root, including the hidden `.htaccess`. File Manager → upload a zip → extract works well.
 
-4. Scripts: `"preview": "opennextjs-cloudflare build && opennextjs-cloudflare preview"`, `"deploy": "opennextjs-cloudflare build && opennextjs-cloudflare deploy"`. Add `.open-next/` to `.gitignore`.
-5. Build in CI or Cloudflare's build (Linux). OpenNext's build is not supported on plain Windows; use WSL locally if you need `preview`.
-6. Free Workers plan: the compressed worker must stay under the size limit (3 MB at the time of writing). Check the size `wrangler deploy --dry-run` prints after big dependencies.
+Updating later: build again and replace the files. The service worker picks up the new version on the next visit.
+
+## 3. Relay
+
+Follow [relay/README.md](../relay/README.md): create the KV namespace, set the three secrets, `wrangler deploy`, call `setWebhook`, then create invite codes. Put the Worker URL in `NEXT_PUBLIC_RELAY_URL` and rebuild.
 
 ## After the first deploy
 
-- Open `/robots.txt`, `/sitemap.xml`, `/manifest.webmanifest` on the real domain.
-- Check the response headers (`curl -I https://…`) include the security headers.
+- `curl -I https://shinduk.shojashapta.com/` shows the security headers and `http://` redirects to `https://`.
+- `/manifest.webmanifest` and `/sw.js` load; Chrome → Install works; on Android the app appears in the share sheet.
+- Sign in, back up a small folder, open a photo, make a share link and open it in a private window.
+- `/robots.txt` disallows `/app/`.

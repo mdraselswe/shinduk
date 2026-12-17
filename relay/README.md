@@ -1,0 +1,60 @@
+# Shinduk share relay
+
+A tiny Cloudflare Worker (free plan) that makes share links work for people
+without Shinduk. It never sees a file's contents or name: the browser encrypts
+everything and the key stays in the link's `#fragment`.
+
+What it does:
+
+- `POST /api/shares` — a signed-in Shinduk user (with a beta invite) registers a share.
+- The user's browser sends the encrypted pieces to the bot (`@shinduk_cloud_bot`) with
+  the caption `shk-share:<id>:<n>`; Telegram calls `POST /tg/webhook` and the Worker
+  keeps each piece's bot file id in KV (`piece:<id>:<n>`).
+- `GET /api/shares/<id>`, `POST …/start`, `GET …/piece/<n>` — the public `/s/` page
+  downloads the pieces (≤ 19 MB each, the Bot API limit) and decrypts them in the browser.
+- `POST /api/invites` (admin) and `POST /api/invites/redeem` — the invite-only beta.
+
+Everything expires on its own (KV TTL = the link's expiry).
+
+## Deploy (once)
+
+Needs a free Cloudflare account and Node. From this folder:
+
+```sh
+npx wrangler login
+npx wrangler kv namespace create KV        # paste the id into wrangler.toml
+npx wrangler secret put BOT_TOKEN          # from @BotFather
+npx wrangler secret put WEBHOOK_SECRET     # any long random string
+npx wrangler secret put ADMIN_TOKEN        # another long random string, for invites
+npx wrangler deploy                        # prints https://shinduk-relay.<you>.workers.dev
+```
+
+Point the bot at the Worker (one request, `max_connections=1` keeps piece
+messages in order):
+
+```sh
+curl "https://api.telegram.org/bot<BOT_TOKEN>/setWebhook" \
+  --data-urlencode "url=https://shinduk-relay.<you>.workers.dev/tg/webhook" \
+  --data-urlencode "secret_token=<WEBHOOK_SECRET>" \
+  --data-urlencode "max_connections=1" \
+  --data-urlencode 'allowed_updates=["message"]'
+```
+
+Then set `NEXT_PUBLIC_RELAY_URL=https://shinduk-relay.<you>.workers.dev` for the
+app build and rebuild.
+
+## Invites
+
+```sh
+curl -X POST "https://shinduk-relay.<you>.workers.dev/api/invites" \
+  -H "Authorization: Bearer <ADMIN_TOKEN>" -H "Content-Type: application/json" \
+  -d '{"count": 5, "maxUses": 1, "note": "friends"}'
+```
+
+Each code (`SHK-XXXX-XXXX`) works for one Telegram account per use; the same
+account can enter it again on another device.
+
+## Local development
+
+`npx wrangler dev` serves it at `http://localhost:8787` (the value in `.env.local`).
+Tests: `pnpm test` from the repo root runs `relay/src/index.test.ts`.
