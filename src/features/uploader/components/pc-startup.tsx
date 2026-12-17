@@ -1,0 +1,70 @@
+"use client";
+
+import { Check, Copy, MonitorCheck } from "lucide-react";
+import { toast } from "sonner";
+import { Button } from "@/components/ui/button";
+import { InstallLink } from "@/features/pwa";
+import { useMounted } from "@/hooks/use-mounted";
+import { useT } from "@/i18n/client";
+import { phonePlatform } from "../platform";
+import { canPickFolders } from "../sources";
+
+function installedApp(): boolean {
+  return ["standalone", "window-controls-overlay", "minimal-ui"].some(
+    (mode) => window.matchMedia(`(display-mode: ${mode})`).matches,
+  );
+}
+
+/**
+ * PC only: make backups start with the computer. Chrome and Edge can start an
+ * installed app at sign-in; a page can't switch that on, so we show the steps.
+ */
+export function PcStartup() {
+  const t = useT();
+  const mounted = useMounted();
+  if (!mounted || phonePlatform() !== "other" || !canPickFolders()) return null;
+  const installed = installedApp();
+  const edge = /Edg\//.test(navigator.userAgent);
+  const appsUrl = edge ? "edge://apps" : "chrome://apps";
+
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(appsUrl);
+      toast.success(t("pcStartup.copied"));
+    } catch {
+      toast(appsUrl);
+    }
+  };
+
+  return (
+    <details className="group rounded-xl border bg-card text-sm">
+      <summary className="flex cursor-pointer list-none items-center gap-2 rounded-xl px-4 py-3 font-medium focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none [&::-webkit-details-marker]:hidden">
+        <MonitorCheck aria-hidden="true" className="size-4 text-primary" />
+        <span className="mr-auto">{t("pcStartup.title")}</span>
+      </summary>
+      <ol className="grid list-decimal gap-2 px-4 pb-4 pl-9 text-pretty text-muted-foreground marker:text-primary">
+        <li>
+          {installed ? (
+            <span className="inline-flex items-center gap-1.5 text-success">
+              <Check aria-hidden="true" className="size-4" />
+              {t("pcStartup.installed")}
+            </span>
+          ) : (
+            <>
+              {t("pcStartup.install")}{" "}
+              <InstallLink className="font-medium text-primary underline-offset-4 hover:underline" />
+            </>
+          )}
+        </li>
+        <li>
+          {t(edge ? "pcStartup.edge" : "pcStartup.chrome", { url: appsUrl })}{" "}
+          <Button variant="outline" size="xs" onClick={() => void copy()}>
+            <Copy aria-hidden="true" />
+            {t("pcStartup.copy", { url: appsUrl })}
+          </Button>
+        </li>
+        <li>{t("pcStartup.keep")}</li>
+      </ol>
+    </details>
+  );
+}

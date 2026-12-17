@@ -37,7 +37,9 @@ import {
 } from "../sources";
 import { phonePlatform } from "../platform";
 import { useUploadEngine } from "../use-upload-engine";
+import { BackupStatus } from "./backup-status";
 import { FreeSpaceDialog } from "./free-space-dialog";
+import { PcStartup } from "./pc-startup";
 import { PhoneGuide } from "./phone-guide";
 import { SourceCard, type SourceStats } from "./source-card";
 
@@ -46,6 +48,7 @@ interface Overview {
   stats: Record<string, SourceStats>;
   queue: QueueItem[];
   counts: { waiting: number; failed: number; finished: number };
+  lastUploadAt: number | null;
 }
 
 async function loadOverview(): Promise<Overview> {
@@ -55,8 +58,10 @@ async function loadOverview(): Promise<Overview> {
     db.queue.toArray(),
   ]);
   const stats: Record<string, SourceStats> = {};
+  let lastUploadAt: number | null = null;
   await db.files.each((f) => {
     if (f.trashedAt) return;
+    if (!f.vault && (lastUploadAt === null || f.uploadedAt > lastUploadAt)) lastUploadAt = f.uploadedAt;
     const s = (stats[f.sourceId] ??= { files: 0, bytes: 0 });
     s.files += 1;
     s.bytes += f.size;
@@ -82,6 +87,7 @@ async function loadOverview(): Promise<Overview> {
     stats,
     queue: queue.slice(0, 150),
     counts,
+    lastUploadAt,
   };
 }
 
@@ -117,6 +123,7 @@ export function UploadScreen() {
       stats: {},
       queue: [],
       counts: { waiting: 0, failed: 0, finished: 0 },
+      lastUploadAt: null,
     },
     { tables: ["files", "sources", "queue"], throttleMs: 1000 },
   );
@@ -238,6 +245,15 @@ export function UploadScreen() {
     <div className="mx-auto max-w-5xl">
       <ScreenHeader title={t("upload.title")} sub={t("upload.sub")} />
 
+      <BackupStatus
+        sources={data.sources}
+        health={{
+          waiting: data.counts.waiting,
+          failed: data.counts.failed,
+          lastFinishedAt: data.lastUploadAt,
+        }}
+      />
+
       <section
         aria-label={t("upload.drop")}
         onDragOver={(e) => {
@@ -309,7 +325,7 @@ export function UploadScreen() {
           onChange={(e) => void onPick(false)(e)}
           {...({ webkitdirectory: "" } as Record<string, string>)}
         />
-        {platform !== "other" ? <PhoneGuide platform={platform} /> : null}
+        {platform !== "other" ? <PhoneGuide platform={platform} /> : <PcStartup />}
       </section>
 
       <section aria-labelledby="sources-h" className="mb-10">
