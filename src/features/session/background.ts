@@ -4,27 +4,38 @@ import { listenForRangeRequests } from "@/features/files";
 import { backupIndex, getMeta, libraryDb, META } from "@/features/library";
 import { folderPermission, scanFolderSource, uploadEngine, watchFolder } from "@/features/uploader";
 import { vaultCipher } from "@/features/vault";
+import { isLeader } from "./session-store";
 
 /**
- * Work the leader tab does while Shinduk is open: run the upload queue, keep
- * synced folders up to date, save the index to Telegram after changes, and
- * answer video range requests from the service worker.
+ * Work the leader tab does while Shinduk is open: keep synced folders up to
+ * date, save the index to Telegram after changes, and answer video range
+ * requests from the service worker. The upload queue runs from startQueueWatch.
  */
 
 const BACKUP_DELAY = 60_000;
 const RESCAN_EVERY = 15 * 60_000;
 
-export function startBackground(): () => void {
+/**
+ * Runs in every tab: keeps the upload queue moving. The leader tab always may;
+ * another tab only while it is on screen, so a leader frozen in the background
+ * (phones freeze hidden tabs) never leaves files waiting.
+ */
+export function startQueueWatch(): () => void {
   const stops: (() => void)[] = [];
   uploadEngine.setVaultProvider(vaultCipher);
-  stops.push(listenForRangeRequests());
-
   const kick = () => {
-    if (navigator.onLine) uploadEngine.kick();
+    if (navigator.onLine && (isLeader() || document.visibilityState === "visible")) uploadEngine.kick();
   };
   kick();
   window.addEventListener("online", kick);
   stops.push(() => window.removeEventListener("online", kick));
+
+  // A phone that slept or switched apps froze the page: carry on when it is back.
+  const onVisible = () => {
+    if (document.visibilityState === "visible") kick();
+  };
+  document.addEventListener("visibilitychange", onVisible);
+  stops.push(() => document.removeEventListener("visibilitychange", onVisible));
 
   // New queue items (from any tab) start the engine.
   const onQueued = () => {
@@ -32,6 +43,35 @@ export function startBackground(): () => void {
   };
   libraryDb().queue.hook("creating", onQueued);
   stops.push(() => libraryDb().queue.hook("creating").unsubscribe(onQueued));
+
+  // And now and then, in case a start was missed.
+  const queueTimer = setInterval(() => {
+    if (uploadEngine.getSnapshot().running) return;
+    void libraryDb()
+      .queue.where("state")
+      .anyOf("queued", "reading", "uploading")
+      .count()
+      .then((waiting) => {
+        if (waiting) kick();
+      })
+      .catch(() => undefined);
+  }, 20_000);
+  stops.push(() => clearInterval(queueTimer));
+
+  const beforeUnload = (event: BeforeUnloadEvent) => {
+    if (uploadEngine.getSnapshot().active.length > 0) event.preventDefault();
+  };
+  window.addEventListener("beforeunload", beforeUnload);
+  stops.push(() => window.removeEventListener("beforeunload", beforeUnload));
+
+  return () => {
+    for (const stop of stops) stop();
+  };
+}
+
+export function startBackground(): () => void {
+  const stops: (() => void)[] = [];
+  stops.push(listenForRangeRequests());
 
   const backupTimer = setInterval(() => {
     void (async () => {
@@ -68,12 +108,6 @@ export function startBackground(): () => void {
       if (stop) stops.push(stop);
     }
   })();
-
-  const beforeUnload = (event: BeforeUnloadEvent) => {
-    if (uploadEngine.getSnapshot().active.length > 0) event.preventDefault();
-  };
-  window.addEventListener("beforeunload", beforeUnload);
-  stops.push(() => window.removeEventListener("beforeunload", beforeUnload));
 
   return () => {
     for (const stop of stops) stop();

@@ -513,4 +513,9 @@ export const bn = {
   "invites.members": "এই কোডে যারা ঢুকেছে",
   "invites.memberUnknown": "টেলিগ্রাম আইডি {id}",
   "invites.joined": "ঢুকেছে {when}",
+  "upload.folderHint":
+    "অ্যান্ড্রয়েডে মূল স্টোরেজ, Download আর Android/data ফোল্ডার সরাসরি বাছা যায় না (অ্যান্ড্রয়েডের নিয়ম)। ভেতরে ঢুকে একটা ফোল্ডার বাছুন, যেমন DCIM/Camera বা Pictures।",
+  "upload.queueFailed":
+    "ফাইলগুলো যোগ করা যায়নি, সম্ভবত ব্রাউজারের জায়গা ভরে গেছে। একবারে কম ফাইল দিয়ে চেষ্টা করুন।",
+  "upload.err.stalled": "আপলোডের মাঝে সংযোগ থেমে গেছে। আবার চেষ্টা করুন চাপুন; শিন্দুক স্ক্রিনে খোলা রাখুন।",
 } satisfies Messages;

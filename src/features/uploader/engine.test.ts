@@ -1,0 +1,142 @@
+// @vitest-environment node
+import "fake-indexeddb/auto";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import type * as library from "@/features/library";
+import { libraryDb, META, setMeta, type QueueItem } from "@/features/library";
+import { STALL_MS, uploadEngine } from "./engine";
+
+const sendDocument = vi.fn<(input: { signal?: AbortSignal }) => Promise<{ messageId: number }>>();
+
+vi.mock("@/infrastructure/telegram", () => ({
+  telegram: () => ({ sendDocument }),
+  TgAuthError: class TgAuthError extends Error {
+    code = "";
+  },
+}));
+vi.mock("@/features/library", async (importOriginal) => ({
+  ...(await importOriginal<typeof library>()),
+  ensureSourceTopic: () => Promise.resolve(7),
+  markDirty: () => Promise.resolve(),
+  logActivity: () => Promise.resolve(),
+}));
+vi.mock("./media-info", () => ({ readMediaInfo: () => Promise.resolve({}) }));
+vi.mock("./sources", () => ({ fileFromSource: () => Promise.resolve(null) }));
+
+let user = 1;
+
+async function openLibrary() {
+  user += 1;
+  const db = libraryDb(user);
+  await db.sources.put({
+    id: "phone",
+    kind: "device",
+    label: "Phone",
+    topicId: 7,
+    createdAt: 0,
+    lastScanAt: null,
+    autoSync: false,
+    excludes: [],
+  });
+  await setMeta(META.libraryChatId, 100);
+  return db;
+}
+
+function item(name: string, patch: Partial<QueueItem> = {}): QueueItem {
+  const blob = new File([`content of ${name}`], name, { lastModified: 1 });
+  return {
+    id: name,
+    sourceId: "phone",
+    path: name,
+    name,
+    size: blob.size,
+    lastModified: 1,
+    state: "queued",
+    uploaded: 0,
+    attempts: 0,
+    error: null,
+    createdAt: Date.now(),
+    updatedAt: Date.now(),
+    blob,
+    ...patch,
+  };
+}
+
+async function states() {
+  const list = await libraryDb().queue.toArray();
+  return Object.fromEntries(list.map((q) => [q.id, q.state]));
+}
+
+let message = 0;
+const uploaded = () => Promise.resolve({ messageId: (message += 1) });
+
+afterEach(async () => {
+  await vi.waitFor(() => expect(uploadEngine.getSnapshot().running).toBe(false));
+  vi.useRealTimers();
+  sendDocument.mockReset();
+});
+
+describe("upload engine", () => {
+  it("uploads files added while the queue is already running", async () => {
+    const db = await openLibrary();
+    let release = () => undefined as void;
+    sendDocument.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          release = () => resolve({ messageId: 1 });
+        }),
+    );
+    sendDocument.mockImplementation(uploaded);
+    await db.queue.put(item("a.jpg"));
+    uploadEngine.kick();
+    await vi.waitFor(() => expect(sendDocument).toHaveBeenCalledTimes(1));
+
+    // Added (and kicked) while a.jpg is still uploading.
+    await db.queue.bulkPut([item("b.jpg"), item("c.jpg")]);
+    uploadEngine.kick();
+    release();
+
+    await vi.waitFor(async () =>
+      expect(await states()).toEqual({ "a.jpg": "done", "b.jpg": "done", "c.jpg": "done" }),
+    );
+  });
+
+  it("cuts an upload that stops sending and tries it again", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"] });
+    const db = await openLibrary();
+    // First attempt: the phone slept and the call never answers, even when aborted.
+    sendDocument.mockImplementationOnce(() => new Promise(() => undefined));
+    sendDocument.mockImplementation(uploaded);
+    await db.queue.put(item("video.mp4"));
+    uploadEngine.kick();
+    await vi.waitFor(() => expect(sendDocument).toHaveBeenCalledTimes(1));
+
+    await vi.advanceTimersByTimeAsync(STALL_MS + 5000);
+    await vi.waitFor(async () => expect((await states())["video.mp4"]).toBe("done"));
+    expect(sendDocument).toHaveBeenCalledTimes(2);
+    expect(sendDocument.mock.calls[0]?.[0].signal?.aborted).toBe(true);
+  });
+
+  it("leaves an item another open tab is uploading, but takes one a closed tab left", async () => {
+    const db = await openLibrary();
+    sendDocument.mockImplementation(uploaded);
+    await db.queue.bulkPut([
+      item("busy.jpg", { state: "uploading", updatedAt: Date.now() }),
+      item("left.jpg", { state: "uploading", updatedAt: Date.now() - 10 * 60_000 }),
+    ]);
+    uploadEngine.kick();
+    await vi.waitFor(async () => expect((await states())["left.jpg"]).toBe("done"));
+    expect((await states())["busy.jpg"]).toBe("uploading");
+  });
+
+  it("keeps going after one file fails", async () => {
+    const db = await openLibrary();
+    sendDocument.mockRejectedValueOnce(new Error("FILE_PARTS_INVALID"));
+    sendDocument.mockImplementation(uploaded);
+    await db.queue.bulkPut([
+      item("bad.bin", { attempts: 5 }),
+      item("good.jpg", { createdAt: Date.now() + 1 }),
+    ]);
+    uploadEngine.kick();
+    await vi.waitFor(async () => expect(await states()).toEqual({ "bad.bin": "failed", "good.jpg": "done" }));
+  });
+});

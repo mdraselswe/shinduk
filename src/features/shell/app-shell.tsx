@@ -24,7 +24,7 @@ import { ButtonLink } from "@/components/ui/button-link";
 import { Sheet, SheetContent, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 import { site } from "@/config";
 import { ROUTES } from "@/config/routes";
-import { AppGate, startBackground, startSession, useSession } from "@/features/session";
+import { AppGate, startBackground, startQueueWatch, startSession, useSession } from "@/features/session";
 import { useLocale, useT } from "@/i18n/client";
 import type { MessageKey } from "@/i18n";
 import { localeHref } from "@/lib/locale-href";
@@ -65,8 +65,10 @@ export function AppShell({ children }: { children: ReactNode }) {
   const t = useT();
   const state = useSession();
   useEffect(() => startSession(), []);
-  const leader = state.status === "ready" && state.leader;
+  const ready = state.status === "ready";
+  const leader = ready && state.leader;
   useEffect(() => (leader ? startBackground() : undefined), [leader]);
+  useEffect(() => (ready ? startQueueWatch() : undefined), [ready]);
 
   if (state.status !== "ready") return <AppGate state={state} />;
   return (

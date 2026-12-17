@@ -131,7 +131,14 @@ export function UploadScreen() {
   const onPick = (byMonth: boolean) => async (e: ChangeEvent<HTMLInputElement>) => {
     const list = [...(e.target.files ?? [])];
     e.target.value = "";
-    if (list.length) announce(await queueDevice(list, phoneLabel, byMonth));
+    if (!list.length) return;
+    try {
+      announce(await queueDevice(list, phoneLabel, byMonth));
+    } catch (error) {
+      // Usually the browser's storage is full: the picked files are kept until uploaded.
+      console.error("Could not queue files:", error);
+      toast.error(t("upload.queueFailed"));
+    }
   };
 
   const onDrop = async (e: DragEvent) => {
@@ -217,7 +224,10 @@ export function UploadScreen() {
           {dragging ? t("upload.dropActive") : t("upload.drop")}
         </p>
         {!folderApi ? (
-          <p className="text-center text-xs text-muted-foreground">{t("upload.noFolderApi")}</p>
+          <div className="grid gap-1 text-center text-xs text-muted-foreground">
+            <p>{t("upload.noFolderApi")}</p>
+            <p>{t("upload.folderHint")}</p>
+          </div>
         ) : null}
         <input
           ref={photos}
@@ -306,6 +316,7 @@ function errorText(t: ReturnType<typeof useT>, error: string | null): string | n
   if (error === "file-missing" || error === "vault-locked" || error === "auth")
     return t(`upload.err.${error}`);
   if (error.startsWith("flood:")) return t("upload.err.flood", { seconds: error.slice(6) });
+  if (error === "stalled" || error === "timeout") return t("upload.err.stalled");
   return t("upload.err.generic", { error });
 }
 

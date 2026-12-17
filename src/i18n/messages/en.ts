@@ -518,6 +518,11 @@ export const en = {
   "invites.members": "Joined with this code",
   "invites.memberUnknown": "Telegram id {id}",
   "invites.joined": "joined {when}",
+  "upload.folderHint":
+    "On Android, the main storage folder, Download and Android/data can't be picked themselves (Android's rule). Open one and pick a folder inside it, such as DCIM/Camera or Pictures.",
+  "upload.queueFailed":
+    "Couldn't add these files, probably because the phone's browser storage is full. Try fewer at a time.",
+  "upload.err.stalled": "The connection stopped while uploading. Tap Retry; keep Shinduk open on screen.",
 } as const;
 
 export type MessageKey = keyof typeof en;

@@ -54,6 +54,13 @@ type Listener = () => void;
 
 const CONCURRENCY = 2;
 const MAX_ATTEMPTS = 6;
+/** An upload that sends nothing for this long is cut and tried again (a phone that slept, a dead socket). */
+export const STALL_MS = 120_000;
+/** An item in work is touched this often; one untouched for STALE_MS was left by a closed or frozen tab. */
+const HEARTBEAT_MS = 20_000;
+const STALE_MS = 90_000;
+/** Telegram calls outside the upload itself (making the folder topic) get this long. */
+const CALL_TIMEOUT_MS = 60_000;
 
 export interface VaultCipher {
   key: CryptoKey;
@@ -73,6 +80,8 @@ class UploadEngine {
   };
   private controllers = new Map<string, AbortController>();
   private pumping = false;
+  /** A kick arrived while the queue was running: look again before stopping. */
+  private again = false;
   private vault: () => VaultCipher | null = () => null;
   private wakeLock: { release: () => Promise<void> } | null = null;
   private speedSamples: { at: number; bytes: number }[] = [];
@@ -97,6 +106,10 @@ class UploadEngine {
   /** Starts (or continues) working through the queue. */
   kick() {
     if (this.snapshot.paused) return;
+    if (this.pumping) {
+      this.again = true;
+      return;
+    }
     void this.pump();
   }
 
@@ -133,10 +146,22 @@ class UploadEngine {
     await this.holdWakeLock();
     try {
       const db = libraryDb();
-      // Items left "uploading" by a closed tab go back to the queue.
-      await db.queue.where("state").anyOf("reading", "uploading", "paused").modify({ state: "queued" });
-      const workers = Array.from({ length: CONCURRENCY }, () => this.worker());
-      await Promise.all(workers);
+      // Items left in work by a closed or frozen tab go back to the queue. Another
+      // open tab may be working too; its items stay touched (heartbeat) and keep theirs.
+      const now = Date.now();
+      await db.queue
+        .where("state")
+        .anyOf("reading", "uploading", "paused")
+        .filter((q) => q.state === "paused" || now - q.updatedAt > STALE_MS)
+        .modify({ state: "queued" });
+      do {
+        // Files added while the last worker was finishing are picked up here, not left waiting.
+        this.again = false;
+        const workers = Array.from({ length: CONCURRENCY }, () => this.worker());
+        await Promise.all(workers);
+      } while (this.again && !this.snapshot.paused);
+    } catch (error) {
+      console.error("Upload queue stopped:", error);
     } finally {
       this.pumping = false;
       this.set({ running: false, active: [], speed: 0 });
@@ -158,7 +183,8 @@ class UploadEngine {
         return item;
       });
       if (!next) return;
-      await this.process(next);
+      // One bad item never stops the queue for the rest.
+      await this.process(next).catch((error: unknown) => console.error("Upload failed:", error));
     }
   }
 
@@ -192,6 +218,9 @@ class UploadEngine {
     this.controllers.set(item.id, controller);
     const { signal } = controller;
     this.trackActive(item.id, { name: item.name, size: item.size, done: 0, phase: "reading" });
+    const heartbeat = setInterval(() => {
+      void db.queue.update(item.id, { updatedAt: Date.now() }).catch(() => undefined);
+    }, HEARTBEAT_MS);
     try {
       const source = await db.sources.get(item.sourceId);
       if (!source) throw new Error("source-missing");
@@ -255,7 +284,7 @@ class UploadEngine {
       signal.throwIfAborted();
       const chatId = (await getMeta<number>(META.libraryChatId)) ?? null;
       if (!chatId) throw new Error("library-missing");
-      const topicId = await ensureSourceTopic(source);
+      const topicId = await withTimeout(ensureSourceTopic(source), CALL_TIMEOUT_MS);
       const premium = (await getMeta<boolean>(META.premium)) ?? false;
 
       const vault = source.kind === "vault" ? this.vault() : null;
@@ -295,7 +324,7 @@ class UploadEngine {
         );
         let lastReported = 0;
         const doc = await this.withRetry(
-          () =>
+          (attemptSignal, alive) =>
             telegram().sendDocument({
               chatId,
               topicId,
@@ -305,8 +334,9 @@ class UploadEngine {
               mime: vault ? "application/octet-stream" : mime,
               caption,
               ...(part.index === 0 && info.thumb && !vault ? { thumb: info.thumb } : {}),
-              signal,
+              signal: attemptSignal,
               onProgress: (sent) => {
+                alive();
                 const delta = sent - lastReported;
                 lastReported = sent;
                 if (delta > 0) this.sampleSpeed(delta);
@@ -314,7 +344,6 @@ class UploadEngine {
               },
             }),
           signal,
-          item,
         );
         parts.push({ chatId, messageId: doc.messageId, size });
         uploadedBefore += size;
@@ -384,26 +413,49 @@ class UploadEngine {
         if (message === "auth") this.pause();
       }
     } finally {
+      clearInterval(heartbeat);
       this.controllers.delete(item.id);
       this.trackActive(item.id, null);
     }
   }
 
-  private async withRetry<T>(fn: () => Promise<T>, signal: AbortSignal, item: QueueItem): Promise<T> {
+  /**
+   * Runs one Telegram upload, retrying flood waits and network trouble. Each
+   * attempt has its own signal: if it reports no progress for STALL_MS (the
+   * phone slept, the socket died) it is cut and tried again.
+   */
+  private async withRetry<T>(
+    fn: (signal: AbortSignal, alive: () => void) => Promise<T>,
+    signal: AbortSignal,
+  ): Promise<T> {
     for (let attempt = 0; ; attempt += 1) {
+      const attemptController = new AbortController();
+      const forward = () => attemptController.abort(signal.reason);
+      signal.addEventListener("abort", forward, { once: true });
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const alive = () => {
+        clearTimeout(timer);
+        timer = setTimeout(() => attemptController.abort(new StalledError()), STALL_MS);
+      };
+      alive();
       try {
-        return await fn();
+        return await raceAbort(fn(attemptController.signal, alive), attemptController.signal);
       } catch (error) {
         if (signal.aborted) throw error;
-        const wait = floodSeconds(error);
+        const stalled = attemptController.signal.reason instanceof StalledError;
+        const wait = stalled ? null : floodSeconds(error);
         if (wait !== null && wait < 600) {
           this.set({ lastError: `flood:${String(wait)}` });
+          clearTimeout(timer);
           await sleep(wait * 1000 + 500, signal);
           continue;
         }
-        if (attempt >= 3 || !isTransient(error)) throw error;
+        if (attempt >= 3 || !(stalled || isTransient(error))) throw stalled ? new StalledError() : error;
+        clearTimeout(timer);
         await sleep(2000 * 2 ** attempt, signal);
-        void item;
+      } finally {
+        clearTimeout(timer);
+        signal.removeEventListener("abort", forward);
       }
     }
   }
@@ -423,6 +475,42 @@ class UploadEngine {
     await this.wakeLock?.release().catch(() => undefined);
     this.wakeLock = null;
   }
+}
+
+class StalledError extends Error {
+  constructor() {
+    super("stalled");
+    this.name = "StalledError";
+  }
+}
+
+/** Settles with the promise, or rejects as soon as the signal aborts (a call that never answers). */
+function raceAbort<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
+  if (signal.aborted) return Promise.reject(abortReason(signal));
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = () => reject(abortReason(signal));
+    signal.addEventListener("abort", onAbort, { once: true });
+    promise.then(
+      (value) => {
+        signal.removeEventListener("abort", onAbort);
+        resolve(value);
+      },
+      (error: unknown) => {
+        signal.removeEventListener("abort", onAbort);
+        reject(error instanceof Error ? error : new Error(String(error)));
+      },
+    );
+  });
+}
+
+function abortReason(signal: AbortSignal): Error {
+  return signal.reason instanceof Error ? signal.reason : new DOMException("Aborted", "AbortError");
+}
+
+function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(new Error("timeout")), ms);
+  return raceAbort(promise, controller.signal).finally(() => clearTimeout(timer));
 }
 
 function sleep(ms: number, signal: AbortSignal) {
