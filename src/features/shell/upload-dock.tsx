@@ -51,7 +51,7 @@ export function UploadDock() {
   const t = useT();
   const locale = useLocale();
   const engine = useUploadEngine();
-  const { data: q } = useLive("dock-queue", summarise, EMPTY);
+  const { data: q } = useLive("dock-queue", summarise, EMPTY, { tables: ["queue"], throttleMs: 700 });
   const [open, setOpen] = useState(false);
   const [celebrate, setCelebrate] = useState(0);
   const wasPending = useRef(false);

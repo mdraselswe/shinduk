@@ -128,7 +128,15 @@ export function FilesScreen() {
   const params = useSearchParams();
   const sourceId = params.get("source") ?? "";
   const path = params.get("path") ?? "";
-  const { data, loading } = useLive("files-screen", loadAll, { files: [], sources: [] });
+  const { data, loading } = useLive(
+    "files-screen",
+    loadAll,
+    { files: [], sources: [] },
+    {
+      tables: ["files", "sources"],
+      throttleMs: 800,
+    },
+  );
   const [query, setQuery] = useState("");
   const [kind, setKind] = useState<FileKind | "all" | "favorites">("all");
   const [sort, setSort] = useState<SortKey>("name");

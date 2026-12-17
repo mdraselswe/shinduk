@@ -1,5 +1,7 @@
 import { isPlausibleDate, mp4CreationTime } from "@/features/library/dates";
 import type { FileKind } from "@/features/library/kinds";
+import { tintOf, toJpeg } from "./image-thumb";
+import { imageInfoOffThread } from "./media-worker-client";
 
 /**
  * Reads what we can learn from a photo or video before upload: the real
@@ -13,9 +15,9 @@ export interface MediaInfo {
   height?: number;
   duration?: number;
   thumb?: Blob;
+  /** The photo's average colour ("#rrggbb"), shown while its thumbnail loads. */
+  tint?: string;
 }
-
-const THUMB_MAX = 320;
 
 async function imageDate(file: Blob): Promise<number | null> {
   try {
@@ -41,36 +43,6 @@ async function videoDate(file: Blob): Promise<number | null> {
   return fromTail && isPlausibleDate(fromTail) ? fromTail : null;
 }
 
-async function toJpeg(source: CanvasImageSource, width: number, height: number): Promise<Blob | undefined> {
-  const scale = Math.min(1, THUMB_MAX / Math.max(width, height));
-  const w = Math.max(1, Math.round(width * scale));
-  const h = Math.max(1, Math.round(height * scale));
-  const canvas = new OffscreenCanvas(w, h);
-  const ctx = canvas.getContext("2d");
-  if (!ctx) return undefined;
-  ctx.drawImage(source, 0, 0, w, h);
-  for (const quality of [0.8, 0.6, 0.4]) {
-    const blob = await canvas.convertToBlob({ type: "image/jpeg", quality });
-    if (blob.size < 190 * 1024) return blob;
-  }
-  return undefined;
-}
-
-async function imageInfo(file: Blob): Promise<Omit<MediaInfo, "takenAt">> {
-  try {
-    const bitmap = await createImageBitmap(file);
-    const info = {
-      width: bitmap.width,
-      height: bitmap.height,
-      thumb: await toJpeg(bitmap, bitmap.width, bitmap.height),
-    };
-    bitmap.close();
-    return info;
-  } catch {
-    return {};
-  }
-}
-
 function videoInfo(file: Blob): Promise<Omit<MediaInfo, "takenAt">> {
   return new Promise((resolve) => {
     const url = URL.createObjectURL(file);
@@ -93,12 +65,14 @@ function videoInfo(file: Blob): Promise<Omit<MediaInfo, "takenAt">> {
     };
     video.onseeked = () => {
       clearTimeout(timer);
+      const tint = tintOf(video);
       void toJpeg(video, video.videoWidth, video.videoHeight).then((thumb) =>
         done({
           width: video.videoWidth,
           height: video.videoHeight,
           duration: Number.isFinite(video.duration) ? Math.round(video.duration) : undefined,
           ...(thumb ? { thumb } : {}),
+          ...(tint ? { tint } : {}),
         }),
       );
     };
@@ -113,7 +87,8 @@ function videoInfo(file: Blob): Promise<Omit<MediaInfo, "takenAt">> {
 export async function readMediaInfo(file: File | Blob, name: string, kind: FileKind): Promise<MediaInfo> {
   const lower = name.toLowerCase();
   if (kind === "photo") {
-    const [takenAt, info] = await Promise.all([imageDate(file), imageInfo(file)]);
+    // Decoding a 12-megapixel photo takes the main thread a while: do it in the media worker.
+    const [takenAt, info] = await Promise.all([imageDate(file), imageInfoOffThread(file)]);
     return { takenAt, ...info };
   }
   if (kind === "video") {

@@ -130,7 +130,7 @@ function GridCard({
   const t = useT();
   const name = useDisplayName(entry);
   return (
-    <li className="group relative">
+    <li className="group relative [contain-intrinsic-size:auto_220px] [content-visibility:auto]">
       <button
         type="button"
         onClick={selecting ? onToggle : onOpen}
@@ -198,7 +198,12 @@ function ListRow({
   const name = useDisplayName(entry);
   const path = useDisplayName({ name: entry.path, vault: entry.vault });
   return (
-    <li className={cn("group flex items-center gap-3 px-2 py-2 sm:px-3", selected && "bg-primary/5")}>
+    <li
+      className={cn(
+        "group flex items-center gap-3 px-2 py-2 [contain-intrinsic-size:auto_56px] [content-visibility:auto] sm:px-3",
+        selected && "bg-primary/5",
+      )}
+    >
       <SelectBox
         selected={selected}
         label={t("files.select", { name })}

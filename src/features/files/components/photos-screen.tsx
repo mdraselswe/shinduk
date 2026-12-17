@@ -85,7 +85,7 @@ export function PhotosScreen() {
   const t = useT();
   const fmt = useFormatter();
   const locale = useLocale();
-  const { data, loading } = useLive("photos", loadMedia, []);
+  const { data, loading } = useLive("photos", loadMedia, [], { tables: ["files"], throttleMs: 1000 });
   const [videosOnly, setVideosOnly] = useState(false);
   const [limit, setLimit] = useState(STEP);
   const [viewing, setViewing] = useState<number | null>(null);
@@ -220,7 +220,8 @@ export function PhotosScreen() {
                 key={m.key}
                 id={`month-${m.key}`}
                 aria-labelledby={`h-${m.key}`}
-                className="mb-8 scroll-mt-20"
+                // Months off screen skip layout and paint: smooth even with tens of thousands of photos.
+                className="mb-8 scroll-mt-20 [contain-intrinsic-size:auto_640px] [content-visibility:auto]"
               >
                 <h2
                   id={`h-${m.key}`}

@@ -136,7 +136,10 @@ export function OverviewScreen() {
     lastPhone: null,
     premium: false,
   };
-  const { data, loading } = useLive("overview", loadOverview, initial);
+  const { data, loading } = useLive("overview", loadOverview, initial, {
+    tables: ["files", "sources", "queue", "activity", "meta"],
+    throttleMs: 1500,
+  });
   const empty = !loading && data.stats.files === 0;
   const hasPhone = data.sources.some((s) => s.kind === "device");
   const now = useNow();

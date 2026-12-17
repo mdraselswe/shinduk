@@ -37,6 +37,8 @@ export interface FileEntry {
   height?: number;
   /** Video/audio duration in seconds, when known. */
   duration?: number;
+  /** Average colour of a photo or video frame ("#rrggbb"), shown while the thumbnail loads. */
+  tint?: string;
 }
 
 export interface Source {

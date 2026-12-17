@@ -86,8 +86,80 @@ export function startSession(): void {
   void boot();
 }
 
+const LAST_USER_KEY = "shinduk.lastUser";
+
+/** Who opened the library last on this device (no phone number), so the next start is instant. */
+function rememberUser(user: TgUser) {
+  const { id, firstName, lastName, username, premium } = user;
+  localStorage.setItem(LAST_USER_KEY, JSON.stringify({ id, firstName, lastName, username, premium }));
+}
+
+function rememberedUser(): TgUser | null {
+  try {
+    const raw = localStorage.getItem(LAST_USER_KEY);
+    if (!raw) return null;
+    const u = JSON.parse(raw) as Partial<TgUser>;
+    if (typeof u.id !== "number" || typeof u.firstName !== "string") return null;
+    return {
+      id: u.id,
+      firstName: u.firstName,
+      lastName: u.lastName ?? null,
+      username: u.username ?? null,
+      phone: null,
+      premium: Boolean(u.premium),
+    };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Opens the local library at once for the account that used it last, before
+ * Telegram answers (and offline). Telegram is checked right after: a signed-out
+ * or different account goes through the normal path.
+ */
+async function openFromCache(): Promise<boolean> {
+  const cached = rememberedUser();
+  if (!cached) return false;
+  libraryDb(cached.id);
+  const chatId = await getMeta<number>(META.libraryChatId);
+  if (!chatId || (relayConfigured() && !(await hasInvite()))) return false;
+  set({ status: "ready", user: cached, chatId, leader });
+  claimLeadership(() => {
+    if (state.status === "ready") set({ ...state, leader: true });
+  });
+  void (async () => {
+    let user: TgUser | null;
+    try {
+      user = await telegram().currentUser();
+    } catch (error) {
+      // Offline or Telegram slow: keep browsing the local library; uploads wait for the network.
+      console.warn("Telegram not reachable yet:", errorMessage(error));
+      return;
+    }
+    if (!user) {
+      localStorage.removeItem(LAST_USER_KEY);
+      return set({ status: "signed-out" });
+    }
+    if (user.id !== cached.id) {
+      localStorage.removeItem(LAST_USER_KEY);
+      return window.location.reload();
+    }
+    rememberUser(user);
+    await setMeta(META.premium, user.premium);
+    if (state.status === "ready") set({ ...state, user });
+    void refreshMembership(user);
+    // Makes sure the library's topics still exist, as a full open does.
+    await openLibrary(undefined, { create: false }).catch((error: unknown) =>
+      console.warn("Library check failed:", errorMessage(error)),
+    );
+  })();
+  return true;
+}
+
 async function boot() {
   try {
+    if (await openFromCache()) return;
     const user = await telegram().currentUser();
     if (!user) return set({ status: "signed-out" });
     await afterSignIn(user);
@@ -127,6 +199,7 @@ async function finishOpening(user: TgUser) {
   const info = await openLibrary((step) => set({ status: "opening", user, step }), { create: true });
   if (!info) throw new Error("library-missing");
   void refreshMembership(user);
+  rememberUser(user);
   set({ status: "ready", user, chatId: info.chatId, leader });
   claimLeadership(() => {
     if (state.status === "ready") set({ ...state, leader: true });
@@ -197,6 +270,7 @@ export async function signOut(options: { eraseLocal: boolean }): Promise<void> {
   }
   await clearOfflineCache();
   clearOwnerKey();
+  localStorage.removeItem(LAST_USER_KEY);
   // A fresh page drops every in-memory copy (keys, thumbnails, the vault).
   window.location.reload();
 }

@@ -70,11 +70,22 @@ export function FileThumb({
   }, [inView, media, entry]);
   const Icon = entry.vault ? LockKeyhole : KIND_ICONS[entry.kind];
   return (
-    <div ref={ref} className={cn("relative grid place-items-center overflow-hidden bg-muted", className)}>
+    <div
+      ref={ref}
+      className={cn("relative grid place-items-center overflow-hidden bg-muted", className)}
+      // The photo's own colour while its thumbnail loads, so the grid never looks empty.
+      style={entry.tint && !url ? { backgroundColor: entry.tint } : undefined}
+    >
       {url ? (
         // eslint-disable-next-line @next/next/no-img-element -- blob: URLs from IndexedDB; next/image can't optimise them
-        <img src={url} alt="" draggable={false} className="size-full object-cover" />
-      ) : (
+        <img
+          src={url}
+          alt=""
+          draggable={false}
+          decoding="async"
+          className="size-full animate-in object-cover duration-(--motion-fast) fade-in motion-reduce:animate-none"
+        />
+      ) : entry.tint ? null : (
         <Icon aria-hidden="true" className={cn("size-7 text-muted-foreground", iconClassName)} />
       )}
       {entry.kind === "video" && url ? (

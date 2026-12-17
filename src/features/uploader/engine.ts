@@ -17,7 +17,8 @@ import {
 } from "@/features/library";
 import { telegram, TgAuthError } from "@/infrastructure/telegram";
 import { encryptBlob, encryptedSize } from "@/lib/crypto";
-import { fullHash, quickFingerprint } from "./hashing";
+import { quickFingerprint } from "./hashing";
+import { hashOffThread } from "./media-worker-client";
 import { readMediaInfo } from "./media-info";
 import { maxPartSize, partFileName, planParts } from "./parts";
 import { heldFile, numberedPath, releaseFile } from "./picked";
@@ -234,7 +235,7 @@ class UploadEngine {
       if (!file) throw new Error(source.kind === "folder" ? "file-missing" : "repick");
 
       const quick = await quickFingerprint(file);
-      const hash = await fullHash(file, { signal });
+      const hash = await hashOffThread(file, { signal });
       signal.throwIfAborted();
 
       // Same path, same content: nothing to do.
@@ -401,6 +402,8 @@ class UploadEngine {
         ...(info.width ? { width: info.width } : {}),
         ...(info.height ? { height: info.height } : {}),
         ...(info.duration ? { duration: info.duration } : {}),
+        // Vault files keep nothing readable, not even a colour.
+        ...(info.tint && !vault ? { tint: info.tint } : {}),
       };
       await db.transaction("rw", [db.files, db.queue, db.thumbs], async () => {
         await db.files.add(entry);

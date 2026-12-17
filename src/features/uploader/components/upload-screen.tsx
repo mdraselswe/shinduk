@@ -109,12 +109,17 @@ async function queueDevice(
 export function UploadScreen() {
   const t = useT();
   const params = useSearchParams();
-  const { data } = useLive("upload-screen", loadOverview, {
-    sources: [],
-    stats: {},
-    queue: [],
-    counts: { waiting: 0, failed: 0, finished: 0 },
-  });
+  const { data } = useLive(
+    "upload-screen",
+    loadOverview,
+    {
+      sources: [],
+      stats: {},
+      queue: [],
+      counts: { waiting: 0, failed: 0, finished: 0 },
+    },
+    { tables: ["files", "sources", "queue"], throttleMs: 1000 },
+  );
   const [dragging, setDragging] = useState(false);
   const [freeing, setFreeing] = useState<Source | null>(null);
   const photos = useRef<HTMLInputElement>(null);
