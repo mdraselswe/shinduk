@@ -513,8 +513,6 @@ export const bn = {
   "invites.members": "এই কোডে যারা ঢুকেছে",
   "invites.memberUnknown": "টেলিগ্রাম আইডি {id}",
   "invites.joined": "ঢুকেছে {when}",
-  "upload.folderHint":
-    "অ্যান্ড্রয়েডে মূল স্টোরেজ, Download আর Android/data ফোল্ডার সরাসরি বাছা যায় না (অ্যান্ড্রয়েডের নিয়ম)। ভেতরে ঢুকে একটা ফোল্ডার বাছুন, যেমন DCIM/Camera বা Pictures।",
   "upload.queueFailed":
     "ফাইলগুলো যোগ করা যায়নি, সম্ভবত ব্রাউজারের জায়গা ভরে গেছে। একবারে কম ফাইল দিয়ে চেষ্টা করুন।",
   "upload.err.stalled": "আপলোডের মাঝে সংযোগ থেমে গেছে। আবার চেষ্টা করুন চাপুন; শিন্দুক স্ক্রিনে খোলা রাখুন।",
@@ -523,4 +521,18 @@ export const bn = {
   "invites.noteSave": "নোট সেভ করুন",
   "invites.noteCancel": "বাতিল",
   "invites.noteSaved": "নোট সেভ হয়েছে",
+  "upload.guide.iosTitle": "এই iPhone-এর সব ছবি একসাথে কীভাবে দেবেন",
+  "upload.guide.androidTitle": "এই ফোনের সব ছবি একসাথে কীভাবে দেবেন",
+  "upload.guide.ios1": "iPhone-এ ছবি থাকে Photos অ্যাপে, কোনো ফোল্ডারে না। “ছবি ও ভিডিও বাছুন” চাপুন।",
+  "upload.guide.ios2":
+    "একটা ছবিতে আঙুল রেখে পাশে আর নিচে টেনে নিন: সারি সারি ছবি একসাথে বাছাই হবে। “Collections” থেকে পুরো অ্যালবামও বাছতে পারেন।",
+  "upload.guide.ios3":
+    "আসল মান রাখতে পিকারের নিচে “…” (Options) চাপুন, ফরম্যাট দেখালে “Current” বাছুন। না হলে iPhone HEIC ছবি JPEG বানিয়ে দিতে আর ভিডিও ছোট করে দিতে পারে।",
+  "upload.guide.android1":
+    "“পুরো ফোল্ডার বাছুন” চাপুন, DCIM → Camera খুলে “Use this folder”, তারপর Allow চাপুন। ক্যামেরার সব ছবি-ভিডিও একবারে যাবে।",
+  "upload.guide.android2":
+    "অ্যান্ড্রয়েড মূল স্টোরেজ, Download আর Android/data সরাসরি বাছতে দেয় না। ভেতরে ঢুকে একটা ফোল্ডার বাছুন, যেমন Pictures বা DCIM/Screenshots।",
+  "upload.guide.android3": "শিন্দুক ইনস্টল করা থাকলে গ্যালারিতে ছবি বেছে Share → শিন্দুক দিয়েও পাঠাতে পারেন।",
+  "upload.guide.again": "যখন খুশি আবার সব বাছুন: শুধু নতুন ছবি-ভিডিও আপলোড হবে, বাকিগুলো বাদ পড়বে।",
+  "upload.guide.open": "শেষ না হওয়া পর্যন্ত শিন্দুক স্ক্রিনে খোলা রাখুন। স্ক্রিন লক হলে থেমে যায়, ফিরে এলে আবার চলে।",
 } satisfies Messages;

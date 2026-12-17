@@ -22,8 +22,10 @@ import {
   queuePickedFiles,
   scanFolderSource,
 } from "../sources";
+import { phonePlatform } from "../platform";
 import { useUploadEngine } from "../use-upload-engine";
 import { FreeSpaceDialog } from "./free-space-dialog";
+import { PhoneGuide } from "./phone-guide";
 import { SourceCard, type SourceStats } from "./source-card";
 
 interface Overview {
@@ -102,6 +104,7 @@ export function UploadScreen() {
   const files = useRef<HTMLInputElement>(null);
   const folder = useRef<HTMLInputElement>(null);
   const folderApi = canPickFolders();
+  const platform = phonePlatform();
   const phoneLabel = t("upload.source.phone");
 
   const announce = (count: number) =>
@@ -224,10 +227,7 @@ export function UploadScreen() {
           {dragging ? t("upload.dropActive") : t("upload.drop")}
         </p>
         {!folderApi ? (
-          <div className="grid gap-1 text-center text-xs text-muted-foreground">
-            <p>{t("upload.noFolderApi")}</p>
-            <p>{t("upload.folderHint")}</p>
-          </div>
+          <p className="text-center text-xs text-muted-foreground">{t("upload.noFolderApi")}</p>
         ) : null}
         <input
           ref={photos}
@@ -246,6 +246,7 @@ export function UploadScreen() {
           onChange={(e) => void onPick(false)(e)}
           {...({ webkitdirectory: "" } as Record<string, string>)}
         />
+        {platform !== "other" ? <PhoneGuide platform={platform} /> : null}
       </section>
 
       <section aria-labelledby="sources-h" className="mb-10">

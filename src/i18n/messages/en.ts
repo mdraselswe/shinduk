@@ -518,8 +518,6 @@ export const en = {
   "invites.members": "Joined with this code",
   "invites.memberUnknown": "Telegram id {id}",
   "invites.joined": "joined {when}",
-  "upload.folderHint":
-    "On Android, the main storage folder, Download and Android/data can't be picked themselves (Android's rule). Open one and pick a folder inside it, such as DCIM/Camera or Pictures.",
   "upload.queueFailed":
     "Couldn't add these files, probably because the phone's browser storage is full. Try fewer at a time.",
   "upload.err.stalled": "The connection stopped while uploading. Tap Retry; keep Shinduk open on screen.",
@@ -528,6 +526,24 @@ export const en = {
   "invites.noteSave": "Save note",
   "invites.noteCancel": "Cancel",
   "invites.noteSaved": "Note saved",
+  "upload.guide.iosTitle": "How to back up all of this iPhone's photos at once",
+  "upload.guide.androidTitle": "How to back up all of this phone's photos at once",
+  "upload.guide.ios1":
+    "On iPhone, photos live in the Photos app, not in a folder. Tap “Choose photos & videos”.",
+  "upload.guide.ios2":
+    "Put a finger on one photo and slide it across and down: whole rows get selected at once. Under “Collections” you can pick a whole album.",
+  "upload.guide.ios3":
+    "To keep the original quality, tap “…” (Options) at the bottom of the picker and choose “Current” if it shows a format. Otherwise iPhone may turn HEIC photos into JPEG and shrink videos.",
+  "upload.guide.android1":
+    "Tap “Choose a whole folder”, open DCIM → Camera and tap “Use this folder”, then Allow. Every camera photo and video goes in one go.",
+  "upload.guide.android2":
+    "Android won't let you pick the main storage, Download or Android/data themselves. Open one and pick a folder inside, such as Pictures or DCIM/Screenshots.",
+  "upload.guide.android3":
+    "With Shinduk installed, you can also select photos in your gallery and Share → Shinduk.",
+  "upload.guide.again":
+    "Pick everything again any time: only new photos and videos are uploaded, the rest are skipped.",
+  "upload.guide.open":
+    "Keep Shinduk open on screen until it finishes. If the screen locks it pauses, and carries on when you come back.",
 } as const;
 
 export type MessageKey = keyof typeof en;
