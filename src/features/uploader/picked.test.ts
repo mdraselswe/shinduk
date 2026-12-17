@@ -1,0 +1,128 @@
+// @vitest-environment node
+import "fake-indexeddb/auto";
+import { describe, expect, it, vi } from "vitest";
+import { libraryDb, type FileEntry } from "@/features/library";
+import { quickFingerprint } from "./hashing";
+import type * as pickedModule from "./picked";
+import { heldFile, numberedPath } from "./picked";
+import { queuePicked } from "./sources";
+
+vi.mock("@/infrastructure/telegram", () => ({
+  telegram: () => ({}),
+  TgAuthError: class TgAuthError extends Error {},
+}));
+// A tiny limit, so the tests can make "big" picks.
+vi.mock("./picked", async (importOriginal) => ({
+  ...(await importOriginal<typeof pickedModule>()),
+  KEEP_COPY_LIMIT: 20,
+}));
+
+let user = 100;
+async function phone() {
+  user += 1;
+  const db = libraryDb(user);
+  await db.sources.put({
+    id: "phone",
+    kind: "device",
+    label: "Phone",
+    topicId: null,
+    createdAt: 0,
+    lastScanAt: null,
+    autoSync: false,
+    excludes: [],
+  });
+  return db;
+}
+
+const photo = (name: string, body = `pixels of ${name}`) => new File([body], name, { lastModified: 1 });
+
+async function backedUp(file: File): Promise<FileEntry> {
+  return {
+    id: crypto.randomUUID(),
+    sourceId: "phone",
+    path: file.name,
+    name: file.name,
+    size: file.size,
+    mime: "image/jpeg",
+    kind: "photo",
+    modifiedAt: 1,
+    takenAt: null,
+    date: 1,
+    hash: "h",
+    quick: await quickFingerprint(file),
+    parts: [],
+    vault: false,
+    uploadedAt: 1,
+    trashedAt: null,
+    favorite: false,
+  };
+}
+
+describe("numberedPath", () => {
+  it("numbers the name, keeping folder and extension", () => {
+    expect(numberedPath("2026/12/image.jpg", 2)).toBe("2026/12/image (2).jpg");
+    expect(numberedPath("README", 3)).toBe("README (3)");
+    expect(numberedPath(".hidden", 2)).toBe(".hidden (2)");
+  });
+});
+
+describe("queuePicked", () => {
+  it("skips what is already backed up or picked twice, and queues the rest", async () => {
+    const db = await phone();
+    const old = photo("old.jpg");
+    await db.files.add(await backedUp(old));
+    const progress = vi.fn();
+
+    const result = await queuePicked(
+      "phone",
+      [
+        { folder: "2026/11", files: [old, photo("new.jpg")] },
+        { folder: "2026/12", files: [photo("copy.jpg", "pixels of new.jpg"), photo("empty.jpg", "")] },
+      ],
+      { onProgress: progress },
+    );
+
+    expect(result).toEqual({ queued: 1, already: 2 });
+    const queue = await db.queue.toArray();
+    expect(queue.map((q) => q.path)).toEqual(["2026/11/new.jpg"]);
+    expect(queue[0]?.quick).toBe(await quickFingerprint(photo("new.jpg")));
+    expect(progress).toHaveBeenLastCalledWith(3, 3);
+  });
+
+  it("keeps a small pick in storage but a big one only in memory", async () => {
+    const db = await phone();
+    await queuePicked("phone", [{ folder: "", files: [photo("a")] }]);
+    expect((await db.queue.toArray())[0]?.blob).toBeDefined();
+
+    const db2 = await phone();
+    await queuePicked("phone", [{ folder: "", files: [photo("big-1.jpg"), photo("big-2.jpg")] }]);
+    const items = await db2.queue.toArray();
+    expect(items.every((q) => q.blob === undefined)).toBe(true);
+    expect(items.every((q) => heldFile(q.id)?.name.startsWith("big-"))).toBe(true);
+  });
+
+  it("gives a waiting item its file back when it is picked again after a restart", async () => {
+    const db = await phone();
+    const file = photo("long-video.mp4", "a long video that is more than twenty bytes");
+    await db.queue.put({
+      id: "w1",
+      sourceId: "phone",
+      path: "long-video.mp4",
+      name: "long-video.mp4",
+      size: file.size,
+      lastModified: 1,
+      state: "failed",
+      uploaded: 0,
+      attempts: 1,
+      error: "repick",
+      createdAt: 1,
+      updatedAt: 1,
+      quick: await quickFingerprint(file),
+    });
+
+    expect(await queuePicked("phone", [{ folder: "", files: [file] }])).toEqual({ queued: 1, already: 0 });
+    expect(await db.queue.count()).toBe(1);
+    expect(await db.queue.get("w1")).toMatchObject({ state: "queued", error: null, attempts: 0 });
+    expect(heldFile("w1")).toBe(file);
+  });
+});

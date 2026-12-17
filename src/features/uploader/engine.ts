@@ -20,6 +20,7 @@ import { encryptBlob, encryptedSize } from "@/lib/crypto";
 import { fullHash, quickFingerprint } from "./hashing";
 import { readMediaInfo } from "./media-info";
 import { maxPartSize, partFileName, planParts } from "./parts";
+import { heldFile, numberedPath, releaseFile } from "./picked";
 import { fileFromSource } from "./sources";
 
 /**
@@ -126,6 +127,7 @@ class UploadEngine {
   async cancel(id: string) {
     this.controllers.get(id)?.abort(new DOMException("Cancelled", "AbortError"));
     await libraryDb().queue.delete(id);
+    releaseFile(id);
   }
 
   async retryFailed() {
@@ -224,22 +226,48 @@ class UploadEngine {
     try {
       const source = await db.sources.get(item.sourceId);
       if (!source) throw new Error("source-missing");
-      const file = item.blob ?? (await fileFromSource(item.sourceId, item.path));
-      if (!file) throw new Error("file-missing");
+      const file =
+        item.blob ??
+        heldFile(item.id) ??
+        (source.kind === "folder" ? await fileFromSource(item.sourceId, item.path) : null);
+      // A big phone pick lives in memory only: after the app closed it must be picked again.
+      if (!file) throw new Error(source.kind === "folder" ? "file-missing" : "repick");
 
       const quick = await quickFingerprint(file);
       const hash = await fullHash(file, { signal });
       signal.throwIfAborted();
 
       // Same path, same content: nothing to do.
-      const samePath = await db.files
-        .where("[sourceId+path]")
-        .equals([item.sourceId, item.path])
-        .filter((f) => !f.trashedAt)
-        .first();
+      const atPath = (path: string) =>
+        db.files
+          .where("[sourceId+path]")
+          .equals([item.sourceId, path])
+          .filter((f) => !f.trashedAt)
+          .first();
+      let path = item.path;
+      let samePath = await atPath(path);
       if (samePath?.hash === hash) {
         await db.queue.update(item.id, { state: "skipped", skipReason: "unchanged", updatedAt: Date.now() });
+        releaseFile(item.id);
         return;
+      }
+      // In a folder, a new file at the same path is a new version of it. Phone picks
+      // often reuse names (image.jpg) for different photos: keep both.
+      if (samePath && source.kind !== "folder") {
+        for (let n = 2; samePath; n += 1) {
+          path = numberedPath(item.path, n);
+          samePath = await atPath(path);
+          if (samePath?.hash === hash) break;
+        }
+        if (samePath) {
+          await db.queue.update(item.id, {
+            state: "skipped",
+            skipReason: "unchanged",
+            updatedAt: Date.now(),
+          });
+          releaseFile(item.id);
+          return;
+        }
       }
 
       const kind = kindOf(item.name, file.type);
@@ -261,7 +289,7 @@ class UploadEngine {
           ...twin,
           id,
           sourceId: item.sourceId,
-          path: item.path,
+          path,
           name: item.name,
           modifiedAt: item.lastModified,
           date: effectiveDate({ takenAt: twin.takenAt, modifiedAt: item.lastModified }),
@@ -274,8 +302,10 @@ class UploadEngine {
           state: "skipped",
           skipReason: "duplicate",
           fileId: id,
+          blob: undefined,
           updatedAt: now,
         });
+        releaseFile(item.id);
         await markDirty();
         return;
       }
@@ -300,7 +330,7 @@ class UploadEngine {
         dateStyle: "medium",
         timeZone: "Asia/Dhaka",
       }).format(effectiveDate({ takenAt: info.takenAt, modifiedAt: item.lastModified }));
-      const storedName = vault ? await vault.encryptName(item.path) : item.path;
+      const storedName = vault ? await vault.encryptName(path) : path;
 
       for (const part of plain) {
         const slice = file.slice(part.start, part.end);
@@ -311,7 +341,7 @@ class UploadEngine {
           {
             id,
             src: item.sourceId,
-            p: vault ? storedName : item.path,
+            p: storedName,
             s: file.size,
             m: item.lastModified,
             ...(info.takenAt ? { t: info.takenAt } : {}),
@@ -353,7 +383,7 @@ class UploadEngine {
       const entry: FileEntry = {
         id,
         sourceId: item.sourceId,
-        path: vault ? storedName : item.path,
+        path: storedName,
         name: vault ? await vault.encryptName(item.name) : item.name,
         size: file.size,
         mime,
@@ -385,6 +415,7 @@ class UploadEngine {
           blob: undefined,
         });
       });
+      releaseFile(item.id);
       await markDirty();
       if (source.kind === "device") await setMeta(META.lastPhoneBackupAt, Date.now());
       this.set({ sessionDone: this.snapshot.sessionDone + 1, lastFinishedAt: Date.now() });
@@ -400,7 +431,7 @@ class UploadEngine {
           });
       } else {
         const attempts = item.attempts + 1;
-        const fatal = ["file-missing", "source-missing", "vault-locked"].includes(message);
+        const fatal = ["file-missing", "source-missing", "vault-locked", "repick"].includes(message);
         await db.queue.update(item.id, {
           state: fatal || attempts >= MAX_ATTEMPTS ? "failed" : "queued",
           attempts,

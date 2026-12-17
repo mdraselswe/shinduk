@@ -19,8 +19,10 @@ import {
   canPickFolders,
   ensureDeviceSource,
   pickFolder,
+  queuePicked,
   queuePickedFiles,
   scanFolderSource,
+  type PickResult,
 } from "../sources";
 import { phonePlatform } from "../platform";
 import { useUploadEngine } from "../use-upload-engine";
@@ -72,21 +74,25 @@ async function loadOverview(): Promise<Overview> {
   };
 }
 
-async function queueDevice(files: File[], label: string, byMonth: boolean): Promise<number> {
+async function queueDevice(
+  files: File[],
+  label: string,
+  byMonth: boolean,
+  onProgress?: (checked: number, total: number) => void,
+): Promise<PickResult> {
   const source = await ensureDeviceSource("device", label);
-  let total = 0;
-  if (byMonth) {
-    const groups = new Map<string, File[]>();
-    for (const f of files) {
-      const key = monthFolder(f.lastModified || Date.now(), site.i18n.timeZone);
-      groups.set(key, [...(groups.get(key) ?? []), f]);
-    }
-    for (const [folder, group] of groups) total += await queuePickedFiles(source.id, group, folder);
-  } else {
-    total = await queuePickedFiles(source.id, files);
+  const groups = new Map<string, File[]>();
+  for (const f of files) {
+    const key = byMonth ? monthFolder(f.lastModified || Date.now(), site.i18n.timeZone) : "";
+    groups.set(key, [...(groups.get(key) ?? []), f]);
   }
-  if (total) uploadEngine.kick();
-  return total;
+  const result = await queuePicked(
+    source.id,
+    [...groups].map(([folder, list]) => ({ folder, files: list })),
+    onProgress ? { onProgress } : {},
+  );
+  if (result.queued) uploadEngine.kick();
+  return result;
 }
 
 export function UploadScreen() {
@@ -109,13 +115,15 @@ export function UploadScreen() {
 
   const announce = (count: number) =>
     count ? toast.success(t("upload.queued", { count })) : toast(t("upload.nothingNew"));
+  const announcePick = ({ queued, already }: PickResult) => {
+    if (queued && already) toast.success(t("upload.pickSummary", { queued, already }));
+    else if (already) toast(t("upload.allBackedUp", { count: already }));
+    else announce(queued);
+  };
 
   const takeInbox = useEffectEvent(async () => {
     const shared = await takeSharedFiles();
-    if (shared.length) {
-      await queueDevice(shared, phoneLabel, true);
-      toast.success(t("upload.shared", { count: shared.length }));
-    }
+    if (shared.length) announcePick(await queueDevice(shared, phoneLabel, true));
   });
   const shared = params.get("shared");
   useEffect(() => {
@@ -135,12 +143,17 @@ export function UploadScreen() {
     const list = [...(e.target.files ?? [])];
     e.target.value = "";
     if (!list.length) return;
+    const id = toast.loading(t("upload.checking", { checked: 0, total: list.length }));
     try {
-      announce(await queueDevice(list, phoneLabel, byMonth));
+      const result = await queueDevice(list, phoneLabel, byMonth, (checked, total) =>
+        toast.loading(t("upload.checking", { checked, total }), { id }),
+      );
+      toast.dismiss(id);
+      announcePick(result);
     } catch (error) {
-      // Usually the browser's storage is full: the picked files are kept until uploaded.
+      // Usually the browser's storage is full (a small pick is kept there until uploaded).
       console.error("Could not queue files:", error);
-      toast.error(t("upload.queueFailed"));
+      toast.error(t("upload.queueFailed"), { id });
     }
   };
 
@@ -314,7 +327,7 @@ function stateVariant(state: QueueItem["state"]): "default" | "secondary" | "out
 
 function errorText(t: ReturnType<typeof useT>, error: string | null): string | null {
   if (!error) return null;
-  if (error === "file-missing" || error === "vault-locked" || error === "auth")
+  if (error === "file-missing" || error === "vault-locked" || error === "auth" || error === "repick")
     return t(`upload.err.${error}`);
   if (error.startsWith("flood:")) return t("upload.err.flood", { seconds: error.slice(6) });
   if (error === "stalled" || error === "timeout") return t("upload.err.stalled");

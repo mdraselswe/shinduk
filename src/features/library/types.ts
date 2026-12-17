@@ -75,8 +75,10 @@ export interface QueueItem {
   error: string | null;
   createdAt: number;
   updatedAt: number;
-  /** Files picked on a phone have no folder handle; we keep the File itself (IndexedDB stores Blobs). */
+  /** Files picked on a phone have no folder handle; small picks keep the File itself (IndexedDB stores Blobs). */
   blob?: File;
+  /** Quick fingerprint of a picked file, to match it when the same file is picked again. */
+  quick?: string;
   /** When set, this upload replaces a changed file. */
   replaces?: string;
   /** Result once done. */

@@ -1,5 +1,7 @@
 import { libraryDb, logActivity, type QueueItem, type Source } from "@/features/library";
 import { compileExcludes, DEFAULT_EXCLUDES } from "./exclude";
+import { quickFingerprint } from "./hashing";
+import { holdFile, KEEP_COPY_LIMIT } from "./picked";
 
 /**
  * Backup sources: PC folders (File System Access handles, remembered in
@@ -224,23 +226,84 @@ export async function scanFolderSource(
   return result;
 }
 
-/** Queues files picked one by one (phone gallery, share target, drag and drop). */
-export async function queuePickedFiles(
+export interface PickResult {
+  /** New files put in the queue (or waiting ones picked again after the app closed). */
+  queued: number;
+  /** Already in the library (or picked twice): skipped without reading them in full. */
+  already: number;
+}
+
+/**
+ * Queues files picked one by one (phone gallery, share target, drag and drop).
+ * Each file's quick fingerprint (size + first and last 64 KiB) is checked
+ * against the library first, so picking a whole gallery again only queues
+ * what is new. Big picks stay in memory instead of being copied (picked.ts).
+ */
+export async function queuePicked(
   sourceId: string,
-  files: Iterable<File>,
-  folder = "",
-): Promise<number> {
+  groups: readonly { folder: string; files: readonly File[] }[],
+  options: { onProgress?: (checked: number, total: number) => void } = {},
+): Promise<PickResult> {
   const db = libraryDb();
+  const source = await db.sources.get(sourceId);
+  const vault = source?.kind === "vault";
+  const picked = groups.flatMap(({ folder, files }) =>
+    files.filter((file) => file.size > 0).map((file) => ({ folder, file, quick: "" })),
+  );
+  const total = picked.length;
+  const keepCopy = picked.reduce((n, p) => n + p.file.size, 0) <= KEEP_COPY_LIMIT;
+
+  for (const [i, p] of picked.entries()) {
+    p.quick = await quickFingerprint(p.file);
+    if (i % 25 === 24) options.onProgress?.(i + 1, total);
+  }
+  options.onProgress?.(total, total);
+
+  // Vault files are never matched with plain ones (their copies are encrypted).
+  const known = new Set<string>();
+  const quicks = [...new Set(picked.map((p) => p.quick))];
+  for (let i = 0; i < quicks.length; i += 500) {
+    await db.files
+      .where("quick")
+      .anyOf(quicks.slice(i, i + 500))
+      .each((f) => {
+        if (!f.trashedAt && f.vault === vault) known.add(f.quick);
+      });
+  }
+  const waiting = new Map<string, QueueItem>();
+  await db.queue
+    .where("sourceId")
+    .equals(sourceId)
+    .each((q) => {
+      if (q.quick && q.state !== "done" && q.state !== "skipped") waiting.set(q.quick, q);
+    });
+
   const now = Date.now();
   const items: QueueItem[] = [];
-  for (const file of files) {
-    if (file.size === 0) continue;
+  const result: PickResult = { queued: 0, already: 0 };
+  for (const { folder, file, quick } of picked) {
+    if (known.has(quick)) {
+      result.already += 1;
+      continue;
+    }
+    known.add(quick);
+    const pending = waiting.get(quick);
+    if (pending) {
+      // Picked again after the app closed: give the waiting item its file back.
+      if (!pending.blob) holdFile(pending.id, file);
+      if (pending.state === "failed") {
+        await db.queue.update(pending.id, { state: "queued", attempts: 0, error: null, updatedAt: now });
+      }
+      result.queued += 1;
+      continue;
+    }
     const relative = (file as File & { webkitRelativePath?: string }).webkitRelativePath || file.name;
-    const path = folder ? `${folder}/${relative}` : relative;
+    const id = crypto.randomUUID();
+    if (!keepCopy) holdFile(id, file);
     items.push({
-      id: crypto.randomUUID(),
+      id,
       sourceId,
-      path,
+      path: folder ? `${folder}/${relative}` : relative,
       name: file.name,
       size: file.size,
       lastModified: file.lastModified || now,
@@ -250,11 +313,22 @@ export async function queuePickedFiles(
       error: null,
       createdAt: now,
       updatedAt: now,
-      blob: file,
+      quick,
+      ...(keepCopy ? { blob: file } : {}),
     });
   }
-  await db.queue.bulkPut(items);
-  return items.length;
+  for (let i = 0; i < items.length; i += 200) await db.queue.bulkPut(items.slice(i, i + 200));
+  result.queued += items.length;
+  return result;
+}
+
+/** Queues picked files into one folder; returns how many were queued. */
+export async function queuePickedFiles(
+  sourceId: string,
+  files: Iterable<File>,
+  folder = "",
+): Promise<number> {
+  return (await queuePicked(sourceId, [{ folder, files: [...files] }])).queued;
 }
 
 export async function removeSource(sourceId: string): Promise<void> {

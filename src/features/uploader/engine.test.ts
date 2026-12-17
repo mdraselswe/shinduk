@@ -128,6 +128,38 @@ describe("upload engine", () => {
     expect((await states())["busy.jpg"]).toBe("uploading");
   });
 
+  it("asks for a phone file again when the app closed before it was uploaded", async () => {
+    const db = await openLibrary();
+    // A big pick lived in memory only; after a restart there is no file to read.
+    await db.queue.put(item("gone.mp4", { blob: undefined }));
+    uploadEngine.kick();
+    await vi.waitFor(async () =>
+      expect(await db.queue.get("gone.mp4")).toMatchObject({ state: "failed", error: "repick" }),
+    );
+    expect(sendDocument).not.toHaveBeenCalled();
+  });
+
+  it("keeps two different phone photos that share a name", async () => {
+    const db = await openLibrary();
+    sendDocument.mockImplementation(uploaded);
+    await db.queue.put(item("image.jpg"));
+    uploadEngine.kick();
+    await vi.waitFor(async () => expect((await states())["image.jpg"]).toBe("done"));
+
+    const other = new File(["a different photo"], "image.jpg", { lastModified: 2 });
+    await db.queue.put(
+      item("second", { path: "image.jpg", name: "image.jpg", blob: other, size: other.size }),
+    );
+    uploadEngine.kick();
+    await vi.waitFor(async () => expect((await states()).second).toBe("done"));
+
+    const files = await db.files.toArray();
+    expect(files.map((f) => [f.path, f.trashedAt]).sort()).toEqual([
+      ["image (2).jpg", null],
+      ["image.jpg", null],
+    ]);
+  });
+
   it("keeps going after one file fails", async () => {
     const db = await openLibrary();
     sendDocument.mockRejectedValueOnce(new Error("FILE_PARTS_INVALID"));

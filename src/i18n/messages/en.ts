@@ -212,7 +212,6 @@ export const en = {
   "upload.err.generic": "Upload failed: {error}",
   "upload.queued": "{count} files added to the queue",
   "upload.nothingNew": "No new or changed files",
-  "upload.shared": "{count} shared files ready to back up",
   "upload.keepOpen": "Keep Shinduk open until uploads finish.",
   "upload.leaveWarning": "Uploads are still running. Leave anyway?",
   "dock.title": "Uploads",
@@ -544,6 +543,11 @@ export const en = {
     "Pick everything again any time: only new photos and videos are uploaded, the rest are skipped.",
   "upload.guide.open":
     "Keep Shinduk open on screen until it finishes. If the screen locks it pauses, and carries on when you come back.",
+  "upload.checking": "Checking what's new… {checked} of {total}",
+  "upload.pickSummary": "{queued} new files queued · {already} already backed up, skipped",
+  "upload.allBackedUp": "All {count} are already backed up. Nothing to upload.",
+  "upload.err.repick":
+    "Shinduk was closed before this was uploaded. Pick it again (pick everything again if you like: done ones are skipped).",
 } as const;
 
 export type MessageKey = keyof typeof en;
