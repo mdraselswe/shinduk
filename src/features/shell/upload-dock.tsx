@@ -99,11 +99,13 @@ export function UploadDock() {
                 ? t("dock.finished", { count: celebrate })
                 : engine.paused
                   ? t("dock.paused")
-                  : t("dock.summary", {
-                      done: q.finished,
-                      total: q.total,
-                      speed: formatBytes(engine.speed),
-                    })}
+                  : engine.holding
+                    ? t(engine.holding === "wifi" ? "dock.waitWifi" : "dock.waitBattery")
+                    : t("dock.summary", {
+                        done: q.finished,
+                        total: q.total,
+                        speed: formatBytes(engine.speed),
+                      })}
             </span>
             {q.pending > 0 ? (
               <span className="block truncate text-xs text-muted-foreground">

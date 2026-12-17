@@ -15,6 +15,8 @@ import {
   type RemotePart,
   type Source,
 } from "@/features/library";
+import { site } from "@/config";
+import { formatter, translator } from "@/i18n";
 import { telegram, TgAuthError } from "@/infrastructure/telegram";
 import { encryptBlob, encryptedSize } from "@/lib/crypto";
 import { quickFingerprint } from "./hashing";
@@ -22,6 +24,15 @@ import { hashOffThread } from "./media-worker-client";
 import { readMediaInfo } from "./media-info";
 import { maxPartSize, partFileName, planParts } from "./parts";
 import { heldFile, numberedPath, releaseFile } from "./picked";
+import {
+  battery,
+  connectionType,
+  holdReason,
+  onConnectionChange,
+  uploadPrefs,
+  type BatteryInfo,
+  type HoldReason,
+} from "./upload-prefs";
 import { fileFromSource } from "./sources";
 
 /**
@@ -50,11 +61,35 @@ export interface EngineSnapshot {
   /** files uploaded in this session */
   sessionDone: number;
   lastFinishedAt: number | null;
+  /** Uploads wait for Wi-Fi or a charger (Settings → Backup), or null. */
+  holding: HoldReason | null;
 }
 
 type Listener = () => void;
 
+/** Files at once: 2, 3 with Premium, 1 for ten minutes after Telegram asked us to slow down. */
 const CONCURRENCY = 2;
+const CONCURRENCY_PREMIUM = 3;
+const FLOOD_CALM_MS = 10 * 60_000;
+/** Photos and small files go first, so progress moves quickly; big videos follow. */
+export const SMALL_FIRST_BYTES = 20 * 1024 * 1024;
+
+/** The next item to upload: the oldest small one, else the oldest. Pure, for tests. */
+export function pickNext<T extends Pick<QueueItem, "size" | "createdAt">>(
+  queued: readonly T[],
+): T | undefined {
+  let best: T | undefined;
+  for (const item of queued) {
+    if (!best) {
+      best = item;
+      continue;
+    }
+    const small = item.size <= SMALL_FIRST_BYTES;
+    const bestSmall = best.size <= SMALL_FIRST_BYTES;
+    if (small !== bestSmall ? small : item.createdAt < best.createdAt) best = item;
+  }
+  return best;
+}
 const MAX_ATTEMPTS = 6;
 /** An upload that sends nothing for this long is cut and tried again (a phone that slept, a dead socket). */
 export const STALL_MS = 120_000;
@@ -79,7 +114,12 @@ class UploadEngine {
     lastError: null,
     sessionDone: 0,
     lastFinishedAt: null,
+    holding: null,
   };
+  private premium = false;
+  private floodUntil = 0;
+  private watching = false;
+  private power: BatteryInfo | null = null;
   private controllers = new Map<string, AbortController>();
   private pumping = false;
   /** A kick arrived while the queue was running: look again before stopping. */
@@ -147,8 +187,11 @@ class UploadEngine {
     this.pumping = true;
     this.set({ running: true });
     await this.holdWakeLock();
+    const doneBefore = this.snapshot.sessionDone;
     try {
       const db = libraryDb();
+      this.premium = (await getMeta<boolean>(META.premium)) ?? false;
+      await this.watchDevice();
       // Items left in work by a closed or frozen tab go back to the queue. Another
       // open tab may be working too; its items stay touched (heartbeat) and keep theirs.
       const now = Date.now();
@@ -160,7 +203,7 @@ class UploadEngine {
       do {
         // Files added while the last worker was finishing are picked up here, not left waiting.
         this.again = false;
-        const workers = Array.from({ length: CONCURRENCY }, () => this.worker());
+        const workers = Array.from({ length: CONCURRENCY_PREMIUM }, (_, slot) => this.worker(slot));
         await Promise.all(workers);
       } while (this.again && !this.snapshot.paused);
     } catch (error) {
@@ -169,19 +212,60 @@ class UploadEngine {
       this.pumping = false;
       this.set({ running: false, active: [], speed: 0 });
       await this.releaseWakeLock();
+      await this.notifyDone(this.snapshot.sessionDone - doneBefore);
     }
   }
 
-  private async worker(): Promise<void> {
+  /** How many files may upload at once right now. */
+  private allowed(): number {
+    if (Date.now() < this.floodUntil) return 1;
+    return this.premium ? CONCURRENCY_PREMIUM : CONCURRENCY;
+  }
+
+  /** Wi-Fi only / low battery (Settings → Backup): why to wait now, if at all. */
+  private currentHold(): HoldReason | null {
+    return holdReason(uploadPrefs(), connectionType(), this.power);
+  }
+
+  /** Starts the queue again when the phone joins Wi-Fi or is plugged in. */
+  private async watchDevice() {
+    if (this.watching || typeof navigator === "undefined") return;
+    this.watching = true;
+    onConnectionChange(() => this.kick());
+    this.power = await battery();
+    this.power?.addEventListener("chargingchange", () => this.kick());
+    this.power?.addEventListener("levelchange", () => {
+      if (this.snapshot.holding === "battery") this.kick();
+    });
+  }
+
+  /** A notification when a backup finishes while Shinduk is in the background (if switched on). */
+  private async notifyDone(count: number) {
+    if (count <= 0 || !uploadPrefs().notify || typeof document === "undefined" || !document.hidden) return;
+    if (typeof Notification === "undefined" || Notification.permission !== "granted") return;
+    const pending = await libraryDb()
+      .queue.where("state")
+      .anyOf("queued", "reading", "uploading")
+      .count()
+      .catch(() => 1);
+    if (pending > 0) return;
+    const registration = await navigator.serviceWorker?.getRegistration().catch(() => undefined);
+    const title = "Shinduk";
+    const body = doneText(count);
+    if (registration)
+      await registration.showNotification(title, { body, icon: "/icons/icon-192.png", tag: "backup-done" });
+    else new Notification(title, { body, tag: "backup-done" });
+  }
+
+  private async worker(slot: number): Promise<void> {
     const db = libraryDb();
     for (;;) {
-      if (this.snapshot.paused) return;
+      if (this.snapshot.paused || slot >= this.allowed()) return;
+      const hold = this.currentHold();
+      if (hold !== this.snapshot.holding) this.set({ holding: hold });
+      if (hold) return;
       const next = await db.transaction("rw", db.queue, async () => {
-        const item = await db.queue
-          .where("state")
-          .equals("queued")
-          .sortBy("createdAt")
-          .then((list) => list[0]);
+        const item = pickNext(await db.queue.where("state").equals("queued").toArray());
         if (item) await db.queue.update(item.id, { state: "reading", updatedAt: Date.now() });
         return item;
       });
@@ -479,6 +563,7 @@ class UploadEngine {
         const stalled = attemptController.signal.reason instanceof StalledError;
         const wait = stalled ? null : floodSeconds(error);
         if (wait !== null && wait < 600) {
+          this.floodUntil = Date.now() + FLOOD_CALM_MS;
           this.set({ lastError: `flood:${String(wait)}` });
           clearTimeout(timer);
           await sleep(wait * 1000 + 500, signal);
@@ -545,6 +630,13 @@ function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(new Error("timeout")), ms);
   return raceAbort(promise, controller.signal).finally(() => clearTimeout(timer));
+}
+
+/** The notification text, in the page's language. */
+function doneText(count: number): string {
+  const locale =
+    (typeof document !== "undefined" && document.documentElement.lang) || site.i18n.defaultLocale;
+  return translator(locale)("upload.notifyDone", { count: formatter(locale).number(count) });
 }
 
 function sleep(ms: number, signal: AbortSignal) {

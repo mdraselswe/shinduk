@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  CloudUpload,
   DatabaseBackup,
   HardDrive,
   Info,
@@ -32,6 +33,7 @@ import {
 } from "@/features/library";
 import { isOwner, OwnerInvites } from "@/features/invites";
 import { currentUser, signOut } from "@/features/session";
+import { BackupPrefs } from "@/features/uploader";
 import { useRelativeTime } from "@/hooks/use-relative-time";
 import { useTheme } from "@/hooks/use-theme";
 import { useT } from "@/i18n/client";
@@ -209,6 +211,10 @@ export function SettingsScreen() {
           <span className="text-sm font-medium">{t("settings.language")}</span>
           <LocaleSwitcher />
         </div>
+      </Section>
+
+      <Section icon={CloudUpload} title={t("settings.backup")}>
+        <BackupPrefs />
       </Section>
 
       <Section icon={HardDrive} title={t("settings.storage")}>

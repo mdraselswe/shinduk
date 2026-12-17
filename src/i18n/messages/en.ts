@@ -555,6 +555,23 @@ export const en = {
   "upload.allMedia.addVideos": "Add Videos",
   "upload.source.mediaOnly": "Only photos and videos",
   "upload.source.mediaOnlyHint": "Skips documents, apps and other files in this folder.",
+  "settings.backup": "Backup",
+  "backupPrefs.wifiOnly": "Upload on Wi-Fi only",
+  "backupPrefs.wifiOnlyHint":
+    "On mobile data, uploads wait and carry on by themselves when this phone joins Wi-Fi.",
+  "backupPrefs.wifiUnknown":
+    "This browser doesn't say whether it's on Wi-Fi or mobile data (iPhone, most PCs), so uploads always run here.",
+  "backupPrefs.battery": "Pause when the battery is low",
+  "backupPrefs.batteryHint": "Below 15% and not charging, uploads wait; they carry on when you plug in.",
+  "backupPrefs.notify": "Notify me when a backup finishes",
+  "backupPrefs.notifyHint": "Only when Shinduk is open in the background. Nothing else is ever sent.",
+  "backupPrefs.notifyDenied":
+    "Notifications are blocked for this site. Allow them in the browser's site settings.",
+  "backupPrefs.notifyUnsupported":
+    "This browser can't show notifications. On iPhone, install Shinduk to the Home Screen first.",
+  "dock.waitWifi": "Waiting for Wi-Fi",
+  "dock.waitBattery": "Battery low: plug in to carry on",
+  "upload.notifyDone": "{count} files backed up.",
 } as const;
 
 export type MessageKey = keyof typeof en;

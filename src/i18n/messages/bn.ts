@@ -546,4 +546,19 @@ export const bn = {
   "upload.allMedia.addVideos": "Videos যোগ করুন",
   "upload.source.mediaOnly": "শুধু ছবি ও ভিডিও",
   "upload.source.mediaOnlyHint": "এই ফোল্ডারের ডকুমেন্ট, অ্যাপ আর অন্য ফাইল বাদ দেয়।",
+  "settings.backup": "ব্যাকআপ",
+  "backupPrefs.wifiOnly": "শুধু Wi-Fi-তে আপলোড",
+  "backupPrefs.wifiOnlyHint": "মোবাইল ডেটায় আপলোড অপেক্ষা করবে, ফোন Wi-Fi-তে এলে নিজেই আবার চলবে।",
+  "backupPrefs.wifiUnknown":
+    "এই ব্রাউজার জানায় না Wi-Fi না মোবাইল ডেটা (iPhone, বেশিরভাগ পিসি), তাই এখানে আপলোড সবসময় চলবে।",
+  "backupPrefs.battery": "ব্যাটারি কম হলে থামুন",
+  "backupPrefs.batteryHint": "১৫%-এর নিচে আর চার্জে না থাকলে আপলোড অপেক্ষা করবে; চার্জে দিলে আবার চলবে।",
+  "backupPrefs.notify": "ব্যাকআপ শেষ হলে জানান",
+  "backupPrefs.notifyHint": "শুধু শিন্দুক পেছনে খোলা থাকলে। আর কিছু কখনো পাঠানো হয় না।",
+  "backupPrefs.notifyDenied": "এই সাইটের নোটিফিকেশন বন্ধ। ব্রাউজারের সাইট সেটিংসে অনুমতি দিন।",
+  "backupPrefs.notifyUnsupported":
+    "এই ব্রাউজার নোটিফিকেশন দেখাতে পারে না। iPhone-এ আগে শিন্দুক হোম স্ক্রিনে ইনস্টল করুন।",
+  "dock.waitWifi": "Wi-Fi-এর অপেক্ষায়",
+  "dock.waitBattery": "ব্যাটারি কম: চার্জে দিলে চলবে",
+  "upload.notifyDone": "{count}টা ফাইল ব্যাকআপ হয়েছে।",
 } satisfies Messages;

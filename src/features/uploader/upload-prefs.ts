@@ -1,0 +1,100 @@
+"use client";
+
+import { useSyncExternalStore } from "react";
+
+/**
+ * How uploads behave on this device (not synced: Wi-Fi only makes sense for
+ * the phone, not the PC). Kept in localStorage.
+ */
+export interface UploadPrefs {
+  /** Wait for Wi-Fi instead of using mobile data (where the browser says which it is). */
+  wifiOnly: boolean;
+  /** Pause while the battery is below 15% and not charging. */
+  batterySaver: boolean;
+  /** Show a notification when a backup finishes while Shinduk is in the background. */
+  notify: boolean;
+}
+
+const KEY = "shinduk.uploadPrefs";
+const DEFAULTS: UploadPrefs = { wifiOnly: false, batterySaver: true, notify: false };
+const listeners = new Set<() => void>();
+let cache: { raw: string | null; prefs: UploadPrefs } | null = null;
+
+export function uploadPrefs(): UploadPrefs {
+  if (typeof localStorage === "undefined") return DEFAULTS;
+  const raw = localStorage.getItem(KEY);
+  if (cache?.raw === raw) return cache.prefs;
+  let prefs = DEFAULTS;
+  try {
+    prefs = raw ? { ...DEFAULTS, ...(JSON.parse(raw) as Partial<UploadPrefs>) } : DEFAULTS;
+  } catch {
+    prefs = DEFAULTS;
+  }
+  cache = { raw, prefs };
+  return prefs;
+}
+
+export function setUploadPrefs(patch: Partial<UploadPrefs>): void {
+  localStorage.setItem(KEY, JSON.stringify({ ...uploadPrefs(), ...patch }));
+  for (const fn of listeners) fn();
+}
+
+function subscribe(fn: () => void) {
+  listeners.add(fn);
+  const onStorage = (e: StorageEvent) => {
+    if (e.key === KEY) fn();
+  };
+  window.addEventListener("storage", onStorage);
+  return () => {
+    listeners.delete(fn);
+    window.removeEventListener("storage", onStorage);
+  };
+}
+
+export function useUploadPrefs(): UploadPrefs {
+  return useSyncExternalStore(subscribe, uploadPrefs, () => DEFAULTS);
+}
+
+interface NetworkInfo {
+  type?: string;
+  addEventListener?: (type: "change", fn: () => void) => void;
+}
+
+/** "cellular", "wifi", "ethernet"… or null where the browser doesn't say (iPhone, desktop Safari, Firefox). */
+export function connectionType(): string | null {
+  if (typeof navigator === "undefined") return null;
+  return (navigator as Navigator & { connection?: NetworkInfo }).connection?.type ?? null;
+}
+
+export function onConnectionChange(fn: () => void): void {
+  (navigator as Navigator & { connection?: NetworkInfo }).connection?.addEventListener?.("change", fn);
+}
+
+export interface BatteryInfo {
+  level: number;
+  charging: boolean;
+  addEventListener: (type: "levelchange" | "chargingchange", fn: () => void) => void;
+}
+
+/** The battery, where the browser shares it (Chrome on Android and PCs). */
+export async function battery(): Promise<BatteryInfo | null> {
+  const nav = navigator as Navigator & { getBattery?: () => Promise<BatteryInfo> };
+  try {
+    return (await nav.getBattery?.()) ?? null;
+  } catch {
+    return null;
+  }
+}
+
+export type HoldReason = "wifi" | "battery";
+
+/** Why uploads should wait right now, if they should. Pure, for tests. */
+export function holdReason(
+  prefs: Pick<UploadPrefs, "wifiOnly" | "batterySaver">,
+  network: string | null,
+  power: Pick<BatteryInfo, "level" | "charging"> | null,
+): HoldReason | null {
+  if (prefs.wifiOnly && network === "cellular") return "wifi";
+  if (prefs.batterySaver && power && !power.charging && power.level < 0.15) return "battery";
+  return null;
+}

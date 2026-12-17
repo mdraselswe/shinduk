@@ -5,4 +5,5 @@ export * from "./sources";
 export { useUploadEngine } from "./use-upload-engine";
 export { findFreeable, deleteLocalFiles, type FreeableFile } from "./free-space";
 export { UploadScreen } from "./components/upload-screen";
+export { BackupPrefs } from "./components/backup-prefs";
 export { takeSharedFiles } from "./inbox";
