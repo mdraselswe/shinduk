@@ -4,6 +4,7 @@ import {
   ChevronRight,
   CloudUpload,
   Download,
+  FolderDown,
   LayoutGrid,
   List,
   Search,
@@ -34,8 +35,10 @@ import {
 import { useLocale, useT } from "@/i18n/client";
 import { localeHref } from "@/lib/locale-href";
 import { readStorage, writeStorage } from "@/lib/storage";
+import { useNow } from "@/hooks/use-relative-time";
 import { cn } from "@/lib/utils";
 import type { Route } from "next";
+import { AGE_FILTERS, matchesFilters, SIZE_FILTERS, type AgeFilter, type SizeFilter } from "../filters";
 import { setFavorite } from "../library-actions";
 import { useFileActions } from "./file-actions";
 import { FileGrid, FileGridSkeleton, FolderTiles, SelectionBar, type ViewMode } from "./file-grid";
@@ -140,6 +143,8 @@ export function FilesScreen() {
   const [query, setQuery] = useState("");
   const [kind, setKind] = useState<FileKind | "all" | "favorites">("all");
   const [sort, setSort] = useState<SortKey>("name");
+  const [age, setAge] = useState<AgeFilter>("any");
+  const [size, setSize] = useState<SizeFilter>("any");
   const [view, setView] = useViewMode();
   const [limit, setLimit] = useState(PAGE);
   const [viewing, setViewing] = useState<number | null>(null);
@@ -155,12 +160,15 @@ export function FilesScreen() {
   };
 
   const source = data.sources.find((s) => s.id === sourceId);
-  const searching = query.trim().length > 0;
+  const filtering = age !== "any" || size !== "any";
+  const searching = query.trim().length > 0 || filtering;
   const q = query.trim().toLowerCase();
+  const now = useNow();
   const pool = data.files.filter(
     (f) =>
       (kind === "all" || (kind === "favorites" ? f.favorite : f.kind === kind)) &&
-      (!searching || f.name.toLowerCase().includes(q) || f.path.toLowerCase().includes(q)),
+      (!q || f.name.toLowerCase().includes(q) || f.path.toLowerCase().includes(q)) &&
+      (!filtering || matchesFilters(f, { age, size }, now)),
   );
 
   let folders: ReturnType<typeof listFolder>["folders"] = [];
@@ -234,6 +242,44 @@ export function FilesScreen() {
             {(["name", "date", "size"] as const).map((k) => (
               <SelectItem key={k} value={k}>
                 {t(`files.sort.${k}`)}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+        <Select
+          items={Object.fromEntries(AGE_FILTERS.map((a) => [a, t(`files.age.${a}`)]))}
+          value={age}
+          onValueChange={(v) => {
+            setAge(v as AgeFilter);
+            setLimit(PAGE);
+          }}
+        >
+          <SelectTrigger aria-label={t("files.age")} className="w-36">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            {AGE_FILTERS.map((a) => (
+              <SelectItem key={a} value={a}>
+                {t(`files.age.${a}`)}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+        <Select
+          items={Object.fromEntries(SIZE_FILTERS.map((a) => [a, t(`files.size.${a}`)]))}
+          value={size}
+          onValueChange={(v) => {
+            setSize(v as SizeFilter);
+            setLimit(PAGE);
+          }}
+        >
+          <SelectTrigger aria-label={t("files.size")} className="w-32">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            {SIZE_FILTERS.map((a) => (
+              <SelectItem key={a} value={a}>
+                {t(`files.size.${a}`)}
               </SelectItem>
             ))}
           </SelectContent>
@@ -316,6 +362,29 @@ export function FilesScreen() {
           })}
           {searching || kind !== "all" ? (
             <span className="ml-2 text-muted-foreground">· {t("files.items", { count: files.length })}</span>
+          ) : null}
+          {source && !searching && kind === "all" ? (
+            <Button
+              size="sm"
+              variant="ghost"
+              className="ml-auto"
+              onClick={() => {
+                const prefix = path ? `${path}/` : "";
+                const inside = data.files.filter(
+                  (f) => f.sourceId === source.id && f.path.startsWith(prefix),
+                );
+                if (inside.length === 0) return;
+                const folder = crumbs[crumbs.length - 1] ?? source.label;
+                void actions.downloadZip(
+                  inside,
+                  `${folder}.zip`,
+                  inside.map((f) => `${folder}/${f.path.slice(prefix.length)}`),
+                );
+              }}
+            >
+              <FolderDown aria-hidden="true" />
+              {t("files.downloadFolder")}
+            </Button>
           ) : null}
         </nav>
       ) : null}

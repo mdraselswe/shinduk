@@ -592,4 +592,17 @@ export const bn = {
   "photos.memories": "এই দিনে",
   "photos.yearsAgo": "{count} বছর আগে",
   "photos.yearAgo": "এক বছর আগে",
+  "files.zipping": "{count}টা ফাইলের ZIP বানানো হচ্ছে…",
+  "files.zipName": "Shinduk",
+  "files.zipTooBig":
+    "এই ব্রাউজারে ZIP করার জন্য বেশি বড় (১.৫ GB-এর বেশি)। কম ফাইল বাছুন, অথবা পিসিতে Chrome বা Edge ব্যবহার করুন।",
+  "files.downloadFolder": "ফোল্ডার ডাউনলোড (ZIP)",
+  "share.zipNote": "{count}টা ফাইল একটা ZIP-এ যাবে: {name}",
+  "storage.title": "স্টোরেজ",
+  "storage.total": "টেলিগ্রামে {size} · {count}টা ফাইল",
+  "storage.vault": "ভল্ট",
+  "storage.largest": "সবচেয়ে বড় ফাইল",
+  "storage.trash": "ট্র্যাশে {count}টা ফাইল ({size})",
+  "storage.freeDevice":
+    "এই ডিভাইসে জায়গা খালি করুন: ব্যাকআপ পেজে একটা ফোল্ডার বাছুন। সবসময় আগে আপনি নিশ্চিত করবেন।",
 } satisfies Messages;

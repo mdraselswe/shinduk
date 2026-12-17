@@ -18,7 +18,7 @@ import { ChestScene } from "@/components/illustrations/chest-scene";
 import { ButtonLink } from "@/components/ui/button-link";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ROUTES } from "@/config/routes";
-import { FileThumb, libraryStats, useDisplayName } from "@/features/files";
+import { FileThumb, libraryStats, StorageReport, useDisplayName } from "@/features/files";
 import {
   formatBytes,
   getMeta,
@@ -271,6 +271,7 @@ export function OverviewScreen() {
               ) : null}
             </section>
           </div>
+          <StorageReport />
         </>
       )}
     </div>

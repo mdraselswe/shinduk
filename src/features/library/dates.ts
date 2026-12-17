@@ -81,17 +81,26 @@ export interface DateGroupKey {
   day: number;
 }
 
+const partFormats = new Map<string, Intl.DateTimeFormat>();
+
 /** Calendar parts of a timestamp in the given IANA time zone (Asia/Dhaka by default for this app). */
 export function dateParts(ms: number, timeZone: string): DateGroupKey {
-  const parts = new Intl.DateTimeFormat("en-CA", {
-    timeZone,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  })
-    .formatToParts(new Date(ms))
-    .reduce<Record<string, string>>((acc, p) => ({ ...acc, [p.type]: p.value }), {});
-  return { year: Number(parts.year), month: Number(parts.month), day: Number(parts.day) };
+  let format = partFormats.get(timeZone);
+  if (!format) {
+    // Making a formatter is slow; grouping tens of thousands of photos reuses one per zone.
+    format = new Intl.DateTimeFormat("en-CA", {
+      timeZone,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    });
+    partFormats.set(timeZone, format);
+  }
+  const out: DateGroupKey = { year: 0, month: 0, day: 0 };
+  for (const p of format.formatToParts(new Date(ms))) {
+    if (p.type === "year" || p.type === "month" || p.type === "day") out[p.type] = Number(p.value);
+  }
+  return out;
 }
 
 export interface DatedItem {

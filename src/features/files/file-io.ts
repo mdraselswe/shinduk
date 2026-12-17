@@ -4,6 +4,7 @@ import { libraryDb, type FileEntry } from "@/features/library";
 import { telegram } from "@/infrastructure/telegram";
 import { decryptStream } from "@/lib/crypto";
 import { vaultKey } from "@/features/vault";
+import { uniqueNames, zipSize, zipStream, type ZipItem } from "./zip";
 
 /**
  * Reading files back out of Telegram: whole-file streams (parts joined,
@@ -213,6 +214,59 @@ export async function saveFile(
   }
   const blob = await fileBlob(entry, options);
   downloadBlob(blob, displayName);
+  return true;
+}
+
+/** Without a save picker (iPhone, Firefox) a ZIP is built in memory first: keep it to this. */
+export const ZIP_MEMORY_LIMIT = 1.5 * 1024 ** 3;
+
+/** ZIP entries for files: `paths` are the names inside the archive (folders allowed). */
+export function zipItems(
+  entries: readonly FileEntry[],
+  paths: readonly string[],
+  signal?: AbortSignal,
+): ZipItem[] {
+  const names = uniqueNames(paths);
+  return entries.map((entry, i) => ({
+    name: names[i] ?? entry.name,
+    size: entry.size,
+    modifiedAt: entry.modifiedAt,
+    open: () => fileStream(entry, signal ? { signal } : {}),
+  }));
+}
+
+/**
+ * Saves many files as one ZIP: streamed straight to disk where the browser
+ * allows it (Chrome, Edge), else built in memory up to ZIP_MEMORY_LIMIT.
+ * False when the user cancelled the save dialog.
+ */
+export async function saveZip(
+  items: readonly ZipItem[],
+  zipName: string,
+  options: { onProgress?: (done: number, total: number) => void; signal?: AbortSignal } = {},
+): Promise<boolean> {
+  const total = items.reduce((n, i) => n + i.size, 0);
+  const stream = () =>
+    zipStream(items, {
+      onProgress: (done) => options.onProgress?.(done, total),
+      ...(options.signal ? { signal: options.signal } : {}),
+    });
+  const picker = (window as unknown as { showSaveFilePicker?: SavePicker }).showSaveFilePicker;
+  if (picker) {
+    let handle: FileSystemFileHandle;
+    try {
+      handle = await picker({ suggestedName: zipName });
+    } catch (error) {
+      if (error instanceof DOMException && error.name === "AbortError") return false;
+      throw error;
+    }
+    const writable = await handle.createWritable();
+    await stream().pipeTo(writable);
+    return true;
+  }
+  if (zipSize(items) > ZIP_MEMORY_LIMIT) throw new Error("zip-too-big");
+  const blob = await new Response(stream()).blob();
+  downloadBlob(new Blob([blob], { type: "application/zip" }), zipName);
   return true;
 }
 

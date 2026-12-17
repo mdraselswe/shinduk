@@ -20,7 +20,7 @@ export interface ShareTarget {
   names: string[];
 }
 
-/** Share one or more files: send the files to an app, or (one file) make a private link. */
+/** Share one or more files: send the files to an app, or make a private link (several files: one ZIP). */
 export function ShareDialog({ target, onClose }: { target: ShareTarget | null; onClose: () => void }) {
   return (
     <Dialog open={target !== null} onOpenChange={(open) => !open && onClose()}>
@@ -95,13 +95,14 @@ function ShareBody({ target }: { target: ShareTarget }) {
     }
   };
 
+  const zipName = `${t("files.zipName")} ${new Date().toISOString().slice(0, 10)}.zip`;
   const makeLink = async () => {
-    if (!single) return;
     setProgress({ phase: "encrypting", done: 0, total: 1 });
     try {
       const share = await createShare(
-        single,
-        target.names[0] ?? single.name,
+        target.entries,
+        target.names,
+        zipName,
         { expiresInDays: days, maxDownloads: limit, password },
         setProgress,
       );
@@ -141,7 +142,7 @@ function ShareBody({ target }: { target: ShareTarget }) {
         </Button>
       </section>
 
-      {single ? (
+      {target.entries.length > 0 ? (
         <section className="grid gap-4 rounded-xl border p-4">
           <div className="grid gap-1">
             <h3 className="flex items-center gap-2 font-medium">
@@ -149,6 +150,11 @@ function ShareBody({ target }: { target: ShareTarget }) {
               {t("share.linkTitle")}
             </h3>
             <p className="text-sm text-muted-foreground">{t("share.linkBody")}</p>
+            {single ? null : (
+              <p className="text-sm text-muted-foreground">
+                {t("share.zipNote", { count: target.entries.length, name: zipName })}
+              </p>
+            )}
           </div>
           {!relayUrl() ? (
             <p className="text-sm text-muted-foreground">{t("share.noRelay")}</p>
@@ -233,7 +239,9 @@ function ShareBody({ target }: { target: ShareTarget }) {
                   onChange={(e) => setPassword(e.target.value)}
                 />
               </div>
-              {single.vault ? <p className="text-xs text-muted-foreground">{t("share.vaultNote")}</p> : null}
+              {target.entries.some((e) => e.vault) ? (
+                <p className="text-xs text-muted-foreground">{t("share.vaultNote")}</p>
+              ) : null}
               <Button onClick={() => void makeLink()}>
                 <Link2 aria-hidden="true" />
                 {t("share.create")}

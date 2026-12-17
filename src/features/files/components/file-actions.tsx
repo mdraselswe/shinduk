@@ -6,7 +6,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/u
 import { formatBytes, libraryDb, useLive, type FileEntry } from "@/features/library";
 import { ShareDialog, type ShareTarget } from "@/features/share";
 import { useFormatter, useT } from "@/i18n/client";
-import { saveFile } from "../file-io";
+import { saveFile, saveZip, zipItems } from "../file-io";
 import { moveToTrash, restoreFromTrash } from "../library-actions";
 import { displayNameOf, useDisplayName } from "./file-thumb";
 
@@ -16,6 +16,8 @@ import { displayNameOf, useDisplayName } from "./file-thumb";
  */
 export function useFileActions(): {
   download: (entries: readonly FileEntry[]) => void;
+  /** One ZIP with these files; `paths` are their names inside it (folders kept). */
+  downloadZip: (entries: readonly FileEntry[], zipName: string, paths?: readonly string[]) => Promise<void>;
   share: (entries: readonly FileEntry[]) => void;
   info: (entry: FileEntry) => void;
   trash: (entries: readonly FileEntry[]) => void;
@@ -25,7 +27,34 @@ export function useFileActions(): {
   const [shareTarget, setShareTarget] = useState<ShareTarget | null>(null);
   const [infoEntry, setInfoEntry] = useState<FileEntry | null>(null);
 
+  const downloadZip = async (entries: readonly FileEntry[], zipName: string, paths?: readonly string[]) => {
+    const id = toast.loading(t("files.zipping", { count: entries.length }));
+    try {
+      const names = paths ?? (await Promise.all(entries.map(displayNameOf)));
+      const saved = await saveZip(zipItems(entries, names), zipName, {
+        onProgress: (done, total) =>
+          toast.loading(
+            `${t("files.zipping", { count: entries.length })} ${String(Math.round((done / Math.max(1, total)) * 100))}%`,
+            { id },
+          ),
+      });
+      if (saved) toast.success(t("files.downloaded", { name: zipName }), { id });
+      else toast.dismiss(id);
+    } catch (error) {
+      toast.error(
+        error instanceof Error && error.message === "zip-too-big"
+          ? t("files.zipTooBig")
+          : t("files.downloadFailed"),
+        { id },
+      );
+    }
+  };
+
   const download = (entries: readonly FileEntry[]) => {
+    if (entries.length > 1) {
+      void downloadZip(entries, `${t("files.zipName")} ${new Date().toISOString().slice(0, 10)}.zip`);
+      return;
+    }
     void (async () => {
       for (const entry of entries) {
         const name = await displayNameOf(entry);
@@ -64,6 +93,7 @@ export function useFileActions(): {
 
   return {
     download,
+    downloadZip,
     share,
     info: setInfoEntry,
     trash,

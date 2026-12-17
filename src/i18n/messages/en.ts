@@ -605,6 +605,19 @@ export const en = {
   "photos.memories": "On this day",
   "photos.yearsAgo": "{count} years ago",
   "photos.yearAgo": "A year ago",
+  "files.zipping": "Making a ZIP of {count} files…",
+  "files.zipName": "Shinduk",
+  "files.zipTooBig":
+    "Too big to ZIP in this browser (over 1.5 GB). Choose fewer files, or use Chrome or Edge on a PC.",
+  "files.downloadFolder": "Download folder (ZIP)",
+  "share.zipNote": "The {count} files go in one ZIP: {name}",
+  "storage.title": "Storage",
+  "storage.total": "{size} in Telegram · {count} files",
+  "storage.vault": "Vault",
+  "storage.largest": "Biggest files",
+  "storage.trash": "{count} files in Trash ({size})",
+  "storage.freeDevice":
+    "Free up space on this device: choose a folder on the Backup screen. You always confirm first.",
 } as const;
 
 export type MessageKey = keyof typeof en;

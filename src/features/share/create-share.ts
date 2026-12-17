@@ -1,7 +1,7 @@
 "use client";
 
 import { publicEnv } from "@/config/env";
-import { fileStream } from "@/features/files";
+import { fileStream, zipItems, zipSize, zipStream } from "@/features/files";
 import { getMeta, libraryDb, logActivity, META, type FileEntry, type ShareEntry } from "@/features/library";
 import { telegram } from "@/infrastructure/telegram";
 import { encryptBlob, encryptedSize, encryptJson, randomBytes, toBase64Url } from "@/lib/crypto";
@@ -75,24 +75,55 @@ async function* pieces(stream: ReadableStream<Uint8Array>, size: number): AsyncG
   if (length) yield new Blob(buffer as BlobPart[]);
 }
 
+/**
+ * What a link carries: one file as it is, or several (a folder, an album) as
+ * one ZIP whose exact size is known before it is written.
+ */
+function shareContent(
+  entries: readonly FileEntry[],
+  names: readonly string[],
+  zipName: string,
+  signal?: AbortSignal,
+) {
+  const [first] = entries;
+  if (!first) throw new Error("nothing-to-share");
+  if (entries.length === 1)
+    return {
+      name: names[0] ?? first.name,
+      size: first.size,
+      mime: first.mime,
+      stream: () => fileStream(first, signal ? { signal } : {}),
+    };
+  const items = zipItems(entries, names, signal);
+  return {
+    name: zipName,
+    size: zipSize(items),
+    mime: "application/zip",
+    stream: () => zipStream(items, signal ? { signal } : {}),
+  };
+}
+
 export async function createShare(
-  entry: FileEntry,
-  displayName: string,
+  entries: readonly FileEntry[],
+  names: readonly string[],
+  zipName: string,
   options: ShareOptions,
   onProgress: (p: ShareProgress) => void,
   signal?: AbortSignal,
 ): Promise<ShareEntry> {
+  const content = shareContent(entries, names, zipName, signal);
+  const displayName = content.name;
   const userId = (await telegram().currentUser())?.id;
   if (!userId) throw new Error("signed-out");
   const invite = (await getMeta<string>(META.inviteCode)) ?? "";
   const secret = newShareSecret();
   const key = await shareContentKey(secret, options.password || undefined);
-  const cipherSize = encryptedSize(entry.size);
+  const cipherSize = encryptedSize(content.size);
   const count = pieceCount(cipherSize);
   const manifest: ShareManifest = {
     name: displayName,
-    size: entry.size,
-    mime: entry.mime,
+    size: content.size,
+    mime: content.mime,
     pieces: count,
     chunkSize: SHARE_PIECE_SIZE,
     createdAt: Date.now(),
@@ -121,7 +152,7 @@ export async function createShare(
   }
 
   // Plain bytes → SHK1 ciphertext → 19 MB pieces → the bot.
-  const plain = await new Response(fileStream(entry, signal ? { signal } : {})).blob();
+  const plain = await new Response(content.stream()).blob();
   const cipher = encryptBlob(plain, key);
   let sent = 0;
   let n = 0;
@@ -151,9 +182,9 @@ export async function createShare(
 
   const share: ShareEntry = {
     id: secret.id,
-    fileIds: [entry.id],
+    fileIds: entries.map((e) => e.id),
     name: displayName,
-    size: entry.size,
+    size: content.size,
     url: shareUrl(window.location.origin, secret),
     ownerSecret,
     createdAt: Date.now(),
