@@ -1,4 +1,4 @@
-import { libraryDb, logActivity, type QueueItem, type Source } from "@/features/library";
+import { kindOf, libraryDb, logActivity, type QueueItem, type Source } from "@/features/library";
 import { compileExcludes, DEFAULT_EXCLUDES } from "./exclude";
 import { quickFingerprint } from "./hashing";
 import { holdFile, KEEP_COPY_LIMIT } from "./picked";
@@ -24,11 +24,19 @@ export function canPickFolders(): boolean {
   return typeof window !== "undefined" && "showDirectoryPicker" in window;
 }
 
-export async function pickFolder(): Promise<FileSystemDirectoryHandle | null> {
+/** Photos and videos only, judged by extension (what a folder scan can see without reading). */
+export function isMediaFile(name: string): boolean {
+  const kind = kindOf(name);
+  return kind === "photo" || kind === "video";
+}
+
+export async function pickFolder(
+  startIn: "pictures" | "videos" | "desktop" | "documents" | "downloads" = "pictures",
+): Promise<FileSystemDirectoryHandle | null> {
   const picker = (window as unknown as { showDirectoryPicker?: DirectoryPicker }).showDirectoryPicker;
   if (!picker) return null;
   try {
-    return await picker({ id: "shinduk-backup", mode: "read", startIn: "pictures" });
+    return await picker({ id: `shinduk-${startIn}`, mode: "read", startIn });
   } catch (error) {
     if (error instanceof DOMException && error.name === "AbortError") return null;
     throw error;
@@ -37,13 +45,20 @@ export async function pickFolder(): Promise<FileSystemDirectoryHandle | null> {
 
 export async function addFolderSource(
   handle: FileSystemDirectoryHandle,
-  options: { autoSync: boolean },
+  options: { autoSync: boolean; mediaOnly?: boolean },
 ): Promise<Source> {
   const db = libraryDb();
   for (const existing of await db.handles.toArray()) {
     if (await existing.handle.isSameEntry(handle).catch(() => false)) {
       const source = await db.sources.get(existing.sourceId);
-      if (source) return source;
+      if (source) {
+        // Adding it again from the "all photos" button narrows it to media; never the other way.
+        if (options.mediaOnly && !source.mediaOnly) {
+          await db.sources.update(source.id, { mediaOnly: true });
+          return { ...source, mediaOnly: true };
+        }
+        return source;
+      }
     }
   }
   const source: Source = {
@@ -55,6 +70,7 @@ export async function addFolderSource(
     lastScanAt: null,
     autoSync: options.autoSync,
     excludes: [...DEFAULT_EXCLUDES],
+    ...(options.mediaOnly ? { mediaOnly: true } : {}),
   };
   await db.transaction("rw", [db.sources, db.handles], async () => {
     await db.sources.add(source);
@@ -187,6 +203,10 @@ export async function scanFolderSource(
     result.seen += 1;
     result.current = path;
     if (pending.has(path)) continue;
+    if (source.mediaOnly && !isMediaFile(path)) {
+      result.excluded += 1;
+      continue;
+    }
     let file: File;
     try {
       file = await handle.getFile();

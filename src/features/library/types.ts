@@ -49,6 +49,8 @@ export interface Source {
   lastScanAt: number | null;
   autoSync: boolean;
   excludes: string[];
+  /** Back up only photos and videos from this folder (the "whole PC" backup). */
+  mediaOnly?: boolean;
   /** For linked chats: the chat they mirror. */
   chatId?: number;
 }

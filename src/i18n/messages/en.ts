@@ -548,6 +548,13 @@ export const en = {
   "upload.allBackedUp": "All {count} are already backed up. Nothing to upload.",
   "upload.err.repick":
     "Shinduk was closed before this was uploaded. Pick it again (pick everything again if you like: done ones are skipped).",
+  "upload.allMedia.title": "All photos & videos on this PC",
+  "upload.allMedia.sub":
+    "Opens your Pictures folder: allow it once and every photo and video in it is backed up, then new ones as they arrive. Other files are left out.",
+  "upload.allMedia.videosToo": "Pictures added. Add your Videos folder too?",
+  "upload.allMedia.addVideos": "Add Videos",
+  "upload.source.mediaOnly": "Only photos and videos",
+  "upload.source.mediaOnlyHint": "Skips documents, apps and other files in this folder.",
 } as const;
 
 export type MessageKey = keyof typeof en;

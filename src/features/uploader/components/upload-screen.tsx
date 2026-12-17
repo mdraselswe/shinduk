@@ -1,6 +1,17 @@
 "use client";
 
-import { FileUp, FolderPlus, FolderUp, Images, Pause, Play, RotateCcw, Sparkles, X } from "lucide-react";
+import {
+  FileUp,
+  FolderPlus,
+  FolderUp,
+  Images,
+  MonitorUp,
+  Pause,
+  Play,
+  RotateCcw,
+  Sparkles,
+  X,
+} from "lucide-react";
 import { useSearchParams } from "next/navigation";
 import { useEffect, useEffectEvent, useRef, useState, type ChangeEvent, type DragEvent } from "react";
 import { toast } from "sonner";
@@ -130,6 +141,31 @@ export function UploadScreen() {
     if (shared) void takeInbox();
   }, [shared]);
 
+  const addMediaFolder = async (handle: FileSystemDirectoryHandle) => {
+    const source = await addFolderSource(handle, { autoSync: true, mediaOnly: true });
+    const result = await scanFolderSource(source.id);
+    announce(result.queued);
+    if (result.queued) uploadEngine.kick();
+  };
+
+  // "Everything on this PC": Pictures first, then offer Videos (each needs its own click to allow).
+  const addAllMedia = async () => {
+    const pictures = await pickFolder("pictures");
+    if (!pictures) return;
+    await addMediaFolder(pictures);
+    toast(t("upload.allMedia.videosToo"), {
+      duration: 20_000,
+      action: {
+        label: t("upload.allMedia.addVideos"),
+        onClick: () =>
+          void (async () => {
+            const videos = await pickFolder("videos");
+            if (videos) await addMediaFolder(videos);
+          })(),
+      },
+    });
+  };
+
   const addFolder = async () => {
     const handle = await pickFolder();
     if (!handle) return;
@@ -211,6 +247,15 @@ export function UploadScreen() {
         )}
       >
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          {folderApi ? (
+            <PickCard
+              icon={MonitorUp}
+              title={t("upload.allMedia.title")}
+              sub={t("upload.allMedia.sub")}
+              onClick={() => void addAllMedia()}
+              primary
+            />
+          ) : null}
           {folderApi ? (
             <PickCard
               icon={FolderPlus}

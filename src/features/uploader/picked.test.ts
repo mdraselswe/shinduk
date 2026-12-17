@@ -5,7 +5,7 @@ import { libraryDb, type FileEntry } from "@/features/library";
 import { quickFingerprint } from "./hashing";
 import type * as pickedModule from "./picked";
 import { heldFile, numberedPath } from "./picked";
-import { queuePicked } from "./sources";
+import { isMediaFile, queuePicked } from "./sources";
 
 vi.mock("@/infrastructure/telegram", () => ({
   telegram: () => ({}),
@@ -124,5 +124,14 @@ describe("queuePicked", () => {
     expect(await db.queue.count()).toBe(1);
     expect(await db.queue.get("w1")).toMatchObject({ state: "queued", error: null, attempts: 0 });
     expect(heldFile("w1")).toBe(file);
+  });
+});
+
+describe("isMediaFile", () => {
+  it("keeps photos and videos, leaves the rest for a media-only folder", () => {
+    for (const name of ["Trip/IMG_0001.HEIC", "a.jpg", "b.PNG", "clip.mp4", "movie.MOV", "c.webp"])
+      expect(isMediaFile(name)).toBe(true);
+    for (const name of ["report.pdf", "setup.exe", "notes.txt", "song.mp3", "archive.zip", "noext"])
+      expect(isMediaFile(name)).toBe(false);
   });
 });

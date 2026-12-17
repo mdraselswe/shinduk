@@ -539,4 +539,11 @@ export const bn = {
   "upload.allBackedUp": "{count}টাই আগে থেকে ব্যাকআপ আছে। আপলোড করার কিছু নেই।",
   "upload.err.repick":
     "আপলোডের আগে শিন্দুক বন্ধ হয়ে গিয়েছিল। এটা আবার বাছুন (চাইলে সব আবার বাছুন: হয়ে যাওয়াগুলো বাদ পড়বে)।",
+  "upload.allMedia.title": "এই পিসির সব ছবি ও ভিডিও",
+  "upload.allMedia.sub":
+    "আপনার Pictures ফোল্ডার খোলে: একবার অনুমতি দিন, ভেতরের সব ছবি-ভিডিও ব্যাকআপ হবে, পরে নতুনগুলোও। অন্য ফাইল বাদ থাকবে।",
+  "upload.allMedia.videosToo": "Pictures যোগ হলো। Videos ফোল্ডারও যোগ করবেন?",
+  "upload.allMedia.addVideos": "Videos যোগ করুন",
+  "upload.source.mediaOnly": "শুধু ছবি ও ভিডিও",
+  "upload.source.mediaOnlyHint": "এই ফোল্ডারের ডকুমেন্ট, অ্যাপ আর অন্য ফাইল বাদ দেয়।",
 } satisfies Messages;

@@ -96,6 +96,11 @@ export function SourceCard({
     await markDirty();
   };
 
+  const setMediaOnly = async (mediaOnly: boolean) => {
+    await libraryDb().sources.update(source.id, { mediaOnly });
+    await markDirty();
+  };
+
   const Icon = source.kind === "device" ? Smartphone : folder ? HardDrive : FolderOpen;
   const needsPermission = folder && (permission === "prompt" || permission === "denied");
 
@@ -148,18 +153,34 @@ export function SourceCard({
 
       {folder ? (
         <div className="flex flex-wrap items-center justify-between gap-3 border-t pt-3">
-          <div className="flex items-center gap-2.5">
-            <Switch
-              id={`sync-${source.id}`}
-              checked={source.autoSync}
-              onCheckedChange={(v) => void setAutoSync(Boolean(v))}
-              aria-describedby={`sync-hint-${source.id}`}
-            />
-            <div>
-              <Label htmlFor={`sync-${source.id}`}>{t("upload.source.autoSync")}</Label>
-              <p id={`sync-hint-${source.id}`} className="text-xs text-muted-foreground">
-                {t("upload.source.autoSyncHint")}
-              </p>
+          <div className="grid gap-3">
+            <div className="flex items-center gap-2.5">
+              <Switch
+                id={`sync-${source.id}`}
+                checked={source.autoSync}
+                onCheckedChange={(v) => void setAutoSync(Boolean(v))}
+                aria-describedby={`sync-hint-${source.id}`}
+              />
+              <div>
+                <Label htmlFor={`sync-${source.id}`}>{t("upload.source.autoSync")}</Label>
+                <p id={`sync-hint-${source.id}`} className="text-xs text-muted-foreground">
+                  {t("upload.source.autoSyncHint")}
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center gap-2.5">
+              <Switch
+                id={`media-${source.id}`}
+                checked={Boolean(source.mediaOnly)}
+                onCheckedChange={(v) => void setMediaOnly(Boolean(v))}
+                aria-describedby={`media-hint-${source.id}`}
+              />
+              <div>
+                <Label htmlFor={`media-${source.id}`}>{t("upload.source.mediaOnly")}</Label>
+                <p id={`media-hint-${source.id}`} className="text-xs text-muted-foreground">
+                  {t("upload.source.mediaOnlyHint")}
+                </p>
+              </div>
             </div>
           </div>
           {needsPermission ? (
