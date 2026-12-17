@@ -64,6 +64,13 @@ export async function revokeInvite(key: string, code: string): Promise<void> {
   await call(key, `/api/invites/${encodeURIComponent(code)}`, { method: "DELETE" });
 }
 
+export async function updateInviteNote(key: string, code: string, note: string): Promise<void> {
+  await call(key, `/api/invites/${encodeURIComponent(code)}`, {
+    method: "PATCH",
+    body: JSON.stringify({ note: note.trim() }),
+  });
+}
+
 /** "unused" | "partly" (some seats left) | "full" */
 export function inviteStatus(invite: Pick<InviteInfo, "uses" | "maxUses">): "unused" | "partly" | "full" {
   if (invite.uses <= 0) return "unused";

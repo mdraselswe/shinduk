@@ -523,6 +523,11 @@ export const en = {
   "upload.queueFailed":
     "Couldn't add these files, probably because the phone's browser storage is full. Try fewer at a time.",
   "upload.err.stalled": "The connection stopped while uploading. Tap Retry; keep Shinduk open on screen.",
+  "invites.you": "You (owner)",
+  "invites.noteEdit": "Edit note",
+  "invites.noteSave": "Save note",
+  "invites.noteCancel": "Cancel",
+  "invites.noteSaved": "Note saved",
 } as const;
 
 export type MessageKey = keyof typeof en;

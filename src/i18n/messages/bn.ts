@@ -518,4 +518,9 @@ export const bn = {
   "upload.queueFailed":
     "ফাইলগুলো যোগ করা যায়নি, সম্ভবত ব্রাউজারের জায়গা ভরে গেছে। একবারে কম ফাইল দিয়ে চেষ্টা করুন।",
   "upload.err.stalled": "আপলোডের মাঝে সংযোগ থেমে গেছে। আবার চেষ্টা করুন চাপুন; শিন্দুক স্ক্রিনে খোলা রাখুন।",
+  "invites.you": "আপনি (ওনার)",
+  "invites.noteEdit": "নোট বদলান",
+  "invites.noteSave": "নোট সেভ করুন",
+  "invites.noteCancel": "বাতিল",
+  "invites.noteSaved": "নোট সেভ হয়েছে",
 } satisfies Messages;

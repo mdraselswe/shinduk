@@ -12,7 +12,7 @@ What it does:
   keeps each piece's bot file id in KV (`piece:<id>:<n>`).
 - `GET /api/shares/<id>`, `POST …/start`, `GET …/piece/<n>` — the public `/s/` page
   downloads the pieces (≤ 19 MB each, the Bot API limit) and decrypts them in the browser.
-- `POST`/`GET /api/invites`, `DELETE /api/invites/<code>` (admin) and `POST /api/invites/redeem` — the invite-only beta.
+- `POST`/`GET /api/invites`, `PATCH`/`DELETE /api/invites/<code>` (admin) and `POST /api/invites/redeem` — the invite-only beta.
 
 Everything expires on its own (KV TTL = the link's expiry).
 
@@ -61,6 +61,7 @@ stays in that browser's localStorage and is forgotten on sign-out. The section u
 - `GET /api/invites` (admin): every code with its uses, limit, note and who joined with it (Telegram id, name and @username as their app reported them).
 - `DELETE /api/invites/<code>` (admin): revoke a code. People who used it keep their
   backups but can no longer make share links.
+- `PATCH /api/invites/<code>` (admin): change its note; `{"note": ""}` clears it.
 
 ## Local development
 

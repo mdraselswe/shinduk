@@ -1,6 +1,18 @@
 "use client";
 
-import { Copy, KeyRound, Loader2, Send, Ticket, Trash2, UserPlus, UserRound } from "lucide-react";
+import {
+  Check,
+  Copy,
+  KeyRound,
+  Loader2,
+  Pencil,
+  Send,
+  Ticket,
+  Trash2,
+  UserPlus,
+  UserRound,
+  X,
+} from "lucide-react";
 import { useEffect, useState, type FormEvent } from "react";
 import { toast } from "sonner";
 import { ConfirmDialog } from "@/components/app/confirm-dialog";
@@ -18,8 +30,10 @@ import {
   createInvites,
   InviteApiError,
   inviteStatus,
+  isOwner,
   listInvites,
   revokeInvite,
+  updateInviteNote,
   type InviteInfo,
 } from "../api";
 import { clearOwnerKey, setOwnerKey, useOwnerKey } from "../owner-key";
@@ -110,6 +124,25 @@ function InviteManager({ ownerKey }: { ownerKey: string }) {
   const [creating, setCreating] = useState(false);
   const [fresh, setFresh] = useState<string[]>([]);
   const [revoking, setRevoking] = useState<string | null>(null);
+  const [editing, setEditing] = useState<{ code: string; note: string } | null>(null);
+  const [savingNote, setSavingNote] = useState(false);
+
+  const saveNote = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!editing) return;
+    setSavingNote(true);
+    try {
+      await updateInviteNote(ownerKey, editing.code, editing.note);
+      setEditing(null);
+      toast.success(t("invites.noteSaved"));
+      await refresh();
+    } catch (error) {
+      if (error instanceof InviteApiError && error.reason === "forbidden") clearOwnerKey();
+      else toast.error(t("invites.loadError"));
+    } finally {
+      setSavingNote(false);
+    }
+  };
 
   const refresh = async () => {
     try {
@@ -283,9 +316,58 @@ function InviteManager({ ownerKey }: { ownerKey: string }) {
                 <li key={invite.code} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2.5">
                   <div className="grid min-w-0 flex-1 gap-0.5">
                     <span className="font-mono text-sm">{invite.code}</span>
-                    <span className="truncate text-xs text-muted-foreground">
-                      {[invite.note, ago(invite.createdAt)].filter(Boolean).join(" · ")}
-                    </span>
+                    {editing?.code === invite.code ? (
+                      <form className="flex items-center gap-1" onSubmit={(e) => void saveNote(e)}>
+                        <Input
+                          autoFocus
+                          value={editing.note}
+                          maxLength={200}
+                          aria-label={`${t("invites.note")} ${invite.code}`}
+                          placeholder={t("invites.notePlaceholder")}
+                          onChange={(e) => setEditing({ code: invite.code, note: e.target.value })}
+                          onKeyDown={(e) => {
+                            if (e.key === "Escape") setEditing(null);
+                          }}
+                          className="h-8"
+                        />
+                        <Button
+                          type="submit"
+                          variant="ghost"
+                          size="icon-sm"
+                          disabled={savingNote}
+                          aria-label={t("invites.noteSave")}
+                        >
+                          {savingNote ? (
+                            <Loader2 aria-hidden="true" className="animate-spin" />
+                          ) : (
+                            <Check aria-hidden="true" />
+                          )}
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon-sm"
+                          aria-label={t("invites.noteCancel")}
+                          onClick={() => setEditing(null)}
+                        >
+                          <X aria-hidden="true" />
+                        </Button>
+                      </form>
+                    ) : (
+                      <span className="flex min-w-0 items-center gap-1 text-xs text-muted-foreground">
+                        <span className="truncate">
+                          {[invite.note, ago(invite.createdAt)].filter(Boolean).join(" · ")}
+                        </span>
+                        <Button
+                          variant="ghost"
+                          size="icon-xs"
+                          aria-label={`${t("invites.noteEdit")} ${invite.code}`}
+                          onClick={() => setEditing({ code: invite.code, note: invite.note ?? "" })}
+                        >
+                          <Pencil aria-hidden="true" />
+                        </Button>
+                      </span>
+                    )}
                   </div>
                   <Badge
                     variant={status === "unused" ? "secondary" : status === "full" ? "outline" : "default"}
@@ -317,6 +399,7 @@ function InviteManager({ ownerKey }: { ownerKey: string }) {
                             {m.name ?? t("invites.memberUnknown", { id: m.id })}
                           </span>
                           {m.username ? <span className="text-muted-foreground">@{m.username}</span> : null}
+                          {isOwner(m.id) ? <Badge variant="secondary">{t("invites.you")}</Badge> : null}
                           {m.joinedAt ? (
                             <span className="text-xs text-muted-foreground">
                               {t("invites.joined", { when: ago(m.joinedAt) })}

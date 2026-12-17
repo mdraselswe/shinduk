@@ -99,7 +99,7 @@ function cors(env: Env, request: Request): Record<string, string> {
   return allowed.includes(origin)
     ? {
         "Access-Control-Allow-Origin": origin,
-        "Access-Control-Allow-Methods": "GET, POST, DELETE, OPTIONS",
+        "Access-Control-Allow-Methods": "GET, POST, PATCH, DELETE, OPTIONS",
         "Access-Control-Allow-Headers": "Content-Type, Authorization, X-Owner-Secret, X-Ticket, X-Invite",
         "Access-Control-Expose-Headers": "Content-Length",
         "Access-Control-Max-Age": "86400",
@@ -445,6 +445,27 @@ async function deleteInvite(
   return json({ ok: true }, 200, h);
 }
 
+/** Changes a code's note (admin). An empty note clears it. */
+async function updateInvite(
+  env: Env,
+  request: Request,
+  code: string,
+  h: Record<string, string>,
+): Promise<Response> {
+  if (!isAdmin(env, request)) return json({ error: "forbidden" }, 403, h);
+  const body = await readBody<{ note?: unknown }>(request);
+  if (typeof body?.note !== "string" && body?.note !== null) return json({ error: "invalid" }, 400, h);
+  const key = inviteKey(code);
+  const invite = await getJson<InviteRecord>(env, key);
+  if (!invite) return json({ error: "not_found" }, 404, h);
+  const note = typeof body.note === "string" ? body.note.trim().slice(0, 200) : "";
+  const next: InviteRecord = { ...invite };
+  delete next.note;
+  if (note) next.note = note;
+  await env.KV.put(key, JSON.stringify(next));
+  return json({ ok: true }, 200, h);
+}
+
 async function createInvites(env: Env, request: Request, h: Record<string, string>): Promise<Response> {
   if (!isAdmin(env, request)) return json({ error: "forbidden" }, 403, h);
   const body = await readBody<{ count?: unknown; maxUses?: unknown; note?: unknown }>(request);
@@ -479,6 +500,7 @@ const worker = {
       if (path === "/api/invites" && request.method === "GET") return await listInvites(env, request, h);
       const inviteCode = /^\/api\/invites\/(SHK-[A-Z0-9]{4}-[A-Z0-9]{4})$/i.exec(path)?.[1];
       if (inviteCode && request.method === "DELETE") return await deleteInvite(env, request, inviteCode, h);
+      if (inviteCode && request.method === "PATCH") return await updateInvite(env, request, inviteCode, h);
       if (path === "/api/shares" && request.method === "POST") return await createShare(env, request, h);
 
       const share = /^\/api\/shares\/([A-Za-z0-9_-]{22})(?:\/(start|piece\/(\d{1,4})))?$/.exec(path);

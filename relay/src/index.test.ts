@@ -207,6 +207,39 @@ describe("relay", () => {
     expect(JSON.parse(e.KV.data.get(key) ?? "{}")).toMatchObject({ uses: 3 });
   });
 
+  it("lets the admin change or clear a code's note", async () => {
+    const e = env();
+    const admin = { Authorization: "Bearer admin-token" };
+    const res = await call(e, "/api/invites", {
+      method: "POST",
+      headers: admin,
+      body: JSON.stringify({ note: "owner" }),
+    });
+    const code = ((await res.json()) as { codes: string[] }).codes[0] ?? "";
+    const patch = (note: unknown, headers: Record<string, string> = admin) =>
+      call(e, `/api/invites/${code}`, { method: "PATCH", headers, body: JSON.stringify({ note }) });
+    const noteNow = () => (JSON.parse(e.KV.data.get(`invite:${code}`) ?? "{}") as { note?: string }).note;
+
+    expect((await patch("x", {})).status).toBe(403);
+    expect((await patch(42)).status).toBe(400);
+    expect((await patch("  Gedu Shop (test)  ")).status).toBe(200);
+    expect(noteNow()).toBe("Gedu Shop (test)");
+    expect((await patch("")).status).toBe(200);
+    expect(noteNow()).toBeUndefined();
+    expect(
+      (await call(e, "/api/invites/SHK-ZZZZ-ZZZZ", { method: "PATCH", headers: admin, body: "{}" })).status,
+    ).toBe(400);
+    expect(
+      (
+        await call(e, "/api/invites/SHK-ZZZZ-ZZZZ", {
+          method: "PATCH",
+          headers: admin,
+          body: JSON.stringify({ note: "a" }),
+        })
+      ).status,
+    ).toBe(404);
+  });
+
   it("needs an invite to create a share", async () => {
     const e = env();
     expect((await call(e, "/api/shares", { method: "POST", body: shareBody() })).status).toBe(403);
