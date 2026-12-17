@@ -8,7 +8,9 @@ import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from "
 import path from "node:path";
 
 // Next loads .env files for `next build`; this script runs on its own, so load them first.
-for (const file of [".env", ".env.production", ".env.local", ".env.production.local"]) {
+// loadEnvFile never overwrites a variable that is already set, so the file
+// that should win (Next's order) is loaded first.
+for (const file of [".env.production.local", ".env.local", ".env.production", ".env"]) {
   if (existsSync(file)) process.loadEnvFile(file);
 }
 const { site } = await import("../src/config/index.ts");
