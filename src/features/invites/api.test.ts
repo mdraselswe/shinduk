@@ -16,6 +16,8 @@ describe("invite api", () => {
     vi.stubGlobal("fetch", fetchMock);
     const invites = await listInvites("secret");
     expect(invites[0]?.code).toBe("SHK-AAAA-BBBB");
+    // An older relay sends no members: the list still works.
+    expect(invites[0]?.members).toEqual([]);
     const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
     expect(url).toBe("https://relay.test/api/invites");
     expect(new Headers(init.headers).get("Authorization")).toBe("Bearer secret");

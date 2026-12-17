@@ -168,6 +168,45 @@ describe("relay", () => {
     expect(redeemAgain.status).toBe(404);
   });
 
+  it("shows the owner who joined with each code, and keeps names current", async () => {
+    const e = env();
+    const admin = { Authorization: "Bearer admin-token" };
+    const res = await call(e, "/api/invites", {
+      method: "POST",
+      headers: admin,
+      body: JSON.stringify({ maxUses: 5 }),
+    });
+    const code = ((await res.json()) as { codes: string[] }).codes[0] ?? "";
+    const redeem = (body: Record<string, unknown>) =>
+      call(e, "/api/invites/redeem", { method: "POST", body: JSON.stringify({ code, ...body }) });
+    type Member = { id: number; name: string | null; username: string | null; joinedAt: number | null };
+    const members = async () => {
+      const list = await call(e, "/api/invites", { headers: admin });
+      return ((await list.json()) as { invites: { members: Member[] }[] }).invites[0]?.members ?? [];
+    };
+
+    // Joined before names were recorded: only the id is known.
+    const key = `invite:${code}`;
+    const record = JSON.parse(e.KV.data.get(key) ?? "{}") as { uses: number; users: number[] };
+    e.KV.data.set(key, JSON.stringify({ ...record, uses: 1, users: [7] }));
+    expect(await members()).toEqual([{ id: 7, name: null, username: null, joinedAt: null }]);
+
+    expect((await redeem({ tgId: 8, name: "  Rahim   Uddin ", username: "@rahim_u" })).status).toBe(200);
+    expect((await redeem({ tgId: 9, name: "x".repeat(100), username: "bad name!" })).status).toBe(200);
+    let list = await members();
+    expect(list.map((m) => [m.id, m.name, m.username])).toEqual([
+      [7, null, null],
+      [8, "Rahim Uddin", "rahim_u"],
+      [9, "x".repeat(64), null],
+    ]);
+
+    // Opening the app again fills in or updates the name, without using another seat.
+    expect((await redeem({ tgId: 7, name: "Karim", username: "karim" })).status).toBe(200);
+    list = await members();
+    expect(list.find((m) => m.id === 7)).toMatchObject({ name: "Karim", username: "karim" });
+    expect(JSON.parse(e.KV.data.get(key) ?? "{}")).toMatchObject({ uses: 3 });
+  });
+
   it("needs an invite to create a share", async () => {
     const e = env();
     expect((await call(e, "/api/shares", { method: "POST", body: shareBody() })).status).toBe(403);

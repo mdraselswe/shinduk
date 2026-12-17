@@ -126,6 +126,7 @@ async function hasInvite(): Promise<boolean> {
 async function finishOpening(user: TgUser) {
   const info = await openLibrary((step) => set({ status: "opening", user, step }), { create: true });
   if (!info) throw new Error("library-missing");
+  void refreshMembership(user);
   set({ status: "ready", user, chatId: info.chatId, leader });
   claimLeadership(() => {
     if (state.status === "ready") set({ ...state, leader: true });
@@ -134,16 +135,32 @@ async function finishOpening(user: TgUser) {
 
 export type InviteError = "invalid" | "used" | "network";
 
+/** Redeems a code. The owner sees in Settings which account joined with it (name, @username). */
+function postRedeem(code: string, user: TgUser): Promise<Response> {
+  const name = [user.firstName, user.lastName].filter(Boolean).join(" ");
+  return fetch(`${publicEnv.NEXT_PUBLIC_RELAY_URL ?? ""}/api/invites/redeem`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ code, tgId: user.id, name, username: user.username }),
+  });
+}
+
+/**
+ * Once per app start, tell the relay this member's current name. Redeeming a
+ * code again with the same account uses no seat; it only updates the name.
+ */
+async function refreshMembership(user: TgUser): Promise<void> {
+  if (!relayConfigured()) return;
+  const code = await getMeta<string>(META.inviteCode).catch(() => undefined);
+  if (code) await postRedeem(code, user).catch(() => undefined);
+}
+
 export async function redeemInvite(code: string): Promise<InviteError | null> {
   if (state.status !== "invite") return null;
   const user = state.user;
   const clean = code.trim().toUpperCase();
   try {
-    const res = await fetch(`${publicEnv.NEXT_PUBLIC_RELAY_URL ?? ""}/api/invites/redeem`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ code: clean, tgId: user.id }),
-    });
+    const res = await postRedeem(clean, user);
     if (res.status === 404 || res.status === 400) return "invalid";
     if (res.status === 410) return "used";
     if (!res.ok) return "network";

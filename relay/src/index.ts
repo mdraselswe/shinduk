@@ -50,8 +50,17 @@ interface InviteRecord {
   uses: number;
   /** Telegram user ids that redeemed it; the same person may redeem again on another device. */
   users?: number[];
+  /** Who joined with it, as their app reported it (shown to the owner only). */
+  members?: InviteMember[];
   note?: string;
   createdAt: number;
+}
+
+interface InviteMember {
+  id: number;
+  name: string | null;
+  username: string | null;
+  joinedAt: number;
 }
 
 const ID_RE = /^[A-Za-z0-9_-]{22}$/;
@@ -336,18 +345,41 @@ async function webhook(env: Env, request: Request): Promise<Response> {
 
 // ── invites ──────────────────────────────────────────────────────────────────
 
+/** The display name and @username the app sends with a redeem, trimmed and length-capped. */
+function memberInfo(body: { name?: unknown; username?: unknown } | null) {
+  const name = typeof body?.name === "string" ? body.name.replace(/\s+/g, " ").trim().slice(0, 64) : "";
+  const username = typeof body?.username === "string" ? body.username.trim().replace(/^@/, "") : "";
+  return { name: name || null, username: /^[A-Za-z0-9_]{4,32}$/.test(username) ? username : null };
+}
+
 async function redeemInvite(env: Env, request: Request, h: Record<string, string>): Promise<Response> {
-  const body = await readBody<{ code?: unknown; tgId?: unknown }>(request);
+  const body = await readBody<{ code?: unknown; tgId?: unknown; name?: unknown; username?: unknown }>(
+    request,
+  );
   const code = typeof body?.code === "string" ? body.code.trim().toUpperCase() : "";
   const tgId = typeof body?.tgId === "number" && Number.isSafeInteger(body.tgId) ? body.tgId : null;
   if (!/^[A-Z0-9-]{6,32}$/.test(code)) return json({ error: "invalid" }, 400, h);
   const invite = await getJson<InviteRecord>(env, inviteKey(code));
   if (!invite) return json({ error: "invalid" }, 404, h);
   const users = invite.users ?? [];
-  if (tgId !== null && users.includes(tgId)) return json({ ok: true, code }, 200, h);
+  const info = memberInfo(body);
+  const members = invite.members ?? [];
+  if (tgId !== null && users.includes(tgId)) {
+    // A member opening the app again: keep their name current (one write only when it changed).
+    const known = members.find((m) => m.id === tgId);
+    if (!known || known.name !== info.name || known.username !== info.username) {
+      const joinedAt = known?.joinedAt ?? Date.now();
+      invite.members = [...members.filter((m) => m.id !== tgId), { id: tgId, ...info, joinedAt }];
+      await env.KV.put(inviteKey(code), JSON.stringify(invite));
+    }
+    return json({ ok: true, code }, 200, h);
+  }
   if (invite.uses >= invite.maxUses) return json({ error: "used" }, 410, h);
   invite.uses += 1;
-  if (tgId !== null) invite.users = [...users, tgId];
+  if (tgId !== null) {
+    invite.users = [...users, tgId];
+    invite.members = [...members, { id: tgId, ...info, joinedAt: Date.now() }];
+  }
   await env.KV.put(inviteKey(code), JSON.stringify(invite));
   return json({ ok: true, code }, 200, h);
 }
@@ -364,7 +396,7 @@ function isAdmin(env: Env, request: Request): boolean {
   return Boolean(env.ADMIN_TOKEN) && timingSafeEqual(auth, `Bearer ${env.ADMIN_TOKEN}`);
 }
 
-/** Every invite, newest first (admin). How many people used each, never who. */
+/** Every invite, newest first (admin), with who joined with it. */
 async function listInvites(env: Env, request: Request, h: Record<string, string>): Promise<Response> {
   if (!isAdmin(env, request)) return json({ error: "forbidden" }, 403, h);
   const { keys } = await env.KV.list({ prefix: "invite:", limit: 1000 });
@@ -379,6 +411,16 @@ async function listInvites(env: Env, request: Request, h: Record<string, string>
               uses: record.uses,
               note: record.note ?? null,
               createdAt: record.createdAt,
+              // Members who joined before names were recorded show only their Telegram id.
+              members: (record.users ?? []).map(
+                (id) =>
+                  record.members?.find((m) => m.id === id) ?? {
+                    id,
+                    name: null,
+                    username: null,
+                    joinedAt: null,
+                  },
+              ),
             }
           : null;
       }),

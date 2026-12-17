@@ -1,6 +1,6 @@
 "use client";
 
-import { Copy, KeyRound, Loader2, Send, Ticket, Trash2, UserPlus } from "lucide-react";
+import { Copy, KeyRound, Loader2, Send, Ticket, Trash2, UserPlus, UserRound } from "lucide-react";
 import { useEffect, useState, type FormEvent } from "react";
 import { toast } from "sonner";
 import { ConfirmDialog } from "@/components/app/confirm-dialog";
@@ -305,6 +305,27 @@ function InviteManager({ ownerKey }: { ownerKey: string }) {
                   >
                     <Trash2 aria-hidden="true" />
                   </Button>
+                  {invite.members.length ? (
+                    <ul className="grid w-full gap-1 border-t pt-2" aria-label={t("invites.members")}>
+                      {invite.members.map((m) => (
+                        <li key={m.id} className="flex flex-wrap items-baseline gap-x-2 text-sm">
+                          <UserRound
+                            aria-hidden="true"
+                            className="size-3.5 shrink-0 self-center text-primary"
+                          />
+                          <span className="font-medium">
+                            {m.name ?? t("invites.memberUnknown", { id: m.id })}
+                          </span>
+                          {m.username ? <span className="text-muted-foreground">@{m.username}</span> : null}
+                          {m.joinedAt ? (
+                            <span className="text-xs text-muted-foreground">
+                              {t("invites.joined", { when: ago(m.joinedAt) })}
+                            </span>
+                          ) : null}
+                        </li>
+                      ))}
+                    </ul>
+                  ) : null}
                 </li>
               );
             })}

@@ -510,4 +510,7 @@ export const bn = {
   "invites.revoked": "কোড বাতিল হয়েছে",
   "invites.loadError": "কোডগুলো আনা যায়নি।",
   "invites.retry": "আবার চেষ্টা করুন",
+  "invites.members": "এই কোডে যারা ঢুকেছে",
+  "invites.memberUnknown": "টেলিগ্রাম আইডি {id}",
+  "invites.joined": "ঢুকেছে {when}",
 } satisfies Messages;

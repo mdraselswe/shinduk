@@ -37,6 +37,13 @@ export const privacyContent: Record<string, PrivacyContent> = {
         ],
       },
       {
+        title: "বেটা ইনভাইট",
+        points: [
+          "ইনভাইট কোড দিলে রিলে রাখে আপনার টেলিগ্রাম আইডি, নাম আর @ইউজারনেম, আর অ্যাপ খুললে সেটা হালনাগাদ করে।",
+          "এটা শুধু শিন্দুকের ওনার দেখতে পান, যাতে জানেন কে কোন কোড দিয়ে ঢুকেছে। আপনার ফাইল, ফোন নম্বর বা চ্যাট এর মধ্যে থাকে না।",
+        ],
+      },
+      {
         title: "যা আমরা করি না",
         points: [
           "কোনো বিজ্ঞাপন, অ্যানালিটিক্স বা থার্ড-পার্টি স্ক্রিপ্ট নেই।",
@@ -76,6 +83,13 @@ export const privacyContent: Record<string, PrivacyContent> = {
         points: [
           "When you make a link, the file is encrypted in your browser with a new key. The key is in the part of the link after #, which browsers never send to any server.",
           "The encrypted pieces travel through Shinduk's bot and a small relay. The relay only ever sees encrypted data and forgets it when the link expires.",
+        ],
+      },
+      {
+        title: "Beta invites",
+        points: [
+          "When you enter an invite code, the relay keeps your Telegram id, name and @username, and updates them when you open the app.",
+          "Only Shinduk's owner sees them, to know who joined with which code. Your files, phone number and chats are never part of it.",
         ],
       },
       {

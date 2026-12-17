@@ -2,12 +2,21 @@ import { publicEnv } from "@/config/env";
 
 /** The owner's calls to the relay's invite API. Every call needs the relay's ADMIN_TOKEN. */
 
+export interface InviteMember {
+  id: number;
+  /** As the member's app reported it; null for people who joined before names were kept. */
+  name: string | null;
+  username: string | null;
+  joinedAt: number | null;
+}
+
 export interface InviteInfo {
   code: string;
   maxUses: number;
   uses: number;
   note: string | null;
   createdAt: number;
+  members: InviteMember[];
 }
 
 export class InviteApiError extends Error {
@@ -36,7 +45,11 @@ async function call<T>(key: string, path: string, init: RequestInit = {}): Promi
 }
 
 export async function listInvites(key: string): Promise<InviteInfo[]> {
-  return (await call<{ invites: InviteInfo[] }>(key, "/api/invites")).invites;
+  const { invites } = await call<{ invites: (Omit<InviteInfo, "members"> & { members?: InviteMember[] })[] }>(
+    key,
+    "/api/invites",
+  );
+  return invites.map((invite) => ({ ...invite, members: invite.members ?? [] }));
 }
 
 export async function createInvites(

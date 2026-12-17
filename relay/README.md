@@ -58,7 +58,7 @@ The owner can also do this in the app: **Settings → Invite friends** (shown on
 the account in `NEXT_PUBLIC_OWNER_TELEGRAM_ID`). Paste `ADMIN_TOKEN` there once; it
 stays in that browser's localStorage and is forgotten on sign-out. The section uses:
 
-- `GET /api/invites` (admin): every code with its uses, limit and note (never who used it).
+- `GET /api/invites` (admin): every code with its uses, limit, note and who joined with it (Telegram id, name and @username as their app reported them).
 - `DELETE /api/invites/<code>` (admin): revoke a code. People who used it keep their
   backups but can no longer make share links.
 

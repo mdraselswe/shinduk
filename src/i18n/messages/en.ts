@@ -515,6 +515,9 @@ export const en = {
   "invites.revoked": "Code revoked",
   "invites.loadError": "Couldn't load your codes.",
   "invites.retry": "Try again",
+  "invites.members": "Joined with this code",
+  "invites.memberUnknown": "Telegram id {id}",
+  "invites.joined": "joined {when}",
 } as const;
 
 export type MessageKey = keyof typeof en;
