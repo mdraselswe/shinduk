@@ -1,3 +1,5 @@
+// Must run before mtcute loads: adds "base64url" to the browser Buffer polyfill.
+import "./buffer-base64url";
 import type * as Mt from "@mtcute/web";
 import type { Message, Peer, RawDocument, TelegramClient, User } from "@mtcute/web";
 import type {

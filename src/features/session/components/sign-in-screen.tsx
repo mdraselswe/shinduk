@@ -30,9 +30,12 @@ function useAuthError() {
         case "FLOOD":
           return t("signin.err.FLOOD", { seconds: error.waitSeconds ?? 60 });
         default:
+          // The screen only says "something went wrong"; keep the cause for debugging.
+          console.error("Sign-in failed:", error.code, error.message);
           return t("signin.err.UNKNOWN");
       }
     }
+    console.error("Sign-in failed:", error);
     return t("signin.err.UNKNOWN");
   };
 }
