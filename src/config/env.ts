@@ -29,6 +29,11 @@ const publicSchema = z.object({
     .string()
     .regex(/^[A-Za-z0-9_]{5,32}$/)
     .default("shinduk_cloud_bot"),
+  /**
+   * Telegram user id of the owner: only that account sees "Invite friends" in
+   * Settings. Not a secret (making codes still needs the relay's ADMIN_TOKEN).
+   */
+  NEXT_PUBLIC_OWNER_TELEGRAM_ID: z.coerce.number().int().positive().optional(),
 });
 
 const buildSchema = z.object({
@@ -47,6 +52,7 @@ export const publicEnv = publicSchema.parse({
   NEXT_PUBLIC_TELEGRAM_TEST_MODE: process.env.NEXT_PUBLIC_TELEGRAM_TEST_MODE || undefined,
   NEXT_PUBLIC_RELAY_URL: process.env.NEXT_PUBLIC_RELAY_URL || undefined,
   NEXT_PUBLIC_SHARE_BOT: process.env.NEXT_PUBLIC_SHARE_BOT || undefined,
+  NEXT_PUBLIC_OWNER_TELEGRAM_ID: process.env.NEXT_PUBLIC_OWNER_TELEGRAM_ID || undefined,
 });
 
 export const buildEnv = buildSchema.parse({

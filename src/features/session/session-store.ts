@@ -1,6 +1,7 @@
 "use client";
 
 import { publicEnv } from "@/config/env";
+import { clearOwnerKey } from "@/features/invites";
 import { closeLibraryDb, getMeta, libraryDb, META, openLibrary, setMeta } from "@/features/library";
 import { clearOfflineCache } from "@/features/pwa";
 import { SESSION_DATABASES, telegram, type TgUser } from "@/infrastructure/telegram";
@@ -178,6 +179,7 @@ export async function signOut(options: { eraseLocal: boolean }): Promise<void> {
     });
   }
   await clearOfflineCache();
+  clearOwnerKey();
   // A fresh page drops every in-memory copy (keys, thumbnails, the vault).
   window.location.reload();
 }

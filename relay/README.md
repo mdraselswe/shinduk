@@ -12,7 +12,7 @@ What it does:
   keeps each piece's bot file id in KV (`piece:<id>:<n>`).
 - `GET /api/shares/<id>`, `POST …/start`, `GET …/piece/<n>` — the public `/s/` page
   downloads the pieces (≤ 19 MB each, the Bot API limit) and decrypts them in the browser.
-- `POST /api/invites` (admin) and `POST /api/invites/redeem` — the invite-only beta.
+- `POST`/`GET /api/invites`, `DELETE /api/invites/<code>` (admin) and `POST /api/invites/redeem` — the invite-only beta.
 
 Everything expires on its own (KV TTL = the link's expiry).
 
@@ -53,6 +53,14 @@ curl -X POST "https://shinduk-relay.shojashapta.workers.dev/api/invites" \
 
 Each code (`SHK-XXXX-XXXX`) works for one Telegram account per use; the same
 account can enter it again on another device.
+
+The owner can also do this in the app: **Settings → Invite friends** (shown only to
+the account in `NEXT_PUBLIC_OWNER_TELEGRAM_ID`). Paste `ADMIN_TOKEN` there once; it
+stays in that browser's localStorage and is forgotten on sign-out. The section uses:
+
+- `GET /api/invites` (admin): every code with its uses, limit and note (never who used it).
+- `DELETE /api/invites/<code>` (admin): revoke a code. People who used it keep their
+  backups but can no longer make share links.
 
 ## Local development
 

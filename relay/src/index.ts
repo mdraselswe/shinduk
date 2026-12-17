@@ -359,10 +359,52 @@ function newInviteCode(): string {
   return `SHK-${chars.slice(0, 4)}-${chars.slice(4)}`;
 }
 
-async function createInvites(env: Env, request: Request, h: Record<string, string>): Promise<Response> {
+function isAdmin(env: Env, request: Request): boolean {
   const auth = request.headers.get("Authorization") ?? "";
-  if (!env.ADMIN_TOKEN || !timingSafeEqual(auth, `Bearer ${env.ADMIN_TOKEN}`))
-    return json({ error: "forbidden" }, 403, h);
+  return Boolean(env.ADMIN_TOKEN) && timingSafeEqual(auth, `Bearer ${env.ADMIN_TOKEN}`);
+}
+
+/** Every invite, newest first (admin). How many people used each, never who. */
+async function listInvites(env: Env, request: Request, h: Record<string, string>): Promise<Response> {
+  if (!isAdmin(env, request)) return json({ error: "forbidden" }, 403, h);
+  const { keys } = await env.KV.list({ prefix: "invite:", limit: 1000 });
+  const invites = (
+    await Promise.all(
+      keys.map(async ({ name }) => {
+        const record = await getJson<InviteRecord>(env, name);
+        return record
+          ? {
+              code: name.slice("invite:".length),
+              maxUses: record.maxUses,
+              uses: record.uses,
+              note: record.note ?? null,
+              createdAt: record.createdAt,
+            }
+          : null;
+      }),
+    )
+  )
+    .filter((invite) => invite !== null)
+    .sort((a, b) => b.createdAt - a.createdAt);
+  return json({ invites }, 200, h);
+}
+
+/** Revoke a code (admin). People who used it can no longer make share links. */
+async function deleteInvite(
+  env: Env,
+  request: Request,
+  code: string,
+  h: Record<string, string>,
+): Promise<Response> {
+  if (!isAdmin(env, request)) return json({ error: "forbidden" }, 403, h);
+  const key = inviteKey(code);
+  if (!(await env.KV.get(key))) return json({ error: "not_found" }, 404, h);
+  await env.KV.delete(key);
+  return json({ ok: true }, 200, h);
+}
+
+async function createInvites(env: Env, request: Request, h: Record<string, string>): Promise<Response> {
+  if (!isAdmin(env, request)) return json({ error: "forbidden" }, 403, h);
   const body = await readBody<{ count?: unknown; maxUses?: unknown; note?: unknown }>(request);
   const count = Math.min(50, Math.max(1, Number(body?.count ?? 1) || 1));
   const maxUses = Math.min(1000, Math.max(1, Number(body?.maxUses ?? 1) || 1));
@@ -392,6 +434,9 @@ const worker = {
       if (path === "/api/invites/redeem" && request.method === "POST")
         return await redeemInvite(env, request, h);
       if (path === "/api/invites" && request.method === "POST") return await createInvites(env, request, h);
+      if (path === "/api/invites" && request.method === "GET") return await listInvites(env, request, h);
+      const inviteCode = /^\/api\/invites\/(SHK-[A-Z0-9]{4}-[A-Z0-9]{4})$/i.exec(path)?.[1];
+      if (inviteCode && request.method === "DELETE") return await deleteInvite(env, request, inviteCode, h);
       if (path === "/api/shares" && request.method === "POST") return await createShare(env, request, h);
 
       const share = /^\/api\/shares\/([A-Za-z0-9_-]{22})(?:\/(start|piece\/(\d{1,4})))?$/.exec(path);

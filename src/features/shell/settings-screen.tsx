@@ -30,6 +30,7 @@ import {
   useLive,
   type ActivityEntry,
 } from "@/features/library";
+import { isOwner, OwnerInvites } from "@/features/invites";
 import { currentUser, signOut } from "@/features/session";
 import { useRelativeTime } from "@/hooks/use-relative-time";
 import { useTheme } from "@/hooks/use-theme";
@@ -247,6 +248,8 @@ export function SettingsScreen() {
           <p className="font-mono text-sm">{t("settings.inviteCode", { code: data.inviteCode })}</p>
         </Section>
       ) : null}
+
+      {isOwner(user?.id) ? <OwnerInvites /> : null}
 
       <Section icon={Info} title={t("settings.activity")}>
         {data.activity.length ? (

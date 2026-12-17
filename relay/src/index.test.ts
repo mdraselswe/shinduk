@@ -130,6 +130,44 @@ describe("relay", () => {
     ).toBe(404);
   });
 
+  it("lists and revokes invites for the admin only", async () => {
+    const e = env();
+    const admin = { Authorization: "Bearer admin-token" };
+    await call(e, "/api/invites", {
+      method: "POST",
+      headers: admin,
+      body: JSON.stringify({ count: 2, maxUses: 3, note: "friends" }),
+    });
+    expect((await call(e, "/api/invites")).status).toBe(403);
+    expect((await call(e, "/api/invites", { headers: { Authorization: "Bearer nope" } })).status).toBe(403);
+
+    const listed = async () => {
+      const res = await call(e, "/api/invites", { headers: admin });
+      return (
+        (await res.json()) as { invites: { code: string; uses: number; maxUses: number; note: string }[] }
+      ).invites;
+    };
+    const invites = await listed();
+    expect(invites).toHaveLength(2);
+    const first = invites[0];
+    expect(first).toMatchObject({ uses: 0, maxUses: 3, note: "friends" });
+    expect(JSON.stringify(invites)).not.toContain("users");
+
+    const code = first?.code ?? "";
+    await call(e, "/api/invites/redeem", { method: "POST", body: JSON.stringify({ code, tgId: 5 }) });
+    expect((await listed()).find((i) => i.code === code)?.uses).toBe(1);
+
+    expect((await call(e, `/api/invites/${code}`, { method: "DELETE" })).status).toBe(403);
+    expect((await call(e, `/api/invites/${code}`, { method: "DELETE", headers: admin })).status).toBe(200);
+    expect((await call(e, `/api/invites/${code}`, { method: "DELETE", headers: admin })).status).toBe(404);
+    expect(await listed()).toHaveLength(1);
+    const redeemAgain = await call(e, "/api/invites/redeem", {
+      method: "POST",
+      body: JSON.stringify({ code, tgId: 5 }),
+    });
+    expect(redeemAgain.status).toBe(404);
+  });
+
   it("needs an invite to create a share", async () => {
     const e = env();
     expect((await call(e, "/api/shares", { method: "POST", body: shareBody() })).status).toBe(403);
