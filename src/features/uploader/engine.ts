@@ -72,7 +72,7 @@ class UploadEngine {
   };
   private controllers = new Map<string, AbortController>();
   private pumping = false;
-  private vault: VaultCipher | null = null;
+  private vault: () => VaultCipher | null = () => null;
   private wakeLock: { release: () => Promise<void> } | null = null;
   private speedSamples: { at: number; bytes: number }[] = [];
 
@@ -88,8 +88,9 @@ class UploadEngine {
     for (const fn of this.listeners) fn();
   }
 
-  setVault(cipher: VaultCipher | null) {
-    this.vault = cipher;
+  /** Where vault uploads get their key (the vault feature, while unlocked). */
+  setVaultProvider(provider: () => VaultCipher | null) {
+    this.vault = provider;
   }
 
   /** Starts (or continues) working through the queue. */
@@ -256,7 +257,7 @@ class UploadEngine {
       const topicId = await ensureSourceTopic(source);
       const premium = (await getMeta<boolean>(META.premium)) ?? false;
 
-      const vault = source.kind === "vault" ? this.vault : null;
+      const vault = source.kind === "vault" ? this.vault() : null;
       if (source.kind === "vault" && !vault) throw new Error("vault-locked");
 
       const plain = planParts(file.size, vault ? maxPartSize(premium) - 64 * 1024 : maxPartSize(premium));
@@ -284,7 +285,8 @@ class UploadEngine {
             s: file.size,
             m: item.lastModified,
             ...(info.takenAt ? { t: info.takenAt } : {}),
-            h: hash,
+            // Vault captions carry no content hash: it would let anyone confirm a known file.
+            ...(vault ? {} : { h: hash }),
             ...(part.count > 1 ? { pi: part.index, pc: part.count } : {}),
             ...(vault ? { e: 1 as const } : {}),
           },
@@ -343,7 +345,8 @@ class UploadEngine {
       await db.transaction("rw", [db.files, db.queue, db.thumbs], async () => {
         await db.files.add(entry);
         if (samePath) await db.files.update(samePath.id, { trashedAt: Date.now() });
-        if (info.thumb) await db.thumbs.put({ fileId: id, blob: info.thumb, at: Date.now() });
+        // Vault files keep no readable thumbnail on the device.
+        if (info.thumb && !vault) await db.thumbs.put({ fileId: id, blob: info.thumb, at: Date.now() });
         await db.queue.update(item.id, {
           state: "done",
           fileId: id,

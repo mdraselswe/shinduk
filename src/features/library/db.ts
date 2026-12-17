@@ -1,5 +1,5 @@
 import Dexie, { type EntityTable } from "dexie";
-import type { ActivityEntry, FileEntry, QueueItem, Source, SourceHandle } from "./types";
+import type { ActivityEntry, FileEntry, QueueItem, ShareEntry, Source, SourceHandle } from "./types";
 
 /**
  * The local index (ADR 0008). Everything the UI shows is read from here, so
@@ -13,6 +13,7 @@ export class LibraryDb extends Dexie {
   activity!: EntityTable<ActivityEntry, "id">;
   meta!: EntityTable<{ key: string; value: unknown }, "key">;
   thumbs!: EntityTable<{ fileId: string; blob: Blob; at: number }, "fileId">;
+  shares!: EntityTable<ShareEntry, "id">;
 
   constructor(name: string) {
     super(name);
@@ -26,6 +27,7 @@ export class LibraryDb extends Dexie {
       meta: "key",
       thumbs: "fileId, at",
     });
+    this.version(2).stores({ shares: "id, createdAt, expiresAt" });
   }
 }
 

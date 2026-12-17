@@ -281,6 +281,11 @@ export function createGateway(options: GatewayOptions): TelegramGateway {
       return toDocument(msg, null) ?? fail("Upload did not return a file");
     },
 
+    async sendText(to, text) {
+      const tg = await client();
+      await tg.sendText(to, text);
+    },
+
     async editCaption(chatId, messageId, caption) {
       const tg = await client();
       const msg = await getMessage(chatId, messageId);

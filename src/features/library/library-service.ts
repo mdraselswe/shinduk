@@ -37,7 +37,8 @@ async function ensureTopic(chatId: number, title: string, metaKey: string, exist
  */
 export async function openLibrary(
   onStep?: (step: "finding" | "creating" | "restoring") => void,
-): Promise<LibraryInfo> {
+  options: { create?: boolean } = {},
+): Promise<LibraryInfo | null> {
   let chatId = await getMeta<number>(META.libraryChatId);
   let restored: LibraryInfo["restored"] = "none";
   const empty = (await libraryDb().files.count()) === 0 && (await libraryDb().sources.count()) === 0;
@@ -45,6 +46,7 @@ export async function openLibrary(
   if (!chatId) {
     onStep?.("finding");
     chatId = (await gw().findChatByDescriptionMarker(LIBRARY_TITLE, LIBRARY_MARKER)) ?? undefined;
+    if (!chatId && options.create === false) return null;
     if (!chatId) {
       onStep?.("creating");
       chatId = await gw().createForumGroup(LIBRARY_TITLE, LIBRARY_DESCRIPTION);
@@ -103,6 +105,7 @@ async function gunzip(stream: ReadableStream<Uint8Array>): Promise<string> {
 
 export async function buildSnapshot(): Promise<IndexSnapshot> {
   const db = libraryDb();
+  const inviteCode = await getMeta<string>(META.inviteCode);
   return {
     format: "shinduk-index",
     version: 1,
@@ -111,6 +114,7 @@ export async function buildSnapshot(): Promise<IndexSnapshot> {
     sources: await db.sources.toArray(),
     files: await db.files.toArray(),
     vault: (await getMeta<VaultKeys>(META.vaultKeys)) ?? null,
+    ...(inviteCode ? { inviteCode } : {}),
   };
 }
 
@@ -184,6 +188,7 @@ export async function importSnapshot(snapshot: IndexSnapshot): Promise<void> {
     await db.sources.bulkPut(snapshot.sources.map((s) => ({ ...s, lastScanAt: null })));
     await db.files.bulkPut(snapshot.files);
     if (snapshot.vault) await setMeta(META.vaultKeys, snapshot.vault);
+    if (snapshot.inviteCode) await setMeta(META.inviteCode, snapshot.inviteCode);
   });
 }
 

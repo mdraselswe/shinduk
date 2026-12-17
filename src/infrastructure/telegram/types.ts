@@ -125,6 +125,8 @@ export interface TelegramGateway {
   sendDocument(input: SendDocumentInput): Promise<TgDocument>;
   /** Sends a file to a bot or user by username (share pieces). */
   sendDocumentTo(username: string, input: Omit<SendDocumentInput, "chatId" | "topicId">): Promise<TgDocument>;
+  /** Plain text message; `to` is a username, or "me" for Saved Messages. */
+  sendText(to: string, text: string): Promise<void>;
   editCaption(chatId: number, messageId: number, caption: string): Promise<void>;
   deleteMessages(chatId: number, messageIds: number[]): Promise<void>;
   pin(chatId: number, messageId: number): Promise<void>;

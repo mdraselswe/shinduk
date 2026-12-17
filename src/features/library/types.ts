@@ -101,6 +101,8 @@ export interface IndexSnapshot {
   sources: Source[];
   files: FileEntry[];
   vault: VaultKeys | null;
+  /** The beta invite this account joined with, so a new device doesn't ask again. */
+  inviteCode?: string;
 }
 
 export interface VaultKeys {
@@ -110,4 +112,18 @@ export interface VaultKeys {
   byPassword: { iv: string; data: string };
   byRecovery: { iv: string; data: string };
   createdAt: number;
+}
+
+/** A share link this person made (kept on this device; the link holds the key). */
+export interface ShareEntry {
+  id: string;
+  fileIds: string[];
+  name: string;
+  size: number;
+  url: string;
+  ownerSecret: string;
+  createdAt: number;
+  expiresAt: number;
+  maxDownloads: number | null;
+  hasPassword: boolean;
 }

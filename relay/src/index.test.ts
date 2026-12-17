@@ -114,6 +114,12 @@ describe("relay", () => {
       });
     expect((await redeem()).status).toBe(200);
     expect((await redeem()).status).toBe(410);
+    // The same Telegram user may redeem again (a second device); someone else may not.
+    const byUser = (code: string | undefined, tgId: number) =>
+      call(e, "/api/invites/redeem", { method: "POST", body: JSON.stringify({ code, tgId }) });
+    expect((await byUser(codes[1], 7)).status).toBe(200);
+    expect((await byUser(codes[1], 7)).status).toBe(200);
+    expect((await byUser(codes[1], 8)).status).toBe(410);
     expect(
       (
         await call(e, "/api/invites/redeem", {

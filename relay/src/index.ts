@@ -48,6 +48,8 @@ export interface ShareRecord {
 interface InviteRecord {
   maxUses: number;
   uses: number;
+  /** Telegram user ids that redeemed it; the same person may redeem again on another device. */
+  users?: number[];
   note?: string;
   createdAt: number;
 }
@@ -335,13 +337,17 @@ async function webhook(env: Env, request: Request): Promise<Response> {
 // ── invites ──────────────────────────────────────────────────────────────────
 
 async function redeemInvite(env: Env, request: Request, h: Record<string, string>): Promise<Response> {
-  const body = await readBody<{ code?: unknown }>(request);
+  const body = await readBody<{ code?: unknown; tgId?: unknown }>(request);
   const code = typeof body?.code === "string" ? body.code.trim().toUpperCase() : "";
+  const tgId = typeof body?.tgId === "number" && Number.isSafeInteger(body.tgId) ? body.tgId : null;
   if (!/^[A-Z0-9-]{6,32}$/.test(code)) return json({ error: "invalid" }, 400, h);
   const invite = await getJson<InviteRecord>(env, inviteKey(code));
   if (!invite) return json({ error: "invalid" }, 404, h);
+  const users = invite.users ?? [];
+  if (tgId !== null && users.includes(tgId)) return json({ ok: true, code }, 200, h);
   if (invite.uses >= invite.maxUses) return json({ error: "used" }, 410, h);
   invite.uses += 1;
+  if (tgId !== null) invite.users = [...users, tgId];
   await env.KV.put(inviteKey(code), JSON.stringify(invite));
   return json({ ok: true, code }, 200, h);
 }

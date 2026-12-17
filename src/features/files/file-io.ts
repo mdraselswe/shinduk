@@ -1,0 +1,245 @@
+"use client";
+
+import { libraryDb, type FileEntry } from "@/features/library";
+import { telegram } from "@/infrastructure/telegram";
+import { decryptStream } from "@/lib/crypto";
+import { vaultKey } from "@/features/vault";
+
+/**
+ * Reading files back out of Telegram: whole-file streams (parts joined,
+ * vault files decrypted), aligned byte ranges for video seeking, thumbnails
+ * and saving to disk.
+ */
+
+const BLOCK = 1024 * 1024;
+
+/** The file's bytes, in order, across all its parts (vault files decrypted, part by part). */
+export function fileStream(
+  entry: FileEntry,
+  options: { onProgress?: (done: number, total: number) => void; signal?: AbortSignal } = {},
+): ReadableStream<Uint8Array> {
+  let key: CryptoKey | null = null;
+  if (entry.vault) {
+    key = vaultKey();
+    if (!key) throw new Error("vault-locked");
+  }
+  const total = entry.parts.reduce((n, p) => n + p.size, 0);
+  let index = 0;
+  let before = 0;
+  let reader: ReadableStreamDefaultReader<Uint8Array> | null = null;
+  return new ReadableStream<Uint8Array>({
+    async pull(controller) {
+      for (;;) {
+        if (!reader) {
+          const part = entry.parts[index];
+          if (!part) {
+            controller.close();
+            return;
+          }
+          const base = before;
+          const body = telegram().download({
+            chatId: part.chatId,
+            messageId: part.messageId,
+            ...(options.signal ? { signal: options.signal } : {}),
+            onProgress: (done) => options.onProgress?.(base + done, total),
+          });
+          // Each vault part is its own SHK1 stream.
+          reader = (key ? body.pipeThrough(decryptStream(key)) : body).getReader();
+        }
+        const { done, value } = await reader.read();
+        if (!done) {
+          controller.enqueue(value);
+          return;
+        }
+        before += entry.parts[index]?.size ?? 0;
+        index += 1;
+        reader = null;
+      }
+    },
+    async cancel(reason) {
+      await reader?.cancel(reason);
+    },
+  });
+}
+
+export async function fileBlob(
+  entry: FileEntry,
+  options: { onProgress?: (done: number, total: number) => void; signal?: AbortSignal } = {},
+): Promise<Blob> {
+  const blob = await new Response(fileStream(entry, options)).blob();
+  return new Blob([blob], { type: entry.mime });
+}
+
+export async function fileAsFile(entry: FileEntry, displayName: string, signal?: AbortSignal): Promise<File> {
+  const blob = await fileBlob(entry, signal ? { signal } : {});
+  return new File([blob], displayName, { type: entry.mime, lastModified: entry.modifiedAt });
+}
+
+// ── ranges (video streaming through the service worker) ─────────────────────
+
+const blockCache = new Map<string, Promise<Uint8Array>>();
+
+function block(chatId: number, messageId: number, offset: number): Promise<Uint8Array> {
+  const key = `${String(messageId)}:${String(offset)}`;
+  let hit = blockCache.get(key);
+  if (!hit) {
+    hit = telegram().downloadChunk({ chatId, messageId, offset, limit: BLOCK });
+    hit.catch(() => blockCache.delete(key));
+    blockCache.set(key, hit);
+    if (blockCache.size > 24) {
+      const oldest = blockCache.keys().next().value;
+      if (oldest !== undefined) blockCache.delete(oldest);
+    }
+  }
+  return hit;
+}
+
+/** Bytes [start, end) of a (non-vault) file, possibly fewer if the range crosses a part. */
+export async function readRange(entry: FileEntry, start: number, end: number): Promise<Uint8Array> {
+  let partStart = 0;
+  for (const part of entry.parts) {
+    const partEnd = partStart + part.size;
+    if (start < partEnd) {
+      const local = start - partStart;
+      const aligned = Math.floor(local / BLOCK) * BLOCK;
+      const data = await block(part.chatId, part.messageId, aligned);
+      const from = local - aligned;
+      const to = Math.min(data.byteLength, from + (Math.min(end, partEnd) - start));
+      return data.slice(from, to);
+    }
+    partStart = partEnd;
+  }
+  return new Uint8Array(0);
+}
+
+/** Answers the service worker's range requests (scripts/sw.template.js → askPage). */
+export function listenForRangeRequests(): () => void {
+  if (!("serviceWorker" in navigator)) return () => undefined;
+  const onMessage = (event: MessageEvent) => {
+    const data = event.data as { type?: string; fileId?: string; start?: number; end?: number } | null;
+    const port = event.ports[0];
+    if (data?.type !== "shk-range" || !port || !data.fileId) return;
+    void (async () => {
+      try {
+        const entry = await libraryDb().files.get(data.fileId ?? "");
+        if (!entry || entry.vault) throw new Error("not-found");
+        const bytes = await readRange(entry, data.start ?? 0, data.end ?? 0);
+        port.postMessage({ ok: true, bytes }, [bytes.buffer]);
+      } catch (error) {
+        port.postMessage({ ok: false, error: error instanceof Error ? error.message : "failed" });
+      }
+    })();
+  };
+  navigator.serviceWorker.addEventListener("message", onMessage);
+  return () => navigator.serviceWorker.removeEventListener("message", onMessage);
+}
+
+/** A URL the <video> element can seek in, when the service worker is running. */
+export function streamUrl(entry: FileEntry): string | null {
+  if (entry.vault || !navigator.serviceWorker?.controller) return null;
+  const params = new URLSearchParams({ size: String(entry.size), type: entry.mime });
+  return `/__stream/${encodeURIComponent(entry.id)}?${params.toString()}`;
+}
+
+// ── thumbnails ───────────────────────────────────────────────────────────────
+
+const thumbUrls = new Map<string, Promise<string | null>>();
+let thumbQueue: Promise<unknown> = Promise.resolve();
+let inFlight = 0;
+
+/** A blob: URL of the file's thumbnail (cached in IndexedDB), or null when it has none. */
+export function thumbnailUrl(entry: FileEntry): Promise<string | null> {
+  const cached = thumbUrls.get(entry.id);
+  if (cached) return cached;
+  const promise = (async () => {
+    const db = libraryDb();
+    const stored = await db.thumbs.get(entry.id);
+    if (stored) return URL.createObjectURL(stored.blob);
+    if (entry.vault) return null;
+    const first = entry.parts[0];
+    if (!first) return null;
+    // At most 4 thumbnail downloads at a time, so a big grid doesn't flood Telegram.
+    while (inFlight >= 4) await thumbQueue;
+    inFlight += 1;
+    const job = telegram()
+      .thumbnail(first.chatId, first.messageId)
+      .finally(() => {
+        inFlight -= 1;
+      });
+    thumbQueue = job.catch(() => null);
+    const blob = await job.catch(() => null);
+    if (!blob) return null;
+    await db.thumbs.put({ fileId: entry.id, blob, at: Date.now() });
+    return URL.createObjectURL(blob);
+  })();
+  promise.catch(() => thumbUrls.delete(entry.id));
+  thumbUrls.set(entry.id, promise);
+  return promise;
+}
+
+export function forgetThumbnails(): void {
+  for (const p of thumbUrls.values()) void p.then((url) => url && URL.revokeObjectURL(url));
+  thumbUrls.clear();
+}
+
+// ── saving ───────────────────────────────────────────────────────────────────
+
+type SavePicker = (options: { suggestedName?: string }) => Promise<FileSystemFileHandle>;
+
+/** Saves a file: streamed straight to disk where the browser allows it, else through a download. */
+export async function saveFile(
+  entry: FileEntry,
+  displayName: string,
+  options: { onProgress?: (done: number, total: number) => void; signal?: AbortSignal } = {},
+): Promise<boolean> {
+  const picker = (window as unknown as { showSaveFilePicker?: SavePicker }).showSaveFilePicker;
+  if (picker) {
+    let handle: FileSystemFileHandle;
+    try {
+      handle = await picker({ suggestedName: displayName });
+    } catch (error) {
+      if (error instanceof DOMException && error.name === "AbortError") return false;
+      throw error;
+    }
+    const writable = await handle.createWritable();
+    await fileStream(entry, options).pipeTo(writable);
+    return true;
+  }
+  const blob = await fileBlob(entry, options);
+  downloadBlob(blob, displayName);
+  return true;
+}
+
+export function downloadBlob(blob: Blob, name: string): void {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = name;
+  a.rel = "noopener";
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
+}
+
+/** Native share sheet with the files themselves (WhatsApp, Messenger, email…). */
+export const SHARE_FILES_LIMIT = 200 * 1024 * 1024;
+
+export function canShareFiles(): boolean {
+  if (typeof navigator === "undefined" || !navigator.canShare) return false;
+  try {
+    return navigator.canShare({ files: [new File([""], "x.txt", { type: "text/plain" })] });
+  } catch {
+    return false;
+  }
+}
+
+export async function shareFiles(files: File[]): Promise<"shared" | "cancelled"> {
+  try {
+    await navigator.share({ files });
+    return "shared";
+  } catch (error) {
+    if (error instanceof DOMException && error.name === "AbortError") return "cancelled";
+    throw error;
+  }
+}
