@@ -132,7 +132,7 @@ export default async function HomePage() {
             <h2 className="font-heading text-3xl font-semibold tracking-tight text-balance">
               {c.final.title}
             </h2>
-            <p className="opacity-85">{c.final.body}</p>
+            <p className="opacity-95">{c.final.body}</p>
           </div>
           <ButtonLink href={localeHref(locale, ROUTES.app)} size="lg" variant="secondary">
             {c.hero.primaryCta}

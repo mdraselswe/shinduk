@@ -39,7 +39,7 @@ test.describe("app", () => {
   test("the share page explains a broken link", async ({ page }) => {
     const m = text(site.i18n.defaultLocale);
     await page.goto(`${url(site.i18n.defaultLocale, "/s")}#not-a-real-link`);
-    await expect(page.getByRole("alert")).toContainText(m["dl.invalid"]);
+    await expect(page.getByRole("alert").filter({ hasText: m["dl.invalid"] })).toBeVisible();
     expect(await axe(page)).toEqual([]);
   });
 
