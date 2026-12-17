@@ -7,7 +7,17 @@
  */
 export const ROUTES = {
   home: "/",
-  about: "/about",
+  privacy: "/privacy",
+  /** Public download page for share links (the key is in the #fragment). */
+  share: "/s",
+  app: "/app",
+  files: "/app/files",
+  photos: "/app/photos",
+  upload: "/app/upload",
+  vault: "/app/vault",
+  shares: "/app/shares",
+  trash: "/app/trash",
+  settings: "/app/settings",
   /** Design-system preview, development only (not in the sitemap; robots.txt disallows it). */
   dev: "/dev",
 } as const;
@@ -15,7 +25,7 @@ export const ROUTES = {
 export type AppRoute = (typeof ROUTES)[keyof typeof ROUTES];
 
 /** Pages listed in the sitemap (each in every language). */
-export const SITEMAP_ROUTES: readonly string[] = [ROUTES.home, ROUTES.about];
+export const SITEMAP_ROUTES: readonly string[] = [ROUTES.home, ROUTES.privacy];
 
 /** The served URL of a route (`/about` → `/about/`). */
 export const pageUrl = (route: string) => (route.endsWith("/") ? route : `${route}/`);

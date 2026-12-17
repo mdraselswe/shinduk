@@ -1,0 +1,185 @@
+"use client";
+
+import { ChevronDown, Pause, Play, RotateCcw } from "lucide-react";
+import Link from "next/link";
+import { useEffect, useRef, useState } from "react";
+import { LogoMark } from "@/components/brand/logo";
+import { ProgressBar, ProgressRing } from "@/components/app/progress-ring";
+import { Button } from "@/components/ui/button";
+import { ROUTES } from "@/config/routes";
+import { formatBytes, libraryDb, useLive } from "@/features/library";
+
+import { uploadEngine, useUploadEngine } from "@/features/uploader";
+import { useLocale, useT } from "@/i18n/client";
+import { localeHref } from "@/lib/locale-href";
+import { cn } from "@/lib/utils";
+
+interface QueueSummary {
+  total: number;
+  finished: number;
+  pending: number;
+  failed: number;
+  bytesLeft: number;
+}
+
+const EMPTY: QueueSummary = { total: 0, finished: 0, pending: 0, failed: 0, bytesLeft: 0 };
+
+async function summarise(): Promise<QueueSummary> {
+  const s = { ...EMPTY };
+  await libraryDb().queue.each((q) => {
+    s.total += 1;
+    if (q.state === "done" || q.state === "skipped") s.finished += 1;
+    else if (q.state === "failed") s.failed += 1;
+    else {
+      s.pending += 1;
+      s.bytesLeft += Math.max(0, q.size - q.uploaded);
+    }
+  });
+  return s;
+}
+
+function duration(seconds: number, locale: string): string {
+  const fmt = (value: number, unit: "hour" | "minute" | "second") =>
+    new Intl.NumberFormat(locale, { style: "unit", unit, unitDisplay: "narrow" }).format(value);
+  if (seconds >= 3600)
+    return `${fmt(Math.floor(seconds / 3600), "hour")} ${fmt(Math.round((seconds % 3600) / 60), "minute")}`;
+  if (seconds >= 60) return fmt(Math.round(seconds / 60), "minute");
+  return fmt(Math.max(1, Math.round(seconds)), "second");
+}
+
+export function UploadDock() {
+  const t = useT();
+  const locale = useLocale();
+  const engine = useUploadEngine();
+  const { data: q } = useLive("dock-queue", summarise, EMPTY);
+  const [open, setOpen] = useState(false);
+  const [celebrate, setCelebrate] = useState(0);
+  const wasPending = useRef(false);
+
+  // When the last pending upload finishes, lift the lid for a moment.
+  useEffect(() => {
+    if (q.pending > 0) {
+      wasPending.current = true;
+      return;
+    }
+    if (!wasPending.current) return;
+    wasPending.current = false;
+    setCelebrate(q.finished);
+    const timer = setTimeout(() => setCelebrate(0), 6000);
+    return () => clearTimeout(timer);
+  }, [q.pending, q.finished]);
+
+  const visible = q.pending > 0 || q.failed > 0 || celebrate > 0;
+  if (!visible) return null;
+
+  const progress = q.total ? q.finished / q.total : 0;
+  const secondsLeft = engine.speed > 0 ? q.bytesLeft / engine.speed : null;
+
+  return (
+    <section
+      aria-label={t("dock.title")}
+      className="fixed right-3 bottom-[calc(4.5rem+env(safe-area-inset-bottom))] z-40 w-[min(22rem,calc(100vw-1.5rem))] md:right-6 md:bottom-6"
+    >
+      <div className="overflow-hidden rounded-2xl border bg-popover shadow-(--shadow-overlay)">
+        <button
+          type="button"
+          onClick={() => setOpen((o) => !o)}
+          aria-expanded={open}
+          aria-label={open ? t("dock.collapse") : t("dock.expand")}
+          className="flex w-full items-center gap-3 p-3 text-left"
+        >
+          {celebrate > 0 && q.pending === 0 ? (
+            <LogoMark className="size-8" lifted />
+          ) : (
+            <ProgressRing value={engine.running ? progress : null} size={32} />
+          )}
+          <span className="min-w-0 flex-1" aria-live="polite">
+            <span className="block truncate text-sm font-medium">
+              {celebrate > 0 && q.pending === 0
+                ? t("dock.finished", { count: celebrate })
+                : engine.paused
+                  ? t("dock.paused")
+                  : t("dock.summary", {
+                      done: q.finished,
+                      total: q.total,
+                      speed: formatBytes(engine.speed),
+                    })}
+            </span>
+            {q.pending > 0 ? (
+              <span className="block truncate text-xs text-muted-foreground">
+                {t("dock.left", {
+                  count: q.pending,
+                  time: secondsLeft ? duration(secondsLeft, locale) : "…",
+                })}
+              </span>
+            ) : null}
+          </span>
+          <ChevronDown
+            aria-hidden="true"
+            className={cn(
+              "size-4 text-muted-foreground transition-transform duration-(--motion-fast)",
+              !open && "rotate-180",
+            )}
+          />
+        </button>
+        {open ? (
+          <div className="grid gap-3 border-t p-3">
+            {engine.active.length > 0 ? (
+              <ul className="grid gap-2.5">
+                {engine.active.map((a) => (
+                  <li key={a.id} className="grid gap-1">
+                    <div className="flex justify-between gap-2 text-xs">
+                      <span className="truncate font-medium">{a.name}</span>
+                      <span className="shrink-0 text-muted-foreground tabular-nums">
+                        {a.phase === "reading"
+                          ? t("upload.state.reading")
+                          : `${formatBytes(a.done)} / ${formatBytes(a.size)}`}
+                      </span>
+                    </div>
+                    <ProgressBar value={a.size ? a.done / a.size : 0} label={a.name} />
+                  </li>
+                ))}
+              </ul>
+            ) : null}
+            {engine.lastError?.startsWith("flood:") ? (
+              <p className="text-xs text-warning-foreground">
+                {t("upload.err.flood", { seconds: engine.lastError.slice(6) })}
+              </p>
+            ) : null}
+            <div className="flex flex-wrap gap-2">
+              {engine.paused ? (
+                <Button size="sm" onClick={() => uploadEngine.resume()}>
+                  <Play aria-hidden="true" />
+                  {t("upload.resume")}
+                </Button>
+              ) : (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => uploadEngine.pause()}
+                  disabled={q.pending === 0}
+                >
+                  <Pause aria-hidden="true" />
+                  {t("upload.pause")}
+                </Button>
+              )}
+              {q.failed > 0 ? (
+                <Button size="sm" variant="outline" onClick={() => void uploadEngine.retryFailed()}>
+                  <RotateCcw aria-hidden="true" />
+                  {t("upload.retry")}
+                </Button>
+              ) : null}
+              <Link
+                href={localeHref(locale, ROUTES.upload)}
+                className="ml-auto self-center text-sm font-medium text-primary underline-offset-4 hover:underline"
+              >
+                {t("dock.open")}
+              </Link>
+            </div>
+            <p className="text-xs text-muted-foreground">{t("upload.keepOpen")}</p>
+          </div>
+        ) : null}
+      </div>
+    </section>
+  );
+}

@@ -1,0 +1,128 @@
+"use client";
+
+import { useState, type ReactNode } from "react";
+import { toast } from "sonner";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { formatBytes, libraryDb, useLive, type FileEntry } from "@/features/library";
+import { ShareDialog, type ShareTarget } from "@/features/share";
+import { useFormatter, useT } from "@/i18n/client";
+import { saveFile } from "../file-io";
+import { moveToTrash, restoreFromTrash } from "../library-actions";
+import { displayNameOf, useDisplayName } from "./file-thumb";
+
+/**
+ * The common file actions with their dialogs and toasts. Render `dialogs`
+ * once in the screen.
+ */
+export function useFileActions(): {
+  download: (entries: readonly FileEntry[]) => void;
+  share: (entries: readonly FileEntry[]) => void;
+  info: (entry: FileEntry) => void;
+  trash: (entries: readonly FileEntry[]) => void;
+  dialogs: ReactNode;
+} {
+  const t = useT();
+  const [shareTarget, setShareTarget] = useState<ShareTarget | null>(null);
+  const [infoEntry, setInfoEntry] = useState<FileEntry | null>(null);
+
+  const download = (entries: readonly FileEntry[]) => {
+    void (async () => {
+      for (const entry of entries) {
+        const name = await displayNameOf(entry);
+        const id = toast.loading(t("files.downloading", { name }));
+        try {
+          const saved = await saveFile(entry, name, {
+            onProgress: (done, total) =>
+              toast.loading(
+                `${t("files.downloading", { name })} ${String(Math.round((done / Math.max(1, total)) * 100))}%`,
+                { id },
+              ),
+          });
+          if (saved) toast.success(t("files.downloaded", { name }), { id });
+          else toast.dismiss(id);
+        } catch {
+          toast.error(t("files.downloadFailed"), { id });
+        }
+      }
+    })();
+  };
+
+  const share = (entries: readonly FileEntry[]) => {
+    void Promise.all(entries.map(displayNameOf)).then((names) =>
+      setShareTarget({ entries: [...entries], names }),
+    );
+  };
+
+  const trash = (entries: readonly FileEntry[]) => {
+    const ids = entries.map((e) => e.id);
+    void moveToTrash(ids).then(() =>
+      toast(t("files.trashed", { count: ids.length }), {
+        action: { label: t("files.undo"), onClick: () => void restoreFromTrash(ids) },
+      }),
+    );
+  };
+
+  return {
+    download,
+    share,
+    info: setInfoEntry,
+    trash,
+    dialogs: (
+      <>
+        <ShareDialog target={shareTarget} onClose={() => setShareTarget(null)} />
+        <InfoDialog entry={infoEntry} onClose={() => setInfoEntry(null)} />
+      </>
+    ),
+  };
+}
+
+function InfoDialog({ entry, onClose }: { entry: FileEntry | null; onClose: () => void }) {
+  return (
+    <Dialog open={entry !== null} onOpenChange={(open) => !open && onClose()}>
+      <DialogContent className="sm:max-w-md">{entry ? <InfoBody entry={entry} /> : null}</DialogContent>
+    </Dialog>
+  );
+}
+
+function InfoBody({ entry }: { entry: FileEntry }) {
+  const t = useT();
+  const fmt = useFormatter();
+  const name = useDisplayName(entry);
+  const path = useDisplayName({ name: entry.path, vault: entry.vault });
+  const { data: source } = useLive(
+    `source-${entry.sourceId}`,
+    async () => (await libraryDb().sources.get(entry.sourceId))?.label ?? null,
+    null,
+  );
+  const rows: [string, string][] = [
+    [t("files.info.path"), path],
+    [t("files.info.size"), formatBytes(entry.size)],
+    ...(entry.takenAt ? [[t("files.info.taken"), fmt.dateTime(entry.takenAt)] as [string, string]] : []),
+    [t("files.info.modified"), fmt.dateTime(entry.modifiedAt)],
+    [t("files.info.uploaded"), fmt.dateTime(entry.uploadedAt)],
+    ...(entry.width && entry.height
+      ? [[t("files.info.dimensions"), `${String(entry.width)} × ${String(entry.height)}`] as [string, string]]
+      : []),
+    ...(source ? [[t("files.info.source"), source] as [string, string]] : []),
+  ];
+  return (
+    <>
+      <DialogHeader>
+        <DialogTitle className="pr-8 break-words">{name}</DialogTitle>
+      </DialogHeader>
+      <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-sm">
+        {rows.map(([k, v]) => (
+          <div key={k} className="contents">
+            <dt className="text-muted-foreground">{k}</dt>
+            <dd className="break-words">{v}</dd>
+          </div>
+        ))}
+      </dl>
+      {entry.parts.length > 1 ? (
+        <p className="text-xs text-muted-foreground">
+          {t("files.info.parts", { count: entry.parts.length })}
+        </p>
+      ) : null}
+    </>
+  );
+}

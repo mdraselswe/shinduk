@@ -25,7 +25,10 @@ export async function SiteFooter() {
   return (
     <footer className="mt-auto border-t">
       <div className="container-page flex flex-col gap-6 py-10 text-sm text-muted-foreground md:flex-row md:items-center md:justify-between">
-        <p className="m-0">{t("footer.rights", { year: YEAR, name: site.name })}</p>
+        <div className="grid gap-1">
+          <p className="m-0">{t("footer.rights", { year: YEAR, name: site.name })}</p>
+          <p className="m-0 text-xs">{t("brand.unofficial")}</p>
+        </div>
         <nav aria-label={t("nav.footer")} className="flex flex-wrap items-center gap-x-6 gap-y-2">
           {NAV_LINKS.map((link) => (
             <Link key={link.href} href={localeHref(locale, link.href)} className="hover:text-foreground">

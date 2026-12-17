@@ -22,8 +22,6 @@ export const en = {
   "theme.dark": "Theme: dark",
   "footer.rights": "© {year} {name}. All rights reserved.",
   "footer.social": "{name} on {network}",
-  "about.title": "About",
-  "about.sub": "An example page. Copy it to add your own.",
   "notFound.title": "Page not found",
   "notFound.body": "The page you are looking for doesn't exist or has moved.",
   "notFound.cta": "Go home",
@@ -67,58 +65,8 @@ export const en = {
   "dev.sub": "Tokens, themes and components of this project. Only in development.",
   "nav.privacy": "Privacy",
   "nav.openApp": "Open Shinduk",
+  "brand.unofficial": "Shinduk is an independent app, not affiliated with Telegram.",
   "brand.tagline": "Your files, safe in your own Telegram",
-  "home.eyebrow": "Private beta · free",
-  "home.title": "Every photo and file, kept safe in your own Telegram cloud",
-  "home.sub":
-    "Shinduk backs up the folders you choose from your PC and phone, keeps them organised by folder and by date, and lets you open, download or share anything, anywhere. Original quality. No storage bill.",
-  "home.cta": "Start backing up",
-  "home.ctaSecondary": "How it stays private",
-  "home.trust1": "Your Telegram login never leaves your browser",
-  "home.trust2": "No ads, no trackers",
-  "home.trust3": "Original quality, up to 2 GB per file (4 GB with Premium), bigger files split",
-  "home.featuresTitle": "Everything a backup should be",
-  "home.f1.title": "Folder backup that keeps up",
-  "home.f1.body":
-    "Pick folders on your PC once. Shinduk remembers them, uploads new and changed files, and skips the ones it already has.",
-  "home.f2.title": "A timeline of your life",
-  "home.f2.body":
-    "Photos and videos are sorted by the day they were taken, read from the camera's own data, not the copy date.",
-  "home.f3.title": "Open, stream, share",
-  "home.f3.body":
-    "Preview photos, PDFs and text. Videos start playing while they download. Send files to any app, or make a link that expires.",
-  "home.f4.title": "A locked vault",
-  "home.f4.body":
-    "Private files are encrypted in your browser before upload. Even Telegram sees only noise. A recovery key gets you back in if you forget the password.",
-  "home.f5.title": "No duplicates",
-  "home.f5.body": "Every file is fingerprinted. The same photo in three folders is stored once.",
-  "home.f6.title": "Restores anywhere",
-  "home.f6.body":
-    "Sign in on a new phone or PC and your folders and timeline come back, rebuilt from your own Telegram.",
-  "home.howTitle": "How it works",
-  "home.how1":
-    "Sign in with Telegram. Shinduk creates a private group, Shinduk Library, that only you can see.",
-  "home.how2": "Choose folders on your PC, or photos and files on your phone.",
-  "home.how3": "Files upload in their original quality, one topic per folder, with their path and date.",
-  "home.how4": "Browse by folder or by date, from any device.",
-  "home.faqTitle": "Questions",
-  "home.q1": "Is it really free?",
-  "home.a1":
-    "Yes. Your files live in your Telegram account, which has no storage limit. Shinduk has no servers that store your files.",
-  "home.q2": "Can Shinduk read my Telegram chats?",
-  "home.a2":
-    "Shinduk runs entirely in your browser. Your login stays on your device and is never sent to us. It only works with its own library group.",
-  "home.q3": "Does it keep syncing in the background?",
-  "home.a3":
-    "While Shinduk is open, it watches your folders and uploads changes. Browsers pause web apps when they are closed, so open Shinduk now and then and it catches up.",
-  "home.q4": "Will it delete files from my PC or phone?",
-  "home.a4":
-    "Never on its own. If you want to free up space, Shinduk shows exactly what is safely backed up and asks before removing anything.",
-  "home.q5": "Who can join?",
-  "home.a5": "Shinduk is in a private beta. You need an invite code from someone already using it.",
-  "home.finalTitle": "Your memories deserve a safe chest",
-  "home.finalSub": "Set up in two minutes. Works on PC and phone.",
-  "home.unofficial": "Shinduk is an independent app and is not affiliated with Telegram.",
   "privacy.title": "Privacy and security",
   "privacy.sub": "What Shinduk can see, what it can't, and where your files live.",
   "app.nav": "App",
@@ -531,6 +479,9 @@ export const en = {
   "common.hidePassword": "Hide password",
   "common.error": "Something went wrong: {error}",
   "common.offline": "You're offline. Browsing works; uploads wait for the connection.",
+  "common.more": "More actions",
+  "files.breadcrumb": "Folder path",
+  "activity.restore": "Restored {count} files from the trash",
 } as const;
 
 export type MessageKey = keyof typeof en;

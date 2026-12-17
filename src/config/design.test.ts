@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { DIRECTIONS } from "@/app/[locale]/dev/directions/directions";
+import { DIRECTIONS } from "@/app/[locale]/(site)/dev/directions/directions";
 import { designConfig } from "./design.ts";
 import { BORDERS, CONTROL_SHAPES, DENSITIES, designSchema, ELEVATIONS, MOTIONS, TEXTURES } from "./schema.ts";
 

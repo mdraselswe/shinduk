@@ -3,7 +3,9 @@
 import { Menu } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { Logo } from "@/components/brand/logo";
 import { Button } from "@/components/ui/button";
+import { ButtonLink } from "@/components/ui/button-link";
 import { Sheet, SheetContent, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 import { features, site } from "@/config";
 import { NAV_LINKS } from "@/config/navigation";
@@ -42,11 +44,8 @@ export function SiteHeader() {
   return (
     <header className="sticky top-0 z-40 border-b bg-background/80 backdrop-blur [view-transition-name:site-header] supports-[backdrop-filter]:bg-background/60">
       <div className="container-page flex h-14 items-center gap-4">
-        <Link
-          href={localeHref(locale, ROUTES.home)}
-          className="font-heading text-lg font-semibold tracking-tight"
-        >
-          {site.name}
+        <Link href={localeHref(locale, ROUTES.home)} aria-label={site.name} className="rounded-md">
+          <Logo name={site.name} />
         </Link>
         <nav
           aria-label={t("nav.main")}
@@ -55,6 +54,9 @@ export function SiteHeader() {
           {links("transition-colors")}
         </nav>
         <div className="ml-auto flex items-center gap-1">
+          <ButtonLink href={localeHref(locale, ROUTES.app)} size="sm" className="mr-1 hidden sm:inline-flex">
+            {t("nav.openApp")}
+          </ButtonLink>
           <LocaleSwitcher />
           {features.themeToggle ? <ThemeToggle /> : null}
           <Sheet>
@@ -69,6 +71,9 @@ export function SiteHeader() {
               <SheetTitle className="px-4 pt-4">{site.name}</SheetTitle>
               <nav aria-label={t("nav.mobile")} className="grid gap-1 p-4">
                 {links("rounded-md px-3 py-2 text-base font-medium")}
+                <ButtonLink href={localeHref(locale, ROUTES.app)} className="mt-2">
+                  {t("nav.openApp")}
+                </ButtonLink>
               </nav>
             </SheetContent>
           </Sheet>

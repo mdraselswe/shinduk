@@ -8,6 +8,7 @@ import {
   markDirty,
   META,
   getMeta,
+  setMeta,
   mimeOf,
   type FileEntry,
   type QueueItem,
@@ -356,6 +357,7 @@ class UploadEngine {
         });
       });
       await markDirty();
+      if (source.kind === "device") await setMeta(META.lastPhoneBackupAt, Date.now());
       this.set({ sessionDone: this.snapshot.sessionDone + 1, lastFinishedAt: Date.now() });
     } catch (error) {
       const aborted = signal.aborted;

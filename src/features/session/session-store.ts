@@ -179,7 +179,7 @@ export async function signOut(options: { eraseLocal: boolean }): Promise<void> {
   }
   await clearOfflineCache();
   // A fresh page drops every in-memory copy (keys, thumbnails, the vault).
-  window.location.assign("/app/");
+  window.location.reload();
 }
 
 export function currentUser(): TgUser | null {

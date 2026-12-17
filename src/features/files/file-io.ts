@@ -182,6 +182,12 @@ export function forgetThumbnails(): void {
   thumbUrls.clear();
 }
 
+/** Settings → "Clear thumbnails": they come back from Telegram when needed. */
+export async function clearThumbnailCache(): Promise<void> {
+  forgetThumbnails();
+  await libraryDb().thumbs.clear();
+}
+
 // ── saving ───────────────────────────────────────────────────────────────────
 
 type SavePicker = (options: { suggestedName?: string }) => Promise<FileSystemFileHandle>;

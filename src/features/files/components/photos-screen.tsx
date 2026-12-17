@@ -1,0 +1,289 @@
+"use client";
+
+import { Check, CloudUpload, Download, Share2, Trash2, Video, X } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { EmptyState } from "@/components/app/empty-state";
+import { ScreenHeader } from "@/components/app/screen-header";
+import { EmptyBox } from "@/components/illustrations/empty-box";
+import { Button } from "@/components/ui/button";
+import { ButtonLink } from "@/components/ui/button-link";
+import { Skeleton } from "@/components/ui/skeleton";
+import { site } from "@/config";
+import { ROUTES } from "@/config/routes";
+import { groupByMonth, libraryDb, useLive, type FileEntry } from "@/features/library";
+import { useFormatter, useLocale, useT } from "@/i18n/client";
+import { localeHref } from "@/lib/locale-href";
+import { cn } from "@/lib/utils";
+import { useFileActions } from "./file-actions";
+import { SelectionBar } from "./file-grid";
+import { FileThumb, useDisplayName } from "./file-thumb";
+import { FileViewer } from "./file-viewer";
+import { useSelection } from "./files-screen";
+
+const STEP = 240;
+
+async function loadMedia(): Promise<FileEntry[]> {
+  return libraryDb()
+    .files.where("kind")
+    .anyOf("photo", "video")
+    .filter((f) => !f.trashedAt && !f.vault)
+    .toArray();
+}
+
+function Tile({
+  entry,
+  selected,
+  selecting,
+  onToggle,
+  onOpen,
+}: {
+  entry: FileEntry;
+  selected: boolean;
+  selecting: boolean;
+  onToggle: () => void;
+  onOpen: () => void;
+}) {
+  const t = useT();
+  const name = useDisplayName(entry);
+  return (
+    <li className="group relative">
+      <button
+        type="button"
+        onClick={selecting ? onToggle : onOpen}
+        aria-label={`${t("files.open")}: ${name}`}
+        className="block w-full overflow-hidden rounded-md focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
+      >
+        <FileThumb
+          entry={entry}
+          className={cn(
+            "aspect-square w-full transition-transform duration-(--motion-fast) ease-(--ease-out)",
+            selected && "scale-[0.88] rounded-md",
+          )}
+        />
+      </button>
+      <button
+        type="button"
+        role="checkbox"
+        aria-checked={selected}
+        aria-label={t("files.select", { name })}
+        onClick={onToggle}
+        className={cn(
+          "absolute top-1.5 left-1.5 grid size-5 place-items-center rounded-full border-2 transition-opacity duration-(--motion-fast)",
+          selected
+            ? "border-primary bg-primary text-primary-foreground"
+            : "border-card bg-scrim/30 text-transparent",
+          !selecting && !selected && "opacity-0 group-focus-within:opacity-100 group-hover:opacity-100",
+        )}
+      >
+        <Check aria-hidden="true" className="size-3" strokeWidth={3} />
+      </button>
+    </li>
+  );
+}
+
+export function PhotosScreen() {
+  const t = useT();
+  const fmt = useFormatter();
+  const locale = useLocale();
+  const { data, loading } = useLive("photos", loadMedia, []);
+  const [videosOnly, setVideosOnly] = useState(false);
+  const [limit, setLimit] = useState(STEP);
+  const [viewing, setViewing] = useState<number | null>(null);
+  const sentinel = useRef<HTMLDivElement>(null);
+  const actions = useFileActions();
+
+  const items = videosOnly ? data.filter((f) => f.kind === "video") : data;
+  const months = groupByMonth(items, site.i18n.timeZone);
+  const flat = months.flatMap((m) => m.items);
+  const selection = useSelection(flat);
+
+  // Render month by month as you scroll: cut the list at `limit` tiles.
+  const visible: typeof months = [];
+  for (let i = 0, budget = limit; i < months.length && budget > 0; i += 1) {
+    const m = months[i];
+    if (!m) break;
+    const slice = m.items.slice(0, budget);
+    budget -= slice.length;
+    visible.push({ ...m, items: slice });
+  }
+  const indexOf = new Map(flat.map((f, i) => [f.id, i]));
+  const years = [...new Set(months.map((m) => m.year))];
+
+  const more = flat.length > limit;
+  useEffect(() => {
+    if (!more) return;
+    const el = sentinel.current;
+    if (!el || typeof IntersectionObserver === "undefined") return;
+    const io = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting)) setLimit((l) => l + STEP);
+      },
+      { rootMargin: "800px" },
+    );
+    io.observe(el);
+    return () => io.disconnect();
+  }, [more, limit]);
+
+  const jumpTo = (year: number) => {
+    const first = months.find((m) => m.year === year);
+    if (!first) return;
+    const before = months.slice(0, months.indexOf(first) + 1).reduce((n, m) => n + m.items.length, 0);
+    if (before > limit) setLimit(before + STEP);
+    requestAnimationFrame(() =>
+      document.getElementById(`month-${first.key}`)?.scrollIntoView({ behavior: "smooth", block: "start" }),
+    );
+  };
+
+  return (
+    <div className="mx-auto max-w-7xl">
+      <ScreenHeader
+        title={t("photos.title")}
+        sub={t("photos.sub")}
+        actions={
+          <Button
+            variant={videosOnly ? "secondary" : "outline"}
+            size="sm"
+            aria-pressed={videosOnly}
+            onClick={() => setVideosOnly((v) => !v)}
+          >
+            <Video aria-hidden="true" />
+            {t("photos.videos")}
+          </Button>
+        }
+      />
+
+      <SelectionBar
+        count={selection.selected.size}
+        onClear={selection.clear}
+        onSelectAll={selection.selectAll}
+      >
+        <Button size="sm" variant="ghost" onClick={() => actions.download(selection.entries)}>
+          <Download aria-hidden="true" />
+          <span className="max-sm:sr-only">{t("files.download")}</span>
+        </Button>
+        <Button size="sm" variant="ghost" onClick={() => actions.share(selection.entries)}>
+          <Share2 aria-hidden="true" />
+          <span className="max-sm:sr-only">{t("files.share")}</span>
+        </Button>
+        <Button
+          size="sm"
+          variant="ghost"
+          className="text-destructive"
+          onClick={() => {
+            actions.trash(selection.entries);
+            selection.clear();
+          }}
+        >
+          <Trash2 aria-hidden="true" />
+          <span className="max-sm:sr-only">{t("files.trash")}</span>
+        </Button>
+        <Button
+          size="icon-sm"
+          variant="ghost"
+          onClick={selection.clear}
+          aria-label={t("files.clearSelection")}
+        >
+          <X aria-hidden="true" />
+        </Button>
+      </SelectionBar>
+
+      {loading ? (
+        <div role="status" aria-label={t("app.loading")} className="grid gap-6">
+          {[0, 1].map((g) => (
+            <div key={g} className="grid gap-3">
+              <Skeleton className="h-[1lh] w-40 text-lg" />
+              <div className="grid grid-cols-3 gap-1 sm:grid-cols-5 lg:grid-cols-8">
+                {Array.from({ length: 16 }, (_, i) => (
+                  <Skeleton key={i} className="aspect-square rounded-md" />
+                ))}
+              </div>
+            </div>
+          ))}
+        </div>
+      ) : items.length === 0 ? (
+        <EmptyState
+          art={<EmptyBox className="text-muted-foreground" />}
+          title={t("photos.empty")}
+          body={t("overview.emptyBody")}
+          action={
+            <ButtonLink href={localeHref(locale, ROUTES.upload)}>
+              <CloudUpload aria-hidden="true" />
+              {t("overview.addPhone")}
+            </ButtonLink>
+          }
+        />
+      ) : (
+        <div className="flex gap-4">
+          <div className="min-w-0 flex-1">
+            {visible.map((m) => (
+              <section
+                key={m.key}
+                id={`month-${m.key}`}
+                aria-labelledby={`h-${m.key}`}
+                className="mb-8 scroll-mt-20"
+              >
+                <h2
+                  id={`h-${m.key}`}
+                  className="sticky top-14 z-10 -mx-1 mb-2 bg-background/90 px-1 py-2 font-heading text-lg font-semibold backdrop-blur"
+                >
+                  {fmt.date(Date.UTC(m.year, m.month - 1, 15), { month: "long", year: "numeric" })}
+                  <span className="ml-2 text-sm font-normal text-muted-foreground">
+                    {t("photos.count", {
+                      count: months.find((x) => x.key === m.key)?.items.length ?? m.items.length,
+                    })}
+                  </span>
+                </h2>
+                <ul className="grid grid-cols-3 gap-1 sm:grid-cols-5 lg:grid-cols-8">
+                  {m.items.map((entry) => (
+                    <Tile
+                      key={entry.id}
+                      entry={entry}
+                      selected={selection.selected.has(entry.id)}
+                      selecting={selection.selected.size > 0}
+                      onToggle={() => selection.toggle(entry.id)}
+                      onOpen={() => setViewing(indexOf.get(entry.id) ?? 0)}
+                    />
+                  ))}
+                </ul>
+              </section>
+            ))}
+            {more ? <div ref={sentinel} className="h-px" /> : null}
+          </div>
+          {years.length > 1 ? (
+            <nav
+              aria-label={t("photos.scrubber")}
+              className="sticky top-20 hidden h-fit max-h-[70vh] w-14 shrink-0 overflow-y-auto sm:block"
+            >
+              <ul className="grid gap-0.5 text-right text-xs">
+                {years.map((y) => (
+                  <li key={y}>
+                    <button
+                      type="button"
+                      onClick={() => jumpTo(y)}
+                      className="w-full rounded px-1.5 py-1 text-muted-foreground tabular-nums hover:bg-muted hover:text-foreground"
+                    >
+                      {fmt.number(y, { useGrouping: false })}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </nav>
+          ) : null}
+        </div>
+      )}
+
+      <FileViewer
+        items={flat}
+        index={viewing}
+        onIndexChange={setViewing}
+        onClose={() => setViewing(null)}
+        actions={{
+          onDownload: (e) => actions.download([e]),
+          onShare: (e) => actions.share([e]),
+          onInfo: actions.info,
+        }}
+      />
+      {actions.dialogs}
+    </div>
+  );
+}

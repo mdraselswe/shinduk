@@ -10,5 +10,5 @@ export interface NavLink {
 /** ✏️ Header and footer links. Labels are i18n keys. */
 export const NAV_LINKS: readonly NavLink[] = [
   { href: ROUTES.home, label: "nav.home" },
-  { href: ROUTES.about, label: "nav.about" },
+  { href: ROUTES.privacy, label: "nav.privacy" },
 ];

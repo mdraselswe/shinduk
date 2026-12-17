@@ -15,7 +15,7 @@ const text = (locale: string) => {
   return messages;
 };
 
-const ROUTES = ["/", "/about"];
+const ROUTES = ["/", "/privacy"];
 const OTHER = PREFIXED_LOCALES[0];
 
 test.describe("smoke", () => {
@@ -55,10 +55,10 @@ test.describe("smoke", () => {
     await page.goto("/");
     await page
       .getByRole("navigation", { name: text(DEFAULT_LOCALE)["nav.footer"] })
-      .getByRole("link", { name: text(DEFAULT_LOCALE)["nav.about"] })
+      .getByRole("link", { name: text(DEFAULT_LOCALE)["nav.privacy"] })
       .click();
-    await expect(page).toHaveURL(/\/about\/$/);
-    await expect(page.getByRole("heading", { level: 1 })).toHaveText(text(DEFAULT_LOCALE)["about.title"]);
+    await expect(page).toHaveURL(/\/privacy\/$/);
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText(text(DEFAULT_LOCALE)["privacy.title"]);
   });
 
   test("language switcher keeps the page, the theme, and changes the language", async ({
@@ -71,7 +71,7 @@ test.describe("smoke", () => {
     const html = page.locator("html");
     const errors: string[] = [];
     page.on("pageerror", (error) => errors.push(error.message));
-    await page.goto(url(DEFAULT_LOCALE, "/about"));
+    await page.goto(url(DEFAULT_LOCALE, "/privacy"));
     const messages = text(DEFAULT_LOCALE);
     const theme = new RegExp(messages["theme.system"].split(":")[0] ?? "Theme");
     const button = page.getByRole("button", { name: theme });
@@ -83,12 +83,12 @@ test.describe("smoke", () => {
     await button.click(); // light → dark
     await expect(html).toHaveClass(/\bdark\b/);
     await page.getByRole("link", { name: new RegExp(text(DEFAULT_LOCALE)["locale.switch"]) }).click();
-    await expect(page).toHaveURL(new RegExp(`/${other}/about/$`));
+    await expect(page).toHaveURL(new RegExp(`/${other}/privacy/$`));
     await expect(page.locator("html")).toHaveAttribute("lang", other);
-    await expect(page.getByRole("heading", { level: 1 })).toHaveText(text(other)["about.title"]);
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText(text(other)["privacy.title"]);
     await expect(html).toHaveClass(/\bdark\b/); // the root layout swap must not reset the theme
     await page.getByRole("link", { name: new RegExp(text(other)["locale.switch"]) }).click();
-    await expect(page).toHaveURL(/\/about\/$/);
+    await expect(page).toHaveURL(/\/privacy\/$/);
     await expect(page.locator("html")).toHaveAttribute("lang", DEFAULT_LOCALE);
     await expect(html).toHaveClass(/\bdark\b/);
     expect(errors).toEqual([]);
@@ -156,9 +156,9 @@ test.describe("server mode", () => {
   test.skip(site.render !== "server", "server mode only");
 
   test("the default language has one URL", async ({ request }) => {
-    const res = await request.get(`/${DEFAULT_LOCALE}/about/`, { maxRedirects: 0 });
+    const res = await request.get(`/${DEFAULT_LOCALE}/privacy/`, { maxRedirects: 0 });
     expect(res.status()).toBe(308);
-    expect(res.headers()["location"]).toMatch(/^\/about\/?$/);
+    expect(res.headers()["location"]).toMatch(/^\/privacy\/?$/);
   });
 
   test("security headers are sent", async ({ request }) => {

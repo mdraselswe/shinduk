@@ -12,6 +12,9 @@
   --font-heading: var(--font-latin-heading), var(--font-bengali), ui-sans-serif, system-ui, sans-serif;
   --font-mono: var(--font-latin-mono), ui-monospace, SFMono-Regular, monospace;
   --color-highlight: var(--highlight);
+  /* Media viewer backdrop and the text on it; the same in light and dark. */
+  --color-scrim: oklch(0.13 0.012 220);
+  --color-scrim-foreground: oklch(0.98 0.004 85);
   --color-highlight-foreground: var(--highlight-foreground);
   --color-success: var(--success);
   --color-success-foreground: var(--success-foreground);

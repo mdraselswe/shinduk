@@ -4,3 +4,5 @@ export { maxPartSize, PART_LIMIT_FREE, PART_LIMIT_PREMIUM } from "./parts";
 export * from "./sources";
 export { useUploadEngine } from "./use-upload-engine";
 export { findFreeable, deleteLocalFiles, type FreeableFile } from "./free-space";
+export { UploadScreen } from "./components/upload-screen";
+export { takeSharedFiles } from "./inbox";

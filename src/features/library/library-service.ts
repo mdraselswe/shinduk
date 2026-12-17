@@ -249,3 +249,10 @@ export async function rebuildFromCaptions(chatId: number, topics: Map<string, nu
   if (complete.length) await logActivity({ kind: "signin", text: "library.rebuilt", count: complete.length });
   return complete.length;
 }
+
+/** Settings → "Rebuild from Telegram": re-reads every caption and merges what it finds. */
+export async function rebuildLibrary(): Promise<number> {
+  const chatId = await requireLibraryChat();
+  const topics = new Map((await gw().listTopics(chatId)).map((t) => [t.title, t.id]));
+  return rebuildFromCaptions(chatId, topics);
+}
