@@ -26,7 +26,7 @@ npx wrangler kv namespace create KV        # paste the id into wrangler.toml
 npx wrangler secret put BOT_TOKEN          # from @BotFather
 npx wrangler secret put WEBHOOK_SECRET     # any long random string
 npx wrangler secret put ADMIN_TOKEN        # another long random string, for invites
-npx wrangler deploy                        # prints https://shinduk-relay.<you>.workers.dev
+npx wrangler deploy                        # prints https://shinduk-relay.shojashapta.workers.dev
 ```
 
 Point the bot at the Worker (one request, `max_connections=1` keeps piece
@@ -34,19 +34,19 @@ messages in order):
 
 ```sh
 curl "https://api.telegram.org/bot<BOT_TOKEN>/setWebhook" \
-  --data-urlencode "url=https://shinduk-relay.<you>.workers.dev/tg/webhook" \
+  --data-urlencode "url=https://shinduk-relay.shojashapta.workers.dev/tg/webhook" \
   --data-urlencode "secret_token=<WEBHOOK_SECRET>" \
   --data-urlencode "max_connections=1" \
   --data-urlencode 'allowed_updates=["message"]'
 ```
 
-Then set `NEXT_PUBLIC_RELAY_URL=https://shinduk-relay.<you>.workers.dev` for the
+Then set `NEXT_PUBLIC_RELAY_URL=https://shinduk-relay.shojashapta.workers.dev` for the
 app build and rebuild.
 
 ## Invites
 
 ```sh
-curl -X POST "https://shinduk-relay.<you>.workers.dev/api/invites" \
+curl -X POST "https://shinduk-relay.shojashapta.workers.dev/api/invites" \
   -H "Authorization: Bearer <ADMIN_TOKEN>" -H "Content-Type: application/json" \
   -d '{"count": 5, "maxUses": 1, "note": "friends"}'
 ```

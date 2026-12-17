@@ -11,7 +11,7 @@ NEXT_PUBLIC_SITE_URL=https://shinduk.shojashapta.com
 NEXT_PUBLIC_TELEGRAM_API_ID=…
 NEXT_PUBLIC_TELEGRAM_API_HASH=…
 NEXT_PUBLIC_TELEGRAM_TEST_MODE=0
-NEXT_PUBLIC_RELAY_URL=https://shinduk-relay.<you>.workers.dev
+NEXT_PUBLIC_RELAY_URL=https://shinduk-relay.shojashapta.workers.dev
 NEXT_PUBLIC_SHARE_BOT=shinduk_cloud_bot
 ```
 

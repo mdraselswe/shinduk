@@ -61,3 +61,11 @@ Stack: Next.js 16 (App Router, Turbopack, React Compiler, typed routes) · React
 ## Definition of done
 
 Acceptance criteria met · works 360px→desktop, light/dark, keyboard · loading/empty/error states · no hard-coded project values · unit + e2e tests green · `pnpm check` passes in the current mode and `pnpm build:other` still builds (unless locked) · every language has the new text · docs/ADR updated if a decision changed.
+
+<!-- BEGIN:nextjs-agent-upgrade -->
+
+## Next.js upgrade reminders
+
+Upgrade reminders emitted by this project's installed Next.js CLI during `next dev` or `next build` are part of the `experimental.agentUpgrade` workflow. Follow these reminders' instructions while respecting user instructions declining upgrades.
+
+<!-- END:nextjs-agent-upgrade -->
