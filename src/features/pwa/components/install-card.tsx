@@ -98,7 +98,7 @@ export function InstallCard() {
       role="dialog"
       aria-modal="false"
       aria-labelledby={titleId}
-      className="fixed inset-x-3 bottom-[calc(0.75rem+env(safe-area-inset-bottom,0px))] z-50 mx-auto max-w-sm animate-in rounded-xl border bg-popover p-5 text-popover-foreground shadow-2xl fade-in slide-in-from-bottom-4 sm:right-5 sm:left-auto sm:mx-0"
+      className="fixed inset-x-3 bottom-[calc(0.75rem+env(safe-area-inset-bottom,0px))] z-50 mx-auto max-w-sm animate-in rounded-2xl bg-popover p-5 text-popover-foreground shadow-(--shadow-overlay) duration-(--motion-base) ease-(--ease-ui) fade-in slide-in-from-bottom-4 md:right-5 md:left-auto md:mx-0 [html[data-has-app]_&]:max-md:bottom-[calc(var(--tabs-h)+var(--safe-b)+var(--dock-h,0px)+0.75rem)]"
     >
       <Button
         variant="ghost"
@@ -133,13 +133,10 @@ export function InstallCard() {
         </div>
       ) : steps ? (
         <ol className="mt-5 grid list-none gap-3 p-0">
-          {steps.map(([Icon, key], i) => (
+          {steps.map(([Icon, key]) => (
             <li key={key} className="flex items-center gap-3 text-sm text-muted-foreground">
-              <span className="relative grid size-9 shrink-0 place-items-center rounded-full bg-muted text-primary">
-                <Icon className="size-4" aria-hidden="true" />
-                <span className="absolute -top-1 -right-1 grid size-4 place-items-center rounded-full bg-primary text-[10px] font-bold text-primary-foreground">
-                  {i + 1}
-                </span>
+              <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-muted text-foreground">
+                <Icon className="size-4.5" aria-hidden="true" />
               </span>
               <span>
                 <StepText text={t(key, { name })} />

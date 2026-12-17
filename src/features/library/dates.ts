@@ -120,15 +120,34 @@ export interface MonthGroup<T> {
   items: T[];
 }
 
-/** Groups items into months, newest first; items inside a month are newest first too. */
+/**
+ * Groups items into months, newest first; items inside a month are newest first too.
+ * The list is sorted, so a stretch that starts and ends in the same month is
+ * that month throughout: only the edges need a calendar, not every photo.
+ */
 export function groupByMonth<T extends DatedItem>(items: readonly T[], timeZone: string): MonthGroup<T>[] {
-  const groups = new Map<string, MonthGroup<T>>();
-  for (const item of [...items].sort((a, b) => effectiveDate(b) - effectiveDate(a))) {
-    const { year, month } = dateParts(effectiveDate(item), timeZone);
-    const key = `${year}-${String(month).padStart(2, "0")}`;
-    const group = groups.get(key) ?? { key, year, month, items: [] };
-    group.items.push(item);
-    groups.set(key, group);
+  const sorted = [...items].sort((a, b) => effectiveDate(b) - effectiveDate(a));
+  const partsAt = (i: number) => dateParts(effectiveDate(sorted[i] as T), timeZone);
+  const groups: MonthGroup<T>[] = [];
+  let start = 0;
+  while (start < sorted.length) {
+    const { year, month } = partsAt(start);
+    // Binary search for the last item of this month.
+    let low = start;
+    let high = sorted.length - 1;
+    while (low < high) {
+      const middle = Math.ceil((low + high) / 2);
+      const p = partsAt(middle);
+      if (p.year === year && p.month === month) low = middle;
+      else high = middle - 1;
+    }
+    groups.push({
+      key: `${String(year)}-${String(month).padStart(2, "0")}`,
+      year,
+      month,
+      items: sorted.slice(start, low + 1),
+    });
+    start = low + 1;
   }
-  return [...groups.values()];
+  return groups;
 }

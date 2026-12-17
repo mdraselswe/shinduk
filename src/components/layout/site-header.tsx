@@ -42,9 +42,9 @@ export function SiteHeader() {
     });
 
   return (
-    <header className="sticky top-0 z-40 border-b bg-background/80 backdrop-blur [view-transition-name:site-header] supports-[backdrop-filter]:bg-background/60">
+    <header className="sticky top-0 z-40 border-b bg-background [view-transition-name:site-header]">
       <div className="container-page flex h-14 items-center gap-4">
-        <Link href={localeHref(locale, ROUTES.home)} aria-label={site.name} className="rounded-md">
+        <Link href={localeHref(locale, ROUTES.home)} aria-label={site.name} className="flex rounded-md">
           <Logo name={site.name} />
         </Link>
         <nav

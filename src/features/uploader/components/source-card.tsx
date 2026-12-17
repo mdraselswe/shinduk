@@ -1,19 +1,20 @@
 "use client";
 
 import {
+  Eraser,
   FolderOpen,
   HardDrive,
   KeyRound,
+  ListX,
   Loader2,
-  MoreVertical,
   RefreshCw,
   Smartphone,
   Trash2,
-  Wand2,
 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { ConfirmDialog } from "@/components/app/confirm-dialog";
+import { ListRow } from "@/components/app/list-group";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -23,13 +24,6 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
@@ -45,6 +39,7 @@ export interface SourceStats {
   bytes: number;
 }
 
+/** A backed-up folder or phone: one row, with everything about it behind a press. */
 export function SourceCard({
   source,
   stats,
@@ -60,6 +55,7 @@ export function SourceCard({
   const [scanning, setScanning] = useState<number | null>(null);
   const [removing, setRemoving] = useState(false);
   const [editing, setEditing] = useState(false);
+  const [open, setOpen] = useState(false);
   const folder = source.kind === "folder";
 
   useEffect(() => {
@@ -104,105 +100,117 @@ export function SourceCard({
   const Icon = source.kind === "device" ? Smartphone : folder ? HardDrive : FolderOpen;
   const needsPermission = folder && (permission === "prompt" || permission === "denied");
 
-  return (
-    <li className="grid gap-4 rounded-2xl border bg-card p-4 shadow-(--shadow-card)">
-      <div className="flex items-start gap-3">
-        <span className="grid size-11 shrink-0 place-items-center rounded-xl bg-primary/10 text-primary">
-          <Icon aria-hidden="true" className="size-5" />
-        </span>
-        <div className="min-w-0 flex-1">
-          <h3 className="truncate font-medium">{source.label}</h3>
-          <p className="text-sm text-muted-foreground">
-            {t("upload.source.files", { count: stats.files, size: formatBytes(stats.bytes) })}
-          </p>
-          {folder ? (
-            <p className="text-xs text-muted-foreground">
-              {source.lastScanAt
-                ? t("upload.source.lastScan", { when: ago(source.lastScanAt) })
-                : t("upload.source.neverScanned")}
-            </p>
-          ) : null}
-        </div>
+  const checked = source.lastScanAt
+    ? t("upload.source.lastScan", { when: ago(source.lastScanAt) })
+    : t("upload.source.neverScanned");
+  const summary = t("upload.source.files", { count: stats.files, size: formatBytes(stats.bytes) });
+  const state = scanning === null ? checked : t("upload.source.scanning", { count: scanning });
+  const leave = (next: () => void) => () => {
+    setOpen(false);
+    next();
+  };
+
+  const scan = needsPermission ? (
+    <Button size="sm" onClick={() => void rescan()} title={t("upload.source.permissionHint")}>
+      <KeyRound aria-hidden="true" />
+      {t("upload.source.permission")}
+    </Button>
+  ) : (
+    <Button
+      variant="ghost"
+      size="icon"
+      onClick={() => void rescan()}
+      disabled={scanning !== null}
+      aria-label={`${t("upload.source.rescan")}: ${source.label}`}
+      title={t("upload.source.rescan")}
+      className="text-muted-foreground"
+    >
+      {scanning !== null ? (
+        <Loader2 aria-hidden="true" className="animate-spin" />
+      ) : (
+        <RefreshCw aria-hidden="true" />
+      )}
+    </Button>
+  );
+  const body = (
+    <>
+      <Icon aria-hidden="true" className="size-5 shrink-0 text-muted-foreground" />
+      <span className="grid min-w-0 flex-1 gap-0.5">
+        <span className="truncate text-[0.9375rem] font-medium md:text-sm">{source.label}</span>
+        <span className="text-[0.8125rem] text-muted-foreground nums md:text-xs">{summary}</span>
         {folder ? (
-          <DropdownMenu>
-            <DropdownMenuTrigger
-              render={
-                <Button variant="ghost" size="icon-sm" aria-label={t("common.more")}>
-                  <MoreVertical aria-hidden="true" />
-                </Button>
-              }
-            />
-            <DropdownMenuContent align="end" className="w-52">
-              <DropdownMenuItem onClick={() => setEditing(true)}>
-                <Wand2 aria-hidden="true" />
-                {t("upload.source.excludes")}
-              </DropdownMenuItem>
-              <DropdownMenuItem onClick={() => onFreeSpace(source)}>
-                <HardDrive aria-hidden="true" />
-                {t("upload.source.freeSpace")}
-              </DropdownMenuItem>
-              <DropdownMenuSeparator />
-              <DropdownMenuItem variant="destructive" onClick={() => setRemoving(true)}>
-                <Trash2 aria-hidden="true" />
-                {t("upload.source.remove")}
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
+          <span className="text-[0.8125rem] text-muted-foreground nums md:text-xs">{state}</span>
         ) : null}
-      </div>
+      </span>
+    </>
+  );
+  const row = "flex min-h-16 min-w-0 flex-1 items-center gap-3.5 px-4 py-2.5 text-left";
 
+  return (
+    <div className="flex items-center pr-2">
       {folder ? (
-        <div className="flex flex-wrap items-center justify-between gap-3 border-t pt-3">
-          <div className="grid gap-3">
-            <div className="flex items-center gap-2.5">
-              <Switch
-                id={`sync-${source.id}`}
-                checked={source.autoSync}
-                onCheckedChange={(v) => void setAutoSync(Boolean(v))}
-                aria-describedby={`sync-hint-${source.id}`}
-              />
-              <div>
-                <Label htmlFor={`sync-${source.id}`}>{t("upload.source.autoSync")}</Label>
-                <p id={`sync-hint-${source.id}`} className="text-xs text-muted-foreground">
-                  {t("upload.source.autoSyncHint")}
-                </p>
-              </div>
-            </div>
-            <div className="flex items-center gap-2.5">
-              <Switch
-                id={`media-${source.id}`}
-                checked={Boolean(source.mediaOnly)}
-                onCheckedChange={(v) => void setMediaOnly(Boolean(v))}
-                aria-describedby={`media-hint-${source.id}`}
-              />
-              <div>
-                <Label htmlFor={`media-${source.id}`}>{t("upload.source.mediaOnly")}</Label>
-                <p id={`media-hint-${source.id}`} className="text-xs text-muted-foreground">
-                  {t("upload.source.mediaOnlyHint")}
-                </p>
-              </div>
-            </div>
-          </div>
-          {needsPermission ? (
-            <Button size="sm" onClick={() => void rescan()} title={t("upload.source.permissionHint")}>
-              <KeyRound aria-hidden="true" />
-              {t("upload.source.permission")}
-            </Button>
-          ) : (
-            <Button size="sm" variant="outline" onClick={() => void rescan()} disabled={scanning !== null}>
-              {scanning !== null ? (
-                <Loader2 aria-hidden="true" className="animate-spin" />
-              ) : (
-                <RefreshCw aria-hidden="true" />
-              )}
-              {scanning !== null
-                ? t("upload.source.scanning", { count: scanning })
-                : t("upload.source.rescan")}
-            </Button>
-          )}
-        </div>
-      ) : null}
+        <button
+          type="button"
+          aria-haspopup="dialog"
+          onClick={() => setOpen(true)}
+          className={`${row} outline-none hover:bg-muted/60 focus-visible:bg-muted active:bg-muted`}
+        >
+          {body}
+        </button>
+      ) : (
+        <div className={row}>{body}</div>
+      )}
+      {folder ? scan : null}
 
+      <Dialog open={open} onOpenChange={setOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle className="break-words">{source.label}</DialogTitle>
+            <DialogDescription className="nums">{summary}</DialogDescription>
+          </DialogHeader>
+          <div className="divide-y rounded-xl border">
+            <Toggle
+              id={`sync-${source.id}`}
+              label={t("upload.source.autoSync")}
+              hint={t("upload.source.autoSyncHint")}
+              checked={source.autoSync}
+              onChange={(v) => void setAutoSync(v)}
+            />
+            <Toggle
+              id={`media-${source.id}`}
+              label={t("upload.source.mediaOnly")}
+              hint={t("upload.source.mediaOnlyHint")}
+              checked={Boolean(source.mediaOnly)}
+              onChange={(v) => void setMediaOnly(v)}
+            />
+          </div>
+          <div className="divide-y overflow-hidden rounded-xl border">
+            <ListRow
+              icon={RefreshCw}
+              title={t("upload.source.rescan")}
+              sub={state}
+              onClick={() => void rescan()}
+              disabled={scanning !== null}
+            />
+            <ListRow
+              icon={ListX}
+              title={t("upload.source.excludes")}
+              onClick={leave(() => setEditing(true))}
+            />
+            <ListRow
+              icon={Eraser}
+              title={t("upload.source.freeSpace")}
+              onClick={leave(() => onFreeSpace(source))}
+            />
+            <ListRow
+              icon={Trash2}
+              title={t("upload.source.remove")}
+              destructive
+              onClick={leave(() => setRemoving(true))}
+            />
+          </div>
+        </DialogContent>
+      </Dialog>
       <ConfirmDialog
         open={removing}
         onOpenChange={setRemoving}
@@ -214,7 +222,40 @@ export function SourceCard({
         onConfirm={() => removeSource(source.id)}
       />
       <ExcludesDialog source={source} open={editing} onOpenChange={setEditing} />
-    </li>
+    </div>
+  );
+}
+
+function Toggle({
+  id,
+  label,
+  hint,
+  checked,
+  onChange,
+}: {
+  id: string;
+  label: string;
+  hint: string;
+  checked: boolean;
+  onChange: (value: boolean) => void;
+}) {
+  return (
+    <div className="flex items-center gap-4 px-4 py-3">
+      <div className="grid min-w-0 flex-1 gap-0.5">
+        <Label htmlFor={id} className="text-[0.9375rem] font-normal md:text-sm">
+          {label}
+        </Label>
+        <p id={`${id}-hint`} className="text-[0.8125rem] text-pretty text-muted-foreground md:text-xs">
+          {hint}
+        </p>
+      </div>
+      <Switch
+        id={id}
+        checked={checked}
+        onCheckedChange={(v) => onChange(Boolean(v))}
+        aria-describedby={`${id}-hint`}
+      />
+    </div>
   );
 }
 
@@ -236,7 +277,7 @@ function ExcludesDialog({
   };
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-md">
+      <DialogContent>
         <DialogHeader>
           <DialogTitle>{t("upload.source.excludes")}</DialogTitle>
           <DialogDescription>{t("upload.source.excludesHint")}</DialogDescription>

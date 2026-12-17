@@ -3,9 +3,8 @@ import { Parallax } from "@/components/motion/parallax";
 import { cn } from "@/lib/utils";
 
 /**
- * The stage for full-page states (404, error, offline, empty): a dotted grid
- * that fades out from the centre, a brand glow, an animated scene that follows
- * the pointer, then the title, text and actions.
+ * The stage for full-page states (404, error, offline): a scene that follows
+ * the pointer a little, then the title, text and actions.
  *
  *   <StatusScene art={<Planet />} title={t("…")} body={t("…")} actions={<ButtonLink …/>} />
  *
@@ -34,14 +33,6 @@ export function StatusScene({
       )}
       {...props}
     >
-      <div
-        aria-hidden="true"
-        className="absolute inset-0 -z-10 bg-[radial-gradient(var(--border)_1px,transparent_1px)] [mask-image:radial-gradient(ellipse_at_center,black_15%,transparent_65%)] bg-size-[22px_22px]"
-      />
-      <div
-        aria-hidden="true"
-        className="absolute inset-x-0 top-[12%] -z-10 mx-auto size-[min(28rem,90vw)] parallax rounded-full bg-primary/12 blur-3xl [--depth:-24]"
-      />
       <div className="mb-2">{art}</div>
       <h1 className="max-w-xl text-2xl font-semibold text-balance sm:text-3xl">{title}</h1>
       <div className="max-w-md text-pretty text-muted-foreground">{body}</div>

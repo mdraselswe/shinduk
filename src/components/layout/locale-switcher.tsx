@@ -14,6 +14,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { LOCALES, localeName, localePath, splitLocale } from "@/config/locale";
 import { useLocale, useT } from "@/i18n/client";
+import { STORAGE_KEYS, writeStorage } from "@/lib/storage";
 import { cn } from "@/lib/utils";
 
 /**
@@ -37,6 +38,7 @@ export function LocaleSwitcher() {
         href={hrefFor(only)}
         hrefLang={only}
         lang={only}
+        onClick={() => writeStorage(STORAGE_KEYS.locale, only)}
         aria-label={`${t("locale.switch")}: ${localeName(only)}`}
         className={cn(buttonVariants({ variant: "ghost", size: "sm" }), "gap-1.5")}
       >
@@ -59,7 +61,14 @@ export function LocaleSwitcher() {
         {LOCALES.map((l) => (
           <DropdownMenuItem
             key={l}
-            render={<Link href={hrefFor(l)} hrefLang={l} lang={l} />}
+            render={
+              <Link
+                href={hrefFor(l)}
+                hrefLang={l}
+                lang={l}
+                onClick={() => writeStorage(STORAGE_KEYS.locale, l)}
+              />
+            }
             aria-current={l === locale ? "true" : undefined}
           >
             {localeName(l)}

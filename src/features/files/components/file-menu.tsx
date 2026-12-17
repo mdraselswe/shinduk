@@ -1,0 +1,135 @@
+"use client";
+
+import { CircleCheck, Download, Info, Share2, Star, Trash2 } from "lucide-react";
+import { useState, type ReactNode } from "react";
+import { ActionMenu, type Action, type MenuAnchor } from "@/components/ui/action-menu";
+import { formatBytes, type FileEntry } from "@/features/library";
+import { useFormatter, useT } from "@/i18n/client";
+import { setFavorite } from "../library-actions";
+import type { useFileActions } from "./file-actions";
+import { FileThumb, useDisplayName } from "./file-thumb";
+
+type FileActions = ReturnType<typeof useFileActions>;
+
+/** The usual actions for one file, in menu order. */
+export function useEntryActions(actions: FileActions): (entry: FileEntry) => Action[] {
+  const t = useT();
+  return (entry) => [
+    { key: "share", label: t("files.share"), icon: Share2, onSelect: () => actions.share([entry]) },
+    {
+      key: "download",
+      label: t("files.download"),
+      icon: Download,
+      onSelect: () => actions.download([entry]),
+    },
+    {
+      key: "favorite",
+      label: t(entry.favorite ? "files.unfavorite" : "files.favorite"),
+      icon: Star,
+      checked: entry.favorite ?? false,
+      onSelect: () => void setFavorite([entry.id], !entry.favorite),
+    },
+    { key: "info", label: t("files.info"), icon: Info, onSelect: () => actions.info(entry) },
+    {
+      key: "trash",
+      label: t("files.trash"),
+      icon: Trash2,
+      destructive: true,
+      divide: true,
+      onSelect: () => actions.trash([entry]),
+    },
+  ];
+}
+
+/** The actions of the selection bar, for files in the library. */
+export function useBulkActions(
+  actions: FileActions,
+  selection: { entries: readonly FileEntry[]; clear: () => void },
+): Action[] {
+  const t = useT();
+  const all = selection.entries;
+  const starred = all.length > 0 && all.every((f) => f.favorite);
+  return [
+    { key: "share", label: t("files.share"), icon: Share2, onSelect: () => actions.share(all) },
+    { key: "download", label: t("files.download"), icon: Download, onSelect: () => actions.download(all) },
+    {
+      key: "favorite",
+      label: t(starred ? "files.unfavoriteShort" : "files.favoriteShort"),
+      icon: Star,
+      onSelect: () =>
+        void setFavorite(
+          all.map((f) => f.id),
+          !starred,
+        ).then(selection.clear),
+    },
+    {
+      key: "trash",
+      label: t("files.trashShort"),
+      icon: Trash2,
+      destructive: true,
+      onSelect: () => {
+        actions.trash(all);
+        selection.clear();
+      },
+    },
+  ];
+}
+
+/**
+ * One menu for every file of a screen: `open` shows it for a file, next to
+ * the button or at the pointer. `onSelect` adds "Select" for phones.
+ */
+export function useFileMenu(
+  actionsFor: (entry: FileEntry) => readonly Action[],
+  onSelect: (entry: FileEntry) => void,
+): { open: (entry: FileEntry, anchor: MenuAnchor) => void; menu: ReactNode } {
+  const t = useT();
+  const [target, setTarget] = useState<{
+    anchor: MenuAnchor;
+    title: string;
+    actions: Action[];
+    entry: FileEntry;
+  }>();
+  const [open, setOpen] = useState(false);
+  return {
+    open: (entry, anchor) => {
+      setTarget({
+        entry,
+        anchor,
+        title: entry.vault ? t("common.more") : entry.name,
+        actions: [
+          { key: "select", label: t("files.selectOne"), icon: CircleCheck, onSelect: () => onSelect(entry) },
+          ...actionsFor(entry),
+        ],
+      });
+      setOpen(true);
+    },
+    menu: target ? (
+      <ActionMenu
+        open={open}
+        onClose={() => setOpen(false)}
+        anchor={target.anchor}
+        title={target.title}
+        header={<FileHeading entry={target.entry} />}
+        actions={target.actions}
+      />
+    ) : null,
+  };
+}
+
+/** A file's picture, name, size and date: the top of its sheet. */
+export function FileHeading({ entry }: { entry: FileEntry }) {
+  const fmt = useFormatter();
+  const name = useDisplayName(entry);
+  return (
+    <div className="flex items-center gap-3 border-b pb-4">
+      <FileThumb entry={entry} className="size-12 shrink-0 rounded-lg" iconClassName="size-6" />
+      <div className="min-w-0">
+        <p className="truncate text-base font-medium">{name}</p>
+        <p className="text-[0.8125rem] text-muted-foreground nums">
+          {formatBytes(entry.size)}, {fmt.date(entry.date, { dateStyle: "medium" })}
+        </p>
+      </div>
+    </div>
+  );
+}

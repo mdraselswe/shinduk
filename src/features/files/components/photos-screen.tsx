@@ -1,28 +1,38 @@
 "use client";
 
-import { Check, CloudUpload, Download, Share2, Sparkles, Trash2, Video, X } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { CalendarDays, CloudUpload } from "lucide-react";
+import { useRef, useState } from "react";
 import { EmptyState } from "@/components/app/empty-state";
-import { ScreenHeader } from "@/components/app/screen-header";
+import { Screen } from "@/components/app/screen";
 import { EmptyBox } from "@/components/illustrations/empty-box";
 import { Button } from "@/components/ui/button";
 import { ButtonLink } from "@/components/ui/button-link";
+import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
+import { Segmented } from "@/components/ui/segmented";
 import { Skeleton } from "@/components/ui/skeleton";
 import { site } from "@/config";
 import { ROUTES } from "@/config/routes";
-import { groupByMonth, libraryDb, useLive, type FileEntry } from "@/features/library";
+import { groupByMonth, libraryDb, useLive, type FileEntry, type MonthGroup } from "@/features/library";
 import { useNow } from "@/hooks/use-relative-time";
 import { useFormatter, useLocale, useT } from "@/i18n/client";
 import { localeHref } from "@/lib/locale-href";
-import { cn } from "@/lib/utils";
 import { onThisDay } from "../filters";
+import { useSelection, useSelectionKeys } from "../use-selection";
 import { useFileActions } from "./file-actions";
-import { SelectionBar } from "./file-grid";
-import { FileThumb, useDisplayName } from "./file-thumb";
+import { useBulkActions, useEntryActions, useFileMenu } from "./file-menu";
+import { FileThumb } from "./file-thumb";
 import { FileViewer } from "./file-viewer";
-import { useSelection } from "./files-screen";
+import { PhotoTimeline, useMonthLabel } from "./photo-timeline";
+import { SelectionBar } from "./selection-bar";
 
-const STEP = 240;
+const SHOWN = ["all", "videos", "favorites"] as const;
+type Shown = (typeof SHOWN)[number];
+
+const MATCHES: Record<Shown, (f: FileEntry) => boolean> = {
+  all: () => true,
+  videos: (f) => f.kind === "video",
+  favorites: (f) => f.favorite,
+};
 
 async function loadMedia(): Promise<FileEntry[]> {
   return libraryDb()
@@ -32,183 +42,65 @@ async function loadMedia(): Promise<FileEntry[]> {
     .toArray();
 }
 
-function Tile({
-  entry,
-  selected,
-  selecting,
-  onToggle,
-  onOpen,
-}: {
-  entry: FileEntry;
-  selected: boolean;
-  selecting: boolean;
-  onToggle: () => void;
-  onOpen: () => void;
-}) {
-  const t = useT();
-  const name = useDisplayName(entry);
-  return (
-    <li className="group relative">
-      <button
-        type="button"
-        onClick={selecting ? onToggle : onOpen}
-        aria-label={`${t("files.open")}: ${name}`}
-        className="block w-full overflow-hidden rounded-md focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
-      >
-        <FileThumb
-          entry={entry}
-          className={cn(
-            "aspect-square w-full transition-transform duration-(--motion-fast) ease-(--ease-out)",
-            selected && "scale-[0.88] rounded-md",
-          )}
-        />
-      </button>
-      <button
-        type="button"
-        role="checkbox"
-        aria-checked={selected}
-        aria-label={t("files.select", { name })}
-        onClick={onToggle}
-        className={cn(
-          "absolute top-1.5 left-1.5 grid size-5 place-items-center rounded-full border-2 transition-opacity duration-(--motion-fast)",
-          selected
-            ? "border-primary bg-primary text-primary-foreground"
-            : "border-card bg-scrim/30 text-transparent",
-          !selecting && !selected && "opacity-0 group-focus-within:opacity-100 group-hover:opacity-100",
-        )}
-      >
-        <Check aria-hidden="true" className="size-3" strokeWidth={3} />
-      </button>
-    </li>
-  );
-}
-
 export function PhotosScreen() {
   const t = useT();
-  const fmt = useFormatter();
   const locale = useLocale();
   const { data, loading } = useLive("photos", loadMedia, [], { tables: ["files"], throttleMs: 1000 });
-  const [videosOnly, setVideosOnly] = useState(false);
-  const [limit, setLimit] = useState(STEP);
-  const [viewing, setViewing] = useState<number | null>(null);
-  const sentinel = useRef<HTMLDivElement>(null);
+  const [show, setShow] = useState<Shown>("all");
+  const [viewing, setViewing] = useState<string | null>(null);
+  const [picking, setPicking] = useState(false);
+  const jumpRef = useRef<((key: string) => void) | null>(null);
   const actions = useFileActions();
 
-  const items = videosOnly ? data.filter((f) => f.kind === "video") : data;
-  const months = groupByMonth(items, site.i18n.timeZone);
+  const months = groupByMonth(show === "all" ? data : data.filter(MATCHES[show]), site.i18n.timeZone);
   const flat = months.flatMap((m) => m.items);
   const selection = useSelection(flat);
-
-  // Render month by month as you scroll: cut the list at `limit` tiles.
-  const visible: typeof months = [];
-  for (let i = 0, budget = limit; i < months.length && budget > 0; i += 1) {
-    const m = months[i];
-    if (!m) break;
-    const slice = m.items.slice(0, budget);
-    budget -= slice.length;
-    visible.push({ ...m, items: slice });
-  }
-  const indexOf = new Map(flat.map((f, i) => [f.id, i]));
-  const years = [...new Set(months.map((m) => m.year))];
-  const [openYear, setOpenYear] = useState<number | null>(null);
-  const shownYear = openYear ?? years[0] ?? null;
+  useSelectionKeys(selection, (entries) => {
+    actions.trash(entries);
+    selection.clear();
+  });
+  const entryActions = useEntryActions(actions);
+  const menu = useFileMenu(entryActions, (entry) => selection.toggle(entry.id));
+  const bulk = useBulkActions(actions, selection);
   // "Today" is only known in the browser (0 on the server): memories appear after hydration.
   const now = useNow();
-  const memories = now && !videosOnly ? onThisDay(items, now, site.i18n.timeZone) : [];
+  const memories = now ? onThisDay(data, now, site.i18n.timeZone) : [];
+  const empty = !loading && data.length === 0;
 
-  const more = flat.length > limit;
-  useEffect(() => {
-    if (!more) return;
-    const el = sentinel.current;
-    if (!el || typeof IntersectionObserver === "undefined") return;
-    const io = new IntersectionObserver(
-      (entries) => {
-        if (entries.some((e) => e.isIntersecting)) setLimit((l) => l + STEP);
-      },
-      { rootMargin: "800px" },
-    );
-    io.observe(el);
-    return () => io.disconnect();
-  }, [more, limit]);
-
-  const jumpTo = (target: { year: number; key?: string }) => {
-    setOpenYear(target.year);
-    const first = months.find((m) => (target.key ? m.key === target.key : m.year === target.year));
-    if (!first) return;
-    const before = months.slice(0, months.indexOf(first) + 1).reduce((n, m) => n + m.items.length, 0);
-    if (before > limit) setLimit(before + STEP);
-    requestAnimationFrame(() =>
-      document.getElementById(`month-${first.key}`)?.scrollIntoView({ behavior: "smooth", block: "start" }),
-    );
-  };
+  const filter = (
+    <Segmented
+      label={t("files.filter")}
+      value={show}
+      onChange={(next) => {
+        setShow(next);
+        window.scrollTo({ top: 0, behavior: "instant" });
+      }}
+      options={SHOWN.map((s) => ({ value: s, label: t(`photos.show.${s}`) }))}
+    />
+  );
 
   return (
-    <div className="mx-auto max-w-7xl">
-      <ScreenHeader
-        title={t("photos.title")}
-        sub={t("photos.sub")}
-        actions={
+    <Screen
+      title={t("photos.title")}
+      flush
+      tools={empty ? undefined : <div className="ml-3">{filter}</div>}
+      actions={
+        months.length > 1 ? (
           <Button
-            variant={videosOnly ? "secondary" : "outline"}
-            size="sm"
-            aria-pressed={videosOnly}
-            onClick={() => setVideosOnly((v) => !v)}
+            variant="ghost"
+            size="icon"
+            onClick={() => setPicking(true)}
+            aria-label={t("photos.scrubber")}
+            title={t("photos.scrubber")}
           >
-            <Video aria-hidden="true" />
-            {t("photos.videos")}
+            <CalendarDays aria-hidden="true" className="size-5.5 md:size-4.5" />
           </Button>
-        }
-      />
-
-      <SelectionBar
-        count={selection.selected.size}
-        onClear={selection.clear}
-        onSelectAll={selection.selectAll}
-      >
-        <Button size="sm" variant="ghost" onClick={() => actions.download(selection.entries)}>
-          <Download aria-hidden="true" />
-          <span className="max-sm:sr-only">{t("files.download")}</span>
-        </Button>
-        <Button size="sm" variant="ghost" onClick={() => actions.share(selection.entries)}>
-          <Share2 aria-hidden="true" />
-          <span className="max-sm:sr-only">{t("files.share")}</span>
-        </Button>
-        <Button
-          size="sm"
-          variant="ghost"
-          className="text-destructive"
-          onClick={() => {
-            actions.trash(selection.entries);
-            selection.clear();
-          }}
-        >
-          <Trash2 aria-hidden="true" />
-          <span className="max-sm:sr-only">{t("files.trash")}</span>
-        </Button>
-        <Button
-          size="icon-sm"
-          variant="ghost"
-          onClick={selection.clear}
-          aria-label={t("files.clearSelection")}
-        >
-          <X aria-hidden="true" />
-        </Button>
-      </SelectionBar>
-
+        ) : undefined
+      }
+    >
       {loading ? (
-        <div role="status" aria-label={t("app.loading")} className="grid gap-6">
-          {[0, 1].map((g) => (
-            <div key={g} className="grid gap-3">
-              <Skeleton className="h-[1lh] w-40 text-lg" />
-              <div className="grid grid-cols-3 gap-1 sm:grid-cols-5 lg:grid-cols-8">
-                {Array.from({ length: 16 }, (_, i) => (
-                  <Skeleton key={i} className="aspect-square rounded-md" />
-                ))}
-              </div>
-            </div>
-          ))}
-        </div>
-      ) : items.length === 0 ? (
+        <TimelineSkeleton />
+      ) : empty ? (
         <EmptyState
           art={<EmptyBox className="text-muted-foreground" />}
           title={t("photos.empty")}
@@ -216,165 +108,158 @@ export function PhotosScreen() {
           action={
             <ButtonLink href={localeHref(locale, ROUTES.upload)}>
               <CloudUpload aria-hidden="true" />
-              {t("overview.addPhone")}
+              {t("overview.startBackup")}
             </ButtonLink>
           }
         />
       ) : (
         <>
-          {memories.length > 0 ? (
-            <section aria-labelledby="memories-h" className="mb-8">
-              <h2 id="memories-h" className="mb-3 flex items-center gap-2 font-heading text-lg font-semibold">
-                <Sparkles aria-hidden="true" className="size-5 text-primary" />
-                {t("photos.memories")}
-              </h2>
-              <ul className="-mx-4 flex snap-x [scrollbar-width:none] gap-3 overflow-x-auto px-4 pb-1">
-                {memories.map((m) => {
-                  const cover = m.items[0];
-                  if (!cover) return null;
-                  return (
-                    <li key={m.years} className="w-40 shrink-0 snap-start sm:w-48">
-                      <button
-                        type="button"
-                        onClick={() => setViewing(indexOf.get(cover.id) ?? 0)}
-                        className="group grid w-full gap-1.5 text-left focus-visible:outline-none"
-                      >
-                        <span className="relative block overflow-hidden rounded-xl group-focus-visible:ring-3 group-focus-visible:ring-ring/50">
-                          <FileThumb
-                            entry={cover}
-                            className="aspect-[4/5] w-full transition-transform duration-(--motion-base) ease-(--ease-out) group-hover:scale-[1.03] motion-reduce:transition-none"
-                          />
-                          <span className="absolute inset-x-0 bottom-0 bg-linear-to-t from-scrim/70 to-transparent p-2 pt-8 text-sm font-medium text-scrim-foreground">
-                            {m.years === 1
-                              ? t("photos.yearAgo")
-                              : t("photos.yearsAgo", { count: fmt.number(m.years) })}
-                          </span>
-                        </span>
-                        <span className="text-xs text-muted-foreground">
-                          {t("photos.count", { count: m.items.length })}
-                        </span>
-                      </button>
-                    </li>
-                  );
-                })}
-              </ul>
-            </section>
+          <div className="px-4 pb-1 md:hidden">{filter}</div>
+          {show === "all" && memories.length > 0 ? (
+            <Memories memories={memories} onOpen={(entry) => setViewing(entry.id)} />
           ) : null}
-          {years.length > 1 ? (
-            <nav
-              aria-label={t("photos.scrubber")}
-              className="-mx-4 mb-4 flex [scrollbar-width:none] gap-2 overflow-x-auto px-4 pb-1 sm:hidden"
-            >
-              {years.map((y) => (
-                <button
-                  key={y}
-                  type="button"
-                  aria-pressed={shownYear === y}
-                  onClick={() => jumpTo({ year: y })}
-                  className={cn(
-                    "h-8 shrink-0 rounded-full border px-3 text-sm tabular-nums",
-                    shownYear === y ? "border-primary bg-primary text-primary-foreground" : "bg-card",
-                  )}
-                >
-                  {fmt.number(y, { useGrouping: false })}
-                </button>
-              ))}
-            </nav>
-          ) : null}
-          <div className="flex gap-4">
-            <div className="min-w-0 flex-1">
-              {visible.map((m) => (
-                <section
-                  key={m.key}
-                  id={`month-${m.key}`}
-                  aria-labelledby={`h-${m.key}`}
-                  // Months off screen skip layout and paint: smooth even with tens of thousands of photos.
-                  className="mb-8 scroll-mt-20 [contain-intrinsic-size:auto_640px] [content-visibility:auto]"
-                >
-                  <h2
-                    id={`h-${m.key}`}
-                    className="sticky top-14 z-10 -mx-1 mb-2 bg-background/90 px-1 py-2 font-heading text-lg font-semibold backdrop-blur"
-                  >
-                    {fmt.date(Date.UTC(m.year, m.month - 1, 15), { month: "long", year: "numeric" })}
-                    <span className="ml-2 text-sm font-normal text-muted-foreground">
-                      {t("photos.count", {
-                        count: months.find((x) => x.key === m.key)?.items.length ?? m.items.length,
-                      })}
-                    </span>
-                  </h2>
-                  <ul className="grid grid-cols-3 gap-1 sm:grid-cols-5 lg:grid-cols-8">
-                    {m.items.map((entry) => (
-                      <Tile
-                        key={entry.id}
-                        entry={entry}
-                        selected={selection.selected.has(entry.id)}
-                        selecting={selection.selected.size > 0}
-                        onToggle={() => selection.toggle(entry.id)}
-                        onOpen={() => setViewing(indexOf.get(entry.id) ?? 0)}
-                      />
-                    ))}
-                  </ul>
-                </section>
-              ))}
-              {more ? <div ref={sentinel} className="h-px" /> : null}
-            </div>
-            {months.length > 1 ? (
-              <nav
-                aria-label={t("photos.scrubber")}
-                className="sticky top-20 hidden h-fit max-h-[75vh] w-20 shrink-0 overflow-y-auto sm:block"
-              >
-                <ul className="grid gap-0.5 text-right text-xs">
-                  {years.map((y) => (
-                    <li key={y}>
-                      <button
-                        type="button"
-                        aria-expanded={shownYear === y}
-                        onClick={() => jumpTo({ year: y })}
-                        className={cn(
-                          "w-full rounded px-1.5 py-1 tabular-nums hover:bg-muted hover:text-foreground",
-                          shownYear === y ? "font-semibold text-foreground" : "text-muted-foreground",
-                        )}
-                      >
-                        {fmt.number(y, { useGrouping: false })}
-                      </button>
-                      {shownYear === y ? (
-                        <ul className="grid gap-0.5 pb-1">
-                          {months
-                            .filter((m) => m.year === y)
-                            .map((m) => (
-                              <li key={m.key}>
-                                <button
-                                  type="button"
-                                  onClick={() => jumpTo({ year: y, key: m.key })}
-                                  className="w-full rounded px-1.5 py-0.5 text-muted-foreground hover:bg-muted hover:text-foreground"
-                                >
-                                  {fmt.date(Date.UTC(m.year, m.month - 1, 15), { month: "short" })}
-                                </button>
-                              </li>
-                            ))}
-                        </ul>
-                      ) : null}
-                    </li>
-                  ))}
-                </ul>
-              </nav>
-            ) : null}
-          </div>
+          {flat.length ? (
+            <PhotoTimeline
+              months={months}
+              selection={selection}
+              onOpen={(entry) => setViewing(entry.id)}
+              onMenu={menu.open}
+              jumpRef={jumpRef}
+            />
+          ) : (
+            <EmptyState title={t(show === "videos" ? "photos.noVideos" : "photos.noFavorites")} />
+          )}
         </>
       )}
 
-      <FileViewer
-        items={flat}
-        index={viewing}
-        onIndexChange={setViewing}
-        onClose={() => setViewing(null)}
-        actions={{
-          onDownload: (e) => actions.download([e]),
-          onShare: (e) => actions.share([e]),
-          onInfo: actions.info,
+      <MonthPicker
+        open={picking}
+        onClose={() => setPicking(false)}
+        months={months}
+        onPick={(key) => {
+          setPicking(false);
+          jumpRef.current?.(key);
         }}
       />
+      <SelectionBar selection={selection} actions={bulk} />
+      {menu.menu}
+      <FileViewer
+        items={flat}
+        viewing={viewing}
+        onView={setViewing}
+        toolsFor={entryActions}
+        onDownload={(entry) => actions.download([entry])}
+      />
       {actions.dialogs}
+    </Screen>
+  );
+}
+
+/** "On this day" in earlier years. */
+function Memories({
+  memories,
+  onOpen,
+}: {
+  memories: readonly { years: number; items: FileEntry[] }[];
+  onOpen: (entry: FileEntry) => void;
+}) {
+  const t = useT();
+  return (
+    <section aria-labelledby="memories-h" className="pt-3 pb-2 md:pt-0 md:pb-4">
+      <h2 id="memories-h" className="mb-2.5 px-4 text-[0.9375rem] font-semibold md:px-0 md:text-sm">
+        {t("photos.memories")}
+      </h2>
+      <ul className="no-scrollbar flex snap-x scroll-px-4 gap-2.5 overflow-x-auto overscroll-x-contain px-4 md:px-0">
+        {memories.map((m) => {
+          const cover = m.items[0];
+          if (!cover) return null;
+          return (
+            <li key={m.years} className="w-34 shrink-0 snap-start md:w-40">
+              <button
+                type="button"
+                onClick={() => onOpen(cover)}
+                className="block w-full rounded-xl text-left outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+              >
+                <FileThumb entry={cover} className="aspect-4/5 w-full rounded-xl" />
+                <span className="mt-1.5 block text-[0.8125rem] font-medium">
+                  {t("photos.yearsAgo", { count: m.years })}
+                </span>
+                <span className="block text-xs text-muted-foreground nums">
+                  {t("photos.count", { count: m.items.length })}
+                </span>
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
+}
+
+function MonthPicker({
+  open,
+  onClose,
+  months,
+  onPick,
+}: {
+  open: boolean;
+  onClose: () => void;
+  months: readonly MonthGroup<FileEntry>[];
+  onPick: (key: string) => void;
+}) {
+  const t = useT();
+  const fmt = useFormatter();
+  const label = useMonthLabel();
+  const years = [...new Set(months.map((m) => m.year))];
+  return (
+    <Dialog open={open} onOpenChange={(next) => !next && onClose()}>
+      <DialogContent>
+        <DialogTitle>{t("photos.scrubber")}</DialogTitle>
+        <div className="grid gap-5">
+          {years.map((year) => (
+            <section key={year} aria-labelledby={`year-${String(year)}`}>
+              <h3 id={`year-${String(year)}`} className="mb-2 text-sm font-medium text-muted-foreground nums">
+                {fmt.number(year, { useGrouping: false })}
+              </h3>
+              <div className="grid grid-cols-4 gap-2">
+                {months
+                  .filter((m) => m.year === year)
+                  .reverse()
+                  .map((m) => (
+                    <button
+                      key={m.key}
+                      type="button"
+                      aria-label={`${label(m)}, ${t("photos.count", { count: m.items.length })}`}
+                      onClick={() => onPick(m.key)}
+                      className="h-10 rounded-lg bg-muted text-sm outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring active:bg-accent pointer-coarse:h-11"
+                    >
+                      {fmt.date(Date.UTC(m.year, m.month - 1, 15), { month: "short" })}
+                    </button>
+                  ))}
+              </div>
+            </section>
+          ))}
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function TimelineSkeleton() {
+  const t = useT();
+  return (
+    <div role="status" aria-label={t("app.loading")}>
+      <div className="px-4 pb-1 md:hidden">
+        <Skeleton className="h-11 w-full rounded-lg" />
+      </div>
+      <div className="flex h-12 items-center px-4 md:px-0">
+        <Skeleton className="h-4 w-32 rounded" />
+      </div>
+      <div className="grid grid-cols-3 gap-0.5 sm:grid-cols-[repeat(auto-fill,minmax(9.5rem,1fr))] sm:gap-1">
+        {Array.from({ length: 28 }, (_, i) => (
+          <Skeleton key={i} className="aspect-square rounded-none md:rounded-sm" />
+        ))}
+      </div>
     </div>
   );
 }

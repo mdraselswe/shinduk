@@ -1,16 +1,30 @@
 "use client";
 
-import { ArrowLeft, Eye, EyeOff, Loader2, QrCode, ShieldCheck, Smartphone } from "lucide-react";
+import {
+  ArrowLeft,
+  CloudUpload,
+  Eye,
+  EyeOff,
+  HardDrive,
+  Loader2,
+  QrCode,
+  ShieldCheck,
+  Smartphone,
+} from "lucide-react";
+import Link from "next/link";
 import { useEffect, useEffectEvent, useRef, useState, type FormEvent } from "react";
 import { encode } from "uqr";
-import { LogoMark } from "@/components/brand/logo";
+import { Logo } from "@/components/brand/logo";
+import { ChestScene } from "@/components/illustrations/chest-scene";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Segmented } from "@/components/ui/segmented";
 import { site } from "@/config";
-import { useT } from "@/i18n/client";
+import { ROUTES } from "@/config/routes";
+import { useLocale, useT } from "@/i18n/client";
 import { telegram, TgAuthError, type SentCode } from "@/infrastructure/telegram";
+import { localeHref } from "@/lib/locale-href";
 import { afterSignIn } from "../session-store";
 
 type Step = { kind: "phone" } | { kind: "code"; sent: SentCode } | { kind: "password"; hint: string | null };
@@ -40,47 +54,71 @@ function useAuthError() {
   };
 }
 
+/**
+ * Phone: a short welcome with the form under it. Desktop: the form on the
+ * left, what Shinduk does and never does on the right.
+ */
 export function SignInScreen() {
   const t = useT();
-  const [tab, setTab] = useState<string>("phone");
+  const [way, setWay] = useState<"phone" | "qr">("phone");
   return (
-    <div className="grid min-h-dvh place-items-center px-4 py-10">
-      <div className="grid w-full max-w-md gap-6">
-        <div className="grid justify-items-center gap-3 text-center">
-          <LogoMark className="size-14" />
-          <h1 className="font-heading text-2xl font-semibold tracking-tight">{t("signin.title")}</h1>
-          <p className="text-pretty text-muted-foreground">{t("signin.sub")}</p>
+    <div className="grid min-h-dvh lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+      <main
+        id="content"
+        className="flex flex-col px-5 pt-[calc(var(--safe-t)+2rem)] pb-[calc(var(--safe-b)+1.5rem)] md:px-10"
+      >
+        <Link
+          href={localeHref(useLocale(), ROUTES.home)}
+          className="self-start rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          <Logo name={site.name} />
+        </Link>
+        <div className="mx-auto grid w-full max-w-sm flex-1 content-start gap-7 pt-12 md:content-center md:pt-0">
+          <div className="grid gap-2">
+            <h1 className="text-[1.75rem] leading-tight font-semibold tracking-[-0.022em] text-balance">
+              {t("signin.title")}
+            </h1>
+            <p className="text-pretty text-muted-foreground">{t("signin.sub")}</p>
+          </div>
+          <Segmented
+            label={t("signin.way")}
+            value={way}
+            onChange={setWay}
+            options={[
+              { value: "phone", label: t("signin.tabPhone"), icon: Smartphone },
+              { value: "qr", label: t("signin.tabQr"), icon: QrCode },
+            ]}
+          />
+          {way === "phone" ? <PhoneFlow /> : <QrFlow />}
+          {telegram().testMode ? <TestAccountButton /> : null}
+          <p className="text-[0.8125rem] text-pretty text-muted-foreground lg:hidden">
+            {t("signin.privacy")}
+          </p>
         </div>
-        <div className="rounded-2xl border bg-card p-5 shadow-(--shadow-card) sm:p-6">
-          <Tabs value={tab} onValueChange={(v) => setTab(String(v))}>
-            <TabsList className="mb-5 grid w-full grid-cols-2">
-              <TabsTrigger value="phone">
-                <Smartphone aria-hidden="true" />
-                {t("signin.tabPhone")}
-              </TabsTrigger>
-              <TabsTrigger value="qr">
-                <QrCode aria-hidden="true" />
-                {t("signin.tabQr")}
-              </TabsTrigger>
-            </TabsList>
-            <TabsContent value="phone">
-              <PhoneFlow />
-            </TabsContent>
-            <TabsContent value="qr">{tab === "qr" ? <QrFlow /> : null}</TabsContent>
-          </Tabs>
+        <p className="pt-8 text-xs text-muted-foreground max-md:text-center">{t("brand.unofficial")}</p>
+      </main>
+      <aside className="hidden border-l bg-sidebar px-12 lg:grid lg:content-center lg:justify-items-center">
+        <div className="grid w-full max-w-sm gap-10">
+          <ChestScene className="w-64" />
+          <ul className="grid gap-6">
+            {POINTS.map(([Icon, key]) => (
+              <li key={key} className="flex gap-4">
+                <Icon aria-hidden="true" className="mt-0.5 size-5 shrink-0 text-primary" />
+                <p className="text-pretty">{t(key)}</p>
+              </li>
+            ))}
+          </ul>
         </div>
-        <p className="flex items-start gap-2 text-sm text-muted-foreground">
-          <ShieldCheck aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-primary" />
-          {t("signin.privacy")}
-        </p>
-        {telegram().testMode ? <TestAccountButton /> : null}
-        <p className="text-center text-xs text-muted-foreground">
-          {site.name} · {t("brand.unofficial")}
-        </p>
-      </div>
+      </aside>
     </div>
   );
 }
+
+const POINTS = [
+  [CloudUpload, "signin.point1"],
+  [HardDrive, "signin.point2"],
+  [ShieldCheck, "signin.point3"],
+] as const;
 
 function PhoneFlow() {
   const t = useT();
@@ -253,7 +291,7 @@ function PhoneFlow() {
             type="button"
             variant="ghost"
             size="icon-sm"
-            className="absolute top-1/2 right-1 -translate-y-1/2"
+            className="absolute inset-y-0 right-1 my-auto"
             onClick={() => setShowPassword((s) => !s)}
             aria-label={showPassword ? t("common.hidePassword") : t("common.showPassword")}
           >
@@ -381,7 +419,7 @@ function QrFlow() {
       )}
       <div className="grid gap-1 text-center">
         <h2 className="font-medium">{t("signin.qrTitle")}</h2>
-        <ol className="list-inside list-decimal text-sm text-muted-foreground">
+        <ol className="list-inside list-decimal text-sm leading-6 text-muted-foreground">
           <li>{t("signin.qr1")}</li>
           <li>{t("signin.qr2")}</li>
           <li>{t("signin.qr3")}</li>

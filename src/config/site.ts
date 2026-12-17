@@ -13,8 +13,8 @@ const site: SiteConfig = {
     "Organised, private backup of your PC and phone files in your own Telegram cloud: folders, a photo timeline, original quality, sharing and a locked vault.",
   url: "https://shinduk.shojashapta.com",
   i18n: {
-    defaultLocale: "bn",
-    locales: ["bn", "en"],
+    defaultLocale: "en",
+    locales: ["en", "bn"],
     timeZone: "Asia/Dhaka",
     currency: "BDT",
   },
@@ -24,9 +24,9 @@ const site: SiteConfig = {
   privatePaths: ["/app"],
   theme: {
     defaultMode: "system",
-    primary: { light: "oklch(0.5 0.085 196)", dark: "oklch(0.8 0.1 186)" },
-    primaryForeground: { light: "oklch(0.985 0.006 85)", dark: "oklch(0.2 0.03 200)" },
-    background: { light: "#fbf8f1", dark: "#0e1517" },
+    primary: { light: "oklch(0.51 0.095 192)", dark: "oklch(0.78 0.11 186)" },
+    primaryForeground: { light: "oklch(0.99 0.004 200)", dark: "oklch(0.19 0.03 200)" },
+    background: { light: "#f9fafa", dark: "#101314" },
     highlight: { light: "oklch(0.7 0.12 75)", dark: "oklch(0.8 0.11 80)" },
   },
   contact: {

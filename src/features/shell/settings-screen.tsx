@@ -1,25 +1,18 @@
 "use client";
 
-import {
-  CloudUpload,
-  DatabaseBackup,
-  HardDrive,
-  Info,
-  Loader2,
-  LogOut,
-  Palette,
-  RefreshCw,
-  Ticket,
-  UserRound,
-} from "lucide-react";
-import { useEffect, useState, type ReactNode } from "react";
+import { DatabaseBackup, Eraser, Loader2, LogOut, RefreshCw, ShieldCheck, Ticket } from "lucide-react";
+import type { Route } from "next";
+import { usePathname, useRouter } from "next/navigation";
+import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { ConfirmDialog } from "@/components/app/confirm-dialog";
-import { ScreenHeader } from "@/components/app/screen-header";
-import { LocaleSwitcher } from "@/components/layout/locale-switcher";
+import { ListGroup, ListRow } from "@/components/app/list-group";
+import { Screen } from "@/components/app/screen";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
+import { Segmented } from "@/components/ui/segmented";
 import { site, THEME_MODES } from "@/config";
+import { LOCALES, localeName, localePath, splitLocale } from "@/config/locale";
 import { clearThumbnailCache } from "@/features/files";
 import {
   backupIndex,
@@ -36,21 +29,11 @@ import { currentUser, signOut } from "@/features/session";
 import { BackupPrefs } from "@/features/uploader";
 import { useRelativeTime } from "@/hooks/use-relative-time";
 import { useTheme } from "@/hooks/use-theme";
-import { useT } from "@/i18n/client";
+import { useLocale, useT } from "@/i18n/client";
 import type { MessageKey } from "@/i18n";
+import { STORAGE_KEYS, writeStorage } from "@/lib/storage";
 import { cn } from "@/lib/utils";
-
-function Section({ icon: Icon, title, children }: { icon: typeof Info; title: string; children: ReactNode }) {
-  return (
-    <section className="grid gap-4 rounded-2xl border bg-card p-5 shadow-(--shadow-card)">
-      <h2 className="flex items-center gap-2 font-heading text-lg font-semibold">
-        <Icon aria-hidden="true" className="size-5 text-primary" />
-        {title}
-      </h2>
-      {children}
-    </section>
-  );
-}
+import { AccountAvatar } from "./sidebar";
 
 /** "scan:Photos" → t("activity.scan", { name: "Photos", count }) */
 export function useActivityText(): (a: ActivityEntry) => string {
@@ -81,13 +64,16 @@ async function loadSettings() {
   const [lastBackupAt, inviteCode, activity] = await Promise.all([
     getMeta<number>(META.lastBackupAt),
     getMeta<string>(META.inviteCode),
-    libraryDb().activity.orderBy("at").reverse().limit(20).toArray(),
+    libraryDb().activity.orderBy("at").reverse().limit(12).toArray(),
   ]);
   return { lastBackupAt: lastBackupAt ?? null, inviteCode: inviteCode ?? null, activity };
 }
 
 export function SettingsScreen() {
   const t = useT();
+  const locale = useLocale();
+  const router = useRouter();
+  const { path } = splitLocale(usePathname());
   const ago = useRelativeTime();
   const activityText = useActivityText();
   const user = currentUser();
@@ -131,153 +117,140 @@ export function SettingsScreen() {
   };
 
   const name = user ? [user.firstName, user.lastName].filter(Boolean).join(" ") : "";
-  const themeLabel = {
-    system: t("settings.themeSystem"),
-    light: t("settings.themeLight"),
-    dark: t("settings.themeDark"),
-  };
+  const spinner = <Loader2 aria-hidden="true" className="size-4.5 animate-spin text-muted-foreground" />;
 
   return (
-    <div className="mx-auto grid max-w-3xl gap-5">
-      <ScreenHeader title={t("settings.title")} />
+    <Screen title={t("settings.title")} width="narrow">
+      <div className="grid gap-7">
+        <ListGroup title={t("settings.account")}>
+          <ListRow
+            leading={<AccountAvatar name={name} className="size-10 text-sm" />}
+            title={<span className="font-medium">{name}</span>}
+            {...(user?.username ? { sub: `@${user.username}` } : {})}
+            trailing={
+              <Button variant="outline" size="sm" onClick={() => setSigningOut(true)}>
+                <LogOut aria-hidden="true" />
+                {t("app.signOut")}
+              </Button>
+            }
+          />
+          {data.inviteCode ? (
+            <ListRow
+              icon={Ticket}
+              title={t("settings.invite")}
+              trailing={
+                <span className="font-mono text-[0.8125rem] text-muted-foreground">{data.inviteCode}</span>
+              }
+            />
+          ) : null}
+        </ListGroup>
 
-      <Section icon={UserRound} title={t("settings.account")}>
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <p className="font-medium">{name}</p>
-            {user?.username ? <p className="text-sm text-muted-foreground">@{user.username}</p> : null}
+        <ListGroup title={t("settings.appearance")}>
+          <div className="grid gap-2 px-4 py-3 md:flex md:items-center md:justify-between">
+            <p className="text-[0.9375rem] md:text-sm">{t("settings.theme")}</p>
+            <Segmented
+              label={t("settings.theme")}
+              value={mode}
+              onChange={setMode}
+              className="md:w-72"
+              options={THEME_MODES.map((m) => ({ value: m, label: t(`settings.theme.${m}`) }))}
+            />
           </div>
-          <Button variant="outline" onClick={() => setSigningOut(true)}>
-            <LogOut aria-hidden="true" />
-            {t("app.signOut")}
-          </Button>
-        </div>
-      </Section>
+          {LOCALES.length > 1 ? (
+            <div className="grid gap-2 px-4 py-3 md:flex md:items-center md:justify-between">
+              <p className="text-[0.9375rem] md:text-sm">{t("settings.language")}</p>
+              <Segmented
+                label={t("settings.language")}
+                value={locale}
+                onChange={(next) => {
+                  writeStorage(STORAGE_KEYS.locale, next);
+                  // The same page under app/[locale] in another language, so the cast is safe.
+                  router.push(localePath(next, path) as Route, { scroll: false });
+                }}
+                className="md:w-72"
+                options={LOCALES.map((l) => ({ value: l, label: localeName(l) }))}
+              />
+            </div>
+          ) : null}
+        </ListGroup>
 
-      <Section icon={DatabaseBackup} title={t("settings.library")}>
-        <p className="text-sm text-muted-foreground">{t("settings.libraryBody")}</p>
-        {data.lastBackupAt ? (
-          <p className="text-sm">{t("settings.lastIndex", { when: ago(data.lastBackupAt) })}</p>
-        ) : null}
-        <div className="flex flex-wrap gap-2">
-          <Button variant="outline" onClick={() => void run("backup")} disabled={busy !== null}>
-            {busy === "backup" ? (
-              <Loader2 aria-hidden="true" className="animate-spin" />
-            ) : (
-              <DatabaseBackup aria-hidden="true" />
-            )}
-            {t("settings.backupNow")}
-          </Button>
-          <Button
-            variant="ghost"
+        <ListGroup title={t("settings.backup")}>
+          <BackupPrefs />
+        </ListGroup>
+
+        <ListGroup title={t("settings.library")} note={t("settings.libraryBody")}>
+          <ListRow
+            icon={DatabaseBackup}
+            title={t("settings.backupNow")}
+            sub={
+              data.lastBackupAt
+                ? t("settings.lastIndex", { when: ago(data.lastBackupAt) })
+                : t("overview.never")
+            }
+            onClick={() => void run("backup")}
+            disabled={busy !== null}
+            trailing={busy === "backup" ? spinner : null}
+          />
+          <ListRow
+            icon={RefreshCw}
+            title={t("settings.rebuild")}
+            sub={t("settings.rebuildBody")}
             onClick={() => void run("rebuild")}
             disabled={busy !== null}
-            title={t("settings.rebuildBody")}
-          >
-            {busy === "rebuild" ? (
-              <Loader2 aria-hidden="true" className="animate-spin" />
-            ) : (
-              <RefreshCw aria-hidden="true" />
-            )}
-            {t("settings.rebuild")}
-          </Button>
-        </div>
-        <p className="text-xs text-muted-foreground">{t("settings.rebuildBody")}</p>
-      </Section>
+            trailing={busy === "rebuild" ? spinner : null}
+          />
+        </ListGroup>
 
-      <Section icon={Palette} title={t("settings.appearance")}>
-        <div className="grid gap-2">
-          <p className="text-sm font-medium" id="theme-label">
-            {t("settings.theme")}
-          </p>
-          <div role="group" aria-labelledby="theme-label" className="flex flex-wrap gap-2">
-            {THEME_MODES.map((m) => (
-              <button
-                key={m}
-                type="button"
-                aria-pressed={mode === m}
-                onClick={() => setMode(m)}
-                className={cn(
-                  "h-(--control-h-sm) rounded-(--control-radius) border px-3 text-sm",
-                  mode === m ? "border-primary bg-primary/10 font-medium text-primary" : "hover:bg-muted",
-                )}
-              >
-                {themeLabel[m]}
-              </button>
-            ))}
-          </div>
-        </div>
-        <div className="flex items-center gap-3">
-          <span className="text-sm font-medium">{t("settings.language")}</span>
-          <LocaleSwitcher />
-        </div>
-      </Section>
-
-      <Section icon={CloudUpload} title={t("settings.backup")}>
-        <BackupPrefs />
-      </Section>
-
-      <Section icon={HardDrive} title={t("settings.storage")}>
-        {storage ? (
-          <p className="text-sm text-muted-foreground">
-            {t("settings.storageBody", { size: formatBytes(storage.usage) })}
-          </p>
-        ) : null}
-        <div className="flex flex-wrap gap-2">
+        <ListGroup
+          title={t("settings.storage")}
+          {...(storage ? { note: t("settings.storageBody", { size: formatBytes(storage.usage) }) } : {})}
+        >
           {storage?.persisted ? (
-            <p className="text-sm text-success">{t("settings.persisted")}</p>
+            <ListRow icon={ShieldCheck} title={t("settings.persisted")} />
           ) : (
-            <Button
-              variant="outline"
-              size="sm"
+            <ListRow
+              icon={ShieldCheck}
+              title={t("settings.persist")}
               onClick={() => void navigator.storage.persist().then(readStorage)}
-            >
-              {t("settings.persist")}
-            </Button>
+            />
           )}
-          <Button
-            variant="ghost"
-            size="sm"
+          <ListRow
+            icon={Eraser}
+            title={t("settings.clearThumbs")}
+            sub={t("settings.clearThumbsSub")}
             onClick={() =>
               void clearThumbnailCache()
                 .then(readStorage)
-                .then(() => toast.success(t("common.done")))
+                .then(() => toast.success(t("settings.cleared")))
             }
-          >
-            {t("settings.clearThumbs")}
-          </Button>
-        </div>
-      </Section>
+          />
+        </ListGroup>
 
-      {data.inviteCode ? (
-        <Section icon={Ticket} title={t("settings.invite")}>
-          <p className="font-mono text-sm">{t("settings.inviteCode", { code: data.inviteCode })}</p>
-        </Section>
-      ) : null}
+        {isOwner(user?.id) ? <OwnerInvites /> : null}
 
-      {isOwner(user?.id) ? <OwnerInvites /> : null}
+        <ListGroup title={t("settings.activity")}>
+          {data.activity.length ? (
+            data.activity.map((a) => (
+              <div
+                key={a.id ?? a.at}
+                className="flex min-h-11 items-center justify-between gap-4 px-4 py-2 text-sm"
+              >
+                <span className={cn("min-w-0 text-pretty", a.kind === "error" && "text-destructive")}>
+                  {activityText(a)}
+                </span>
+                <span className="shrink-0 text-xs text-muted-foreground nums">{ago(a.at)}</span>
+              </div>
+            ))
+          ) : (
+            <p className="px-4 py-3.5 text-sm text-muted-foreground">{t("settings.noActivity")}</p>
+          )}
+        </ListGroup>
 
-      <Section icon={Info} title={t("settings.activity")}>
-        {data.activity.length ? (
-          <ul className="grid gap-2 text-sm">
-            {data.activity.map((a) => (
-              <li key={a.id ?? a.at} className="flex justify-between gap-3">
-                <span className={cn(a.kind === "error" && "text-destructive")}>{activityText(a)}</span>
-                <span className="shrink-0 text-xs text-muted-foreground">{ago(a.at)}</span>
-              </li>
-            ))}
-          </ul>
-        ) : (
-          <p className="text-sm text-muted-foreground">{t("settings.noActivity")}</p>
-        )}
-      </Section>
-
-      <Section icon={Info} title={t("settings.about")}>
-        <p className="text-sm text-muted-foreground">{t("brand.unofficial")}</p>
-        {site.contact.email ? (
-          <p className="text-sm">{t("settings.support", { email: site.contact.email })}</p>
-        ) : null}
-      </Section>
+        <p className="px-1 text-xs text-pretty text-muted-foreground">
+          {t("brand.unofficial")}
+          {site.contact.email ? ` ${t("settings.support", { email: site.contact.email })}` : ""}
+        </p>
+      </div>
 
       <ConfirmDialog
         open={signingOut}
@@ -293,6 +266,6 @@ export function SettingsScreen() {
           {t("settings.eraseLocal")}
         </label>
       </ConfirmDialog>
-    </div>
+    </Screen>
   );
 }

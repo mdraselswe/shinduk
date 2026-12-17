@@ -81,6 +81,10 @@ write(
   ].join("\n"),
 );
 
+// _redirects (Cloudflare Pages, Netlify): the default language has no prefix, so
+// /en/app/ goes to /app/. Links made while another language was the default keep working.
+write("_redirects", [`/${DEFAULT_LOCALE} / 301`, `/${DEFAULT_LOCALE}/* /:splat 301`, ""].join("\n"));
+
 // .htaccess for Apache / LiteSpeed hosts (the owner's shared hosting, docs/deploy.md).
 write(
   ".htaccess",
@@ -97,6 +101,8 @@ write(
     "  RewriteCond %{HTTPS} !=on",
     "  RewriteCond %{HTTP:X-Forwarded-Proto} !https",
     "  RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [L,R=301]",
+    `  # The default language has no prefix: /${DEFAULT_LOCALE}/app/ → /app/`,
+    `  RewriteRule ^${DEFAULT_LOCALE}(?:/(.*))?$ /$1 [L,R=301]`,
     "  # /app/files → /app/files/ (trailing-slash export)",
     "  RewriteCond %{REQUEST_FILENAME} !-f",
     "  RewriteCond %{REQUEST_URI} !/$",
@@ -213,5 +219,5 @@ if (features.pwa) {
 }
 
 process.stdout.write(
-  `generate-assets: robots, sitemap, _headers, .htaccess, icons${features.pwa ? ", manifest, sw" : ""} (${site.render} mode)\n`,
+  `generate-assets: robots, sitemap, _headers, _redirects, .htaccess, icons${features.pwa ? ", manifest, sw" : ""} (${site.render} mode)\n`,
 );

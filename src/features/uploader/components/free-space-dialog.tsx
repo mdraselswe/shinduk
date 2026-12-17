@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { ProgressBar } from "@/components/app/progress-ring";
 import { Button } from "@/components/ui/button";
+import { Chip } from "@/components/ui/chip";
 import {
   Dialog,
   DialogContent,
@@ -17,7 +18,6 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { formatBytes, type Source } from "@/features/library";
 import { useT } from "@/i18n/client";
-import { cn } from "@/lib/utils";
 import { deleteLocalFiles, findFreeable, type FreeableFile } from "../free-space";
 
 const AGES = [null, 3, 6, 12] as const;
@@ -86,18 +86,9 @@ function Body({ source, onClose }: { source: Source; onClose: () => void }) {
         <legend className="mb-1 text-sm font-medium">{t("free.olderThan")}</legend>
         <div className="flex flex-wrap gap-2">
           {AGES.map((a) => (
-            <button
-              key={String(a)}
-              type="button"
-              aria-pressed={a === age}
-              onClick={() => setAge(a)}
-              className={cn(
-                "h-(--control-h-sm) rounded-(--control-radius) border px-3 text-sm",
-                a === age ? "border-primary bg-primary/10 font-medium text-primary" : "hover:bg-muted",
-              )}
-            >
+            <Chip key={String(a)} on={a === age} onClick={() => setAge(a)}>
               {a === null ? t("free.any") : t("free.months", { count: a })}
-            </button>
+            </Chip>
           ))}
         </div>
       </fieldset>
@@ -117,7 +108,7 @@ function Body({ source, onClose }: { source: Source; onClose: () => void }) {
           <p className="text-sm">
             {t("free.body", { count: result.length, size: formatBytes(bytes), name: source.label })}
           </p>
-          <ul className="max-h-40 overflow-y-auto rounded-lg border bg-muted/40 p-2 font-mono text-xs">
+          <ul className="max-h-40 overflow-y-auto rounded-lg bg-muted p-3 font-mono text-xs">
             {result.slice(0, 200).map((f) => (
               <li key={f.path} className="flex justify-between gap-3 py-0.5">
                 <span className="truncate">{f.path}</span>
@@ -125,8 +116,8 @@ function Body({ source, onClose }: { source: Source; onClose: () => void }) {
               </li>
             ))}
           </ul>
-          <p className="flex gap-2 rounded-lg border border-warning/40 bg-warning/10 p-3 text-sm">
-            <AlertTriangle aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-warning" />
+          <p className="flex gap-2.5 rounded-lg bg-warning/15 p-3 text-sm text-pretty">
+            <AlertTriangle aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
             {t("free.warning")}
           </p>
           <div className="grid gap-2">

@@ -1,103 +1,125 @@
 "use client";
 
 import {
-  ArrowRight,
-  BellRing,
+  ChevronRight,
   CloudUpload,
   DatabaseBackup,
-  Files,
-  Gem,
   HardDrive,
-  Images,
+  Link2,
+  LockKeyhole,
+  Search,
   Smartphone,
+  Star,
+  Trash2,
+  type LucideIcon,
 } from "lucide-react";
 import type { Route } from "next";
 import Link from "next/link";
-import { ScreenHeader } from "@/components/app/screen-header";
+import { EmptyState } from "@/components/app/empty-state";
+import { ListGroup, ListRow } from "@/components/app/list-group";
+import { Screen } from "@/components/app/screen";
 import { ChestScene } from "@/components/illustrations/chest-scene";
+import { Button } from "@/components/ui/button";
 import { ButtonLink } from "@/components/ui/button-link";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ROUTES } from "@/config/routes";
-import { FileThumb, libraryStats, StorageReport, useDisplayName } from "@/features/files";
 import {
-  formatBytes,
-  getMeta,
-  libraryDb,
-  META,
-  useLive,
-  type FileEntry,
-  type Source,
-} from "@/features/library";
-import { currentUser } from "@/features/session";
+  BiggestFiles,
+  FileThumb,
+  StorageCard,
+  storageReport,
+  useDisplayName,
+  type StorageReport,
+} from "@/features/files";
+import { getMeta, libraryDb, META, useLive, type FileEntry, type Source } from "@/features/library";
+import { BackupStatus, type BackupHealth } from "@/features/uploader";
 import { useNow, useRelativeTime } from "@/hooks/use-relative-time";
-import { useFormatter, useLocale, useT } from "@/i18n/client";
+import { useLocale, useT } from "@/i18n/client";
 import { localeHref } from "@/lib/locale-href";
+import { openPalette } from "./command-palette-host";
 
 const PHONE_REMINDER_DAYS = 7;
+const RECENT = 12;
+const BIGGEST = 5;
 
-async function loadOverview() {
+interface Overview {
+  report: StorageReport;
+  sources: Source[];
+  recent: FileEntry[];
+  health: BackupHealth;
+  indexAt: number | null;
+  lastPhone: number | null;
+}
+
+const EMPTY: Overview = {
+  report: storageReport([]),
+  sources: [],
+  recent: [],
+  health: { waiting: 0, failed: 0, lastFinishedAt: null },
+  indexAt: null,
+  lastPhone: null,
+};
+
+async function loadOverview(): Promise<Overview> {
   const db = libraryDb();
-  const [stats, sources, recent, lastBackupAt, lastPhone, premium] = await Promise.all([
-    libraryStats(),
+  const [files, sources, indexAt, lastPhone] = await Promise.all([
+    db.files.toArray(),
     db.sources.filter((s) => s.kind !== "vault").toArray(),
-    db.files
-      .orderBy("uploadedAt")
-      .reverse()
-      .filter((f) => !f.trashedAt && !f.vault)
-      .limit(12)
-      .toArray(),
     getMeta<number>(META.lastBackupAt),
     getMeta<number>(META.lastPhoneBackupAt),
-    getMeta<boolean>(META.premium),
   ]);
+  const health: BackupHealth = { waiting: 0, failed: 0, lastFinishedAt: null };
+  await db.queue.each((q) => {
+    if (q.state === "failed") health.failed += 1;
+    else if (q.state !== "done" && q.state !== "skipped") health.waiting += 1;
+  });
+  const recent = files
+    .filter((f) => !f.trashedAt && !f.vault)
+    .sort((a, b) => b.uploadedAt - a.uploadedAt)
+    .slice(0, RECENT);
   return {
-    stats,
-    sources,
+    report: storageReport(files, BIGGEST),
+    sources: sources.sort((a, b) => a.createdAt - b.createdAt),
     recent,
-    lastBackupAt: lastBackupAt ?? null,
+    health: { ...health, lastFinishedAt: recent[0]?.uploadedAt ?? null },
+    indexAt: indexAt ?? null,
     lastPhone: lastPhone ?? null,
-    premium: Boolean(premium),
   };
 }
 
-type Overview = Awaited<ReturnType<typeof loadOverview>>;
-
-function Stat({
-  icon: Icon,
-  label,
-  value,
-  loading,
-}: {
-  icon: typeof Files;
-  label: string;
-  value: string;
-  loading: boolean;
-}) {
+/** Opens the file on the Files screen, in its own folder. */
+function RecentTile({ entry }: { entry: FileEntry }) {
+  const locale = useLocale();
+  const name = useDisplayName(entry);
+  const search = new URLSearchParams({
+    source: entry.sourceId,
+    path: entry.path.split("/").slice(0, -1).join("/"),
+    open: entry.id,
+  });
   return (
-    <div className="grid gap-1 rounded-2xl border bg-card p-4 shadow-(--shadow-card)">
-      <span className="flex items-center gap-2 text-sm text-muted-foreground">
-        <Icon aria-hidden="true" className="size-4 text-primary" />
-        {label}
-      </span>
-      {loading ? (
-        <Skeleton className="h-[1lh] w-20 font-heading text-2xl" />
-      ) : (
-        <span className="font-heading text-2xl font-semibold tabular-nums">{value}</span>
-      )}
-    </div>
+    <li className="w-26 shrink-0 snap-start md:w-auto">
+      <Link
+        href={`${localeHref(locale, ROUTES.files)}?${search.toString()}` as Route}
+        className="block rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+      >
+        <FileThumb entry={entry} className="aspect-square w-full rounded-xl" />
+        <span className="mt-1.5 block truncate text-xs text-muted-foreground">{name}</span>
+      </Link>
+    </li>
   );
 }
 
-function RecentTile({ entry, href }: { entry: FileEntry; href: Route }) {
-  const name = useDisplayName(entry);
+function Shortcut({ icon: Icon, label, href }: { icon: LucideIcon; label: string; href: string }) {
   return (
     <li>
-      <Link href={href} className="group block focus-visible:outline-none">
-        <FileThumb
-          entry={entry}
-          className="aspect-square w-full rounded-xl transition-transform duration-(--motion-fast) group-hover:-translate-y-0.5 group-focus-visible:ring-3 group-focus-visible:ring-ring/50"
-        />
-        <span className="mt-1.5 block truncate text-xs">{name}</span>
+      <Link
+        href={href as Route}
+        className="grid justify-items-center gap-1.5 rounded-xl py-1 text-[0.8125rem] outline-none focus-visible:ring-2 focus-visible:ring-ring active:opacity-60"
+      >
+        <span className="grid size-13 place-items-center rounded-2xl bg-muted">
+          <Icon aria-hidden="true" className="size-5.5" />
+        </span>
+        {label}
       </Link>
     </li>
   );
@@ -105,175 +127,156 @@ function RecentTile({ entry, href }: { entry: FileEntry; href: Route }) {
 
 function SourceRow({ source }: { source: Source }) {
   const t = useT();
+  const locale = useLocale();
   const ago = useRelativeTime();
-  const Icon = source.kind === "device" ? Smartphone : HardDrive;
   return (
-    <li className="flex items-center gap-3 py-2.5">
-      <Icon aria-hidden="true" className="size-4 text-muted-foreground" />
-      <span className="min-w-0 flex-1 truncate text-sm font-medium">{source.label}</span>
-      <span className="text-xs text-muted-foreground">
-        {source.lastScanAt
-          ? t("upload.source.lastScan", { when: ago(source.lastScanAt) })
-          : source.kind === "folder"
-            ? t("upload.source.neverScanned")
-            : ""}
-      </span>
-    </li>
+    <ListRow
+      icon={source.kind === "device" ? Smartphone : HardDrive}
+      title={source.label}
+      {...(source.kind === "folder"
+        ? {
+            sub: source.lastScanAt
+              ? t("upload.source.lastScan", { when: ago(source.lastScanAt) })
+              : t("upload.source.neverScanned"),
+          }
+        : {})}
+      href={`${localeHref(locale, ROUTES.files)}?${new URLSearchParams({ source: source.id }).toString()}`}
+    />
   );
 }
 
 export function OverviewScreen() {
   const t = useT();
-  const fmt = useFormatter();
   const locale = useLocale();
   const ago = useRelativeTime();
-  const user = currentUser();
-  const initial: Overview = {
-    stats: { files: 0, bytes: 0, media: 0, lastUpload: null },
-    sources: [],
-    recent: [],
-    lastBackupAt: null,
-    lastPhone: null,
-    premium: false,
-  };
-  const { data, loading } = useLive("overview", loadOverview, initial, {
-    tables: ["files", "sources", "queue", "activity", "meta"],
+  const { data, loading } = useLive("overview", loadOverview, EMPTY, {
+    tables: ["files", "sources", "queue", "meta"],
     throttleMs: 1500,
   });
-  const empty = !loading && data.stats.files === 0;
-  const hasPhone = data.sources.some((s) => s.kind === "device");
+  const empty = !loading && data.report.files === 0 && data.health.waiting === 0;
   const now = useNow();
-  const phoneDays = data.lastPhone && now ? Math.floor((now - data.lastPhone) / 86_400_000) : null;
+  const phoneDays =
+    data.lastPhone && now && data.sources.some((s) => s.kind === "device")
+      ? Math.floor((now - data.lastPhone) / 86_400_000)
+      : 0;
+  const to = (route: (typeof ROUTES)[keyof typeof ROUTES]) => localeHref(locale, route);
 
   return (
-    <div className="mx-auto grid max-w-6xl gap-8">
-      <ScreenHeader title={t("overview.greeting", { name: user?.firstName ?? "" })} sub={t("overview.sub")} />
-
+    <Screen
+      title={t("app.home")}
+      width="wide"
+      actions={
+        <Button
+          variant="ghost"
+          size="icon"
+          onClick={openPalette}
+          aria-label={t("palette.open")}
+          className="md:hidden"
+        >
+          <Search aria-hidden="true" className="size-5.5" />
+        </Button>
+      }
+    >
       {empty ? (
-        <section className="grid items-center gap-6 rounded-3xl border bg-card p-6 shadow-(--shadow-card) md:grid-cols-[1fr_auto] md:p-10">
-          <div className="grid gap-3">
-            <h2 className="font-heading text-2xl font-semibold">{t("overview.emptyTitle")}</h2>
-            <p className="max-w-md text-pretty text-muted-foreground">{t("overview.emptyBody")}</p>
-            <div className="mt-2 flex flex-wrap gap-2">
-              <ButtonLink href={localeHref(locale, ROUTES.upload)}>
-                <CloudUpload aria-hidden="true" />
-                {t("overview.addFolder")}
-              </ButtonLink>
-              <ButtonLink href={localeHref(locale, ROUTES.upload)} variant="outline">
-                <Smartphone aria-hidden="true" />
-                {t("overview.addPhone")}
-              </ButtonLink>
-            </div>
-          </div>
-          <ChestScene className="mx-auto w-56 md:w-72" />
-        </section>
+        <EmptyState
+          art={<ChestScene className="w-full" />}
+          title={t("overview.emptyTitle")}
+          body={t("overview.emptyBody")}
+          action={
+            <ButtonLink href={to(ROUTES.upload)} size="lg">
+              <CloudUpload aria-hidden="true" />
+              {t("overview.startBackup")}
+            </ButtonLink>
+          }
+        />
       ) : (
-        <>
-          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-            <Stat
-              icon={Files}
-              label={t("overview.files")}
-              value={fmt.number(data.stats.files)}
-              loading={loading}
-            />
-            <Stat
-              icon={DatabaseBackup}
-              label={t("overview.size")}
-              value={formatBytes(data.stats.bytes)}
-              loading={loading}
-            />
-            <Stat
-              icon={Images}
-              label={t("overview.photos")}
-              value={fmt.number(data.stats.media)}
-              loading={loading}
-            />
-            <Stat
-              icon={CloudUpload}
-              label={t("overview.lastBackup")}
-              value={data.stats.lastUpload ? ago(data.stats.lastUpload) : t("overview.never")}
-              loading={loading}
-            />
-          </div>
-
-          {hasPhone && phoneDays !== null && phoneDays >= PHONE_REMINDER_DAYS ? (
-            <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-highlight/50 bg-highlight/10 p-4">
-              <BellRing aria-hidden="true" className="size-5 shrink-0" />
-              <p className="flex-1 text-sm">{t("overview.phoneReminder", { count: phoneDays })}</p>
-              <ButtonLink href={localeHref(locale, ROUTES.upload)} size="sm">
-                {t("overview.phoneReminderCta")}
-              </ButtonLink>
+        // One column on a phone (in `order`), two on a desktop.
+        <div className="flex flex-col gap-7 lg:grid lg:grid-cols-[minmax(0,1fr)_21rem] lg:items-start lg:gap-8">
+          <div className="max-lg:contents lg:grid lg:gap-8">
+            <div className="max-lg:order-1">
+              {loading ? (
+                <Skeleton className="h-19 w-full rounded-xl" />
+              ) : (
+                <BackupStatus sources={data.sources} health={data.health} href={to(ROUTES.upload)} />
+              )}
             </div>
-          ) : null}
-
-          <section aria-labelledby="recent-h">
-            <div className="mb-3 flex items-center justify-between">
-              <h2 id="recent-h" className="font-heading text-lg font-semibold">
-                {t("overview.recent")}
-              </h2>
-              <ButtonLink href={localeHref(locale, ROUTES.files)} variant="ghost" size="sm">
-                {t("overview.seeAll")}
-                <ArrowRight aria-hidden="true" />
-              </ButtonLink>
-            </div>
-            {loading ? (
-              <div className="grid grid-cols-3 gap-3 sm:grid-cols-6">
-                {Array.from({ length: 6 }, (_, i) => (
-                  <Skeleton key={i} className="aspect-square rounded-xl" />
-                ))}
-              </div>
-            ) : (
-              <ul className="grid grid-cols-3 gap-3 sm:grid-cols-6">
-                {data.recent.map((f) => (
-                  <RecentTile
-                    key={f.id}
-                    entry={f}
-                    href={
-                      `${localeHref(locale, ROUTES.files)}?source=${encodeURIComponent(f.sourceId)}&path=${encodeURIComponent(f.path.split("/").slice(0, -1).join("/"))}` as Route
-                    }
-                  />
-                ))}
-              </ul>
-            )}
-          </section>
-
-          <div className="grid gap-4 md:grid-cols-2">
-            <section
-              aria-labelledby="sources-h2"
-              className="rounded-2xl border bg-card p-5 shadow-(--shadow-card)"
-            >
-              <div className="mb-2 flex items-center justify-between">
-                <h2 id="sources-h2" className="font-heading text-lg font-semibold">
-                  {t("overview.sources")}
-                </h2>
-                <ButtonLink href={localeHref(locale, ROUTES.upload)} variant="ghost" size="sm">
-                  {t("overview.addFolder")}
+            {phoneDays >= PHONE_REMINDER_DAYS ? (
+              <div className="flex items-center gap-3 rounded-xl bg-muted py-2.5 pr-2.5 pl-4 max-lg:order-2">
+                <Smartphone aria-hidden="true" className="size-5 shrink-0 text-muted-foreground" />
+                <p className="flex-1 text-sm text-pretty">
+                  {t("overview.phoneReminder", { count: phoneDays })}
+                </p>
+                <ButtonLink href={to(ROUTES.upload)} size="sm">
+                  {t("overview.phoneReminderCta")}
                 </ButtonLink>
               </div>
-              <ul className="divide-y">
-                {data.sources.map((s) => (
-                  <SourceRow key={s.id} source={s} />
-                ))}
+            ) : null}
+            <section aria-labelledby="recent-h" className="min-w-0 max-lg:order-4">
+              <div className="mb-2 flex min-h-7 items-center justify-between px-1">
+                <h2 id="recent-h" className="text-sm font-medium text-muted-foreground">
+                  {t("overview.recent")}
+                </h2>
+                <Link
+                  href={to(ROUTES.files)}
+                  className="-mr-1 flex items-center rounded-md px-1 py-1 text-sm font-medium text-primary outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  {t("overview.seeAll")}
+                  <ChevronRight aria-hidden="true" className="size-4" />
+                </Link>
+              </div>
+              <ul className="-mx-4 no-scrollbar flex snap-x scroll-px-4 gap-2.5 overflow-x-auto overscroll-x-contain px-4 md:mx-0 md:grid md:grid-cols-6 md:gap-3 md:overflow-visible md:px-0">
+                {loading
+                  ? Array.from({ length: RECENT }, (_, i) => (
+                      <li key={i} className="w-26 shrink-0 md:w-auto">
+                        <Skeleton className="aspect-square w-full rounded-xl" />
+                        <Skeleton className="mt-2 h-3 w-2/3 rounded" />
+                      </li>
+                    ))
+                  : data.recent.map((f) => <RecentTile key={f.id} entry={f} />)}
               </ul>
             </section>
-            <section className="grid content-start gap-3 rounded-2xl border bg-card p-5 shadow-(--shadow-card)">
-              <p className="flex items-center gap-2 text-sm">
-                <DatabaseBackup aria-hidden="true" className="size-4 text-success" />
-                {data.lastBackupAt
-                  ? t("overview.indexSafe", { when: ago(data.lastBackupAt) })
-                  : t("overview.never")}
-              </p>
-              {data.premium ? (
-                <p className="flex items-center gap-2 text-sm">
-                  <Gem aria-hidden="true" className="size-4 text-highlight" />
-                  {t("overview.premium")}
-                </p>
-              ) : null}
-            </section>
+            <div className="empty:hidden max-lg:order-7">
+              <BiggestFiles files={data.report.largest} />
+            </div>
           </div>
-          <StorageReport />
-        </>
+          <div className="max-lg:contents lg:grid lg:gap-8">
+            <div className="max-lg:order-5">
+              <StorageCard report={data.report} loading={loading} />
+            </div>
+            <nav aria-label={t("overview.shortcuts")} className="order-3 md:hidden">
+              <ul className="grid grid-cols-4 gap-2">
+                <Shortcut icon={LockKeyhole} label={t("app.vault")} href={to(ROUTES.vault)} />
+                <Shortcut icon={Link2} label={t("app.shares")} href={to(ROUTES.shares)} />
+                <Shortcut
+                  icon={Star}
+                  label={t("files.favorites")}
+                  href={`${to(ROUTES.files)}?show=favorites`}
+                />
+                <Shortcut icon={Trash2} label={t("app.trash")} href={to(ROUTES.trash)} />
+              </ul>
+            </nav>
+            {data.sources.length ? (
+              <div className="max-lg:order-6">
+                <ListGroup title={t("overview.sources")}>
+                  {data.sources.map((s) => (
+                    <SourceRow key={s.id} source={s} />
+                  ))}
+                  <ListRow
+                    icon={DatabaseBackup}
+                    title={t("overview.index")}
+                    sub={
+                      data.indexAt
+                        ? t("settings.lastIndex", { when: ago(data.indexAt) })
+                        : t("overview.indexNever")
+                    }
+                    href={to(ROUTES.settings)}
+                  />
+                </ListGroup>
+              </div>
+            ) : null}
+          </div>
+        </div>
       )}
-    </div>
+    </Screen>
   );
 }

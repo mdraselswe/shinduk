@@ -1,9 +1,9 @@
 import { Suspense } from "react";
-import { FileGridSkeleton, FilesScreen } from "@/features/files";
+import { FileListSkeleton, FilesScreen } from "@/features/files";
 
 export default function FilesPage() {
   return (
-    <Suspense fallback={<FileGridSkeleton />}>
+    <Suspense fallback={<FileListSkeleton />}>
       <FilesScreen />
     </Suspense>
   );

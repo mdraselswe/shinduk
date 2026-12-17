@@ -1,6 +1,7 @@
 "use client";
 
 import { Bell } from "lucide-react";
+import { useState } from "react";
 import { toast } from "sonner";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
@@ -8,13 +9,11 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
   Dialog,
-  DialogClose,
   DialogContent,
   DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
-  DialogTrigger,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -37,6 +36,7 @@ const SPECIES = { cat: "Cat", dog: "Dog", bird: "Bird" };
 
 /** Every interactive primitive in its animated states. Development only (/dev). */
 export function ComponentGallery() {
+  const [dialog, setDialog] = useState(false);
   return (
     <TooltipProvider>
       <div className="grid gap-8">
@@ -75,16 +75,22 @@ export function ComponentGallery() {
         </div>
 
         <div className="flex flex-wrap items-center gap-3">
-          <Dialog>
-            <DialogTrigger render={<Button variant="outline">Dialog</Button>} />
+          <Button variant="outline" onClick={() => setDialog(true)}>
+            Dialog
+          </Button>
+          <Dialog open={dialog} onOpenChange={setDialog}>
             <DialogContent>
               <DialogHeader>
                 <DialogTitle>Book a visit?</DialogTitle>
-                <DialogDescription>Fades and scales in, closes faster than it opens.</DialogDescription>
+                <DialogDescription>
+                  A sheet from the bottom on a phone, a window in the middle on a desktop.
+                </DialogDescription>
               </DialogHeader>
               <DialogFooter>
-                <DialogClose render={<Button variant="outline">Cancel</Button>} />
-                <DialogClose render={<Button>Confirm</Button>} />
+                <Button variant="outline" onClick={() => setDialog(false)}>
+                  Cancel
+                </Button>
+                <Button onClick={() => setDialog(false)}>Confirm</Button>
               </DialogFooter>
             </DialogContent>
           </Dialog>

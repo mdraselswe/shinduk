@@ -1,6 +1,8 @@
 "use client";
 
 import {
+  Check,
+  ChevronRight,
   FileUp,
   FolderPlus,
   FolderUp,
@@ -9,16 +11,17 @@ import {
   Pause,
   Play,
   RotateCcw,
-  Sparkles,
   X,
+  type LucideIcon,
 } from "lucide-react";
 import { useSearchParams } from "next/navigation";
 import { useEffect, useEffectEvent, useRef, useState, type ChangeEvent, type DragEvent } from "react";
 import { toast } from "sonner";
-import { ProgressBar } from "@/components/app/progress-ring";
-import { ScreenHeader } from "@/components/app/screen-header";
-import { Badge } from "@/components/ui/badge";
+import { ProgressRing } from "@/components/app/progress-ring";
+import { ListGroup } from "@/components/app/list-group";
+import { Screen } from "@/components/app/screen";
 import { Button } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
 import { site } from "@/config";
 import { formatBytes, libraryDb, useLive, type QueueItem, type Source } from "@/features/library";
 import { useT } from "@/i18n/client";
@@ -115,7 +118,7 @@ async function queueDevice(
 export function UploadScreen() {
   const t = useT();
   const params = useSearchParams();
-  const { data } = useLive(
+  const { data, loading } = useLive(
     "upload-screen",
     loadOverview,
     {
@@ -241,73 +244,98 @@ export function UploadScreen() {
     announce(queued);
   };
 
+  const hasDrag = (e: DragEvent) => e.dataTransfer.types.includes("Files");
+
   return (
-    <div className="mx-auto max-w-5xl">
-      <ScreenHeader title={t("upload.title")} sub={t("upload.sub")} />
-
-      <BackupStatus
-        sources={data.sources}
-        health={{
-          waiting: data.counts.waiting,
-          failed: data.counts.failed,
-          lastFinishedAt: data.lastUploadAt,
-        }}
-      />
-
-      <section
-        aria-label={t("upload.drop")}
+    <Screen title={t("upload.title")} width="wide">
+      <div
         onDragOver={(e) => {
+          if (!hasDrag(e)) return;
           e.preventDefault();
           setDragging(true);
         }}
-        onDragLeave={() => setDragging(false)}
+        onDragLeave={(e) => {
+          if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDragging(false);
+        }}
         onDrop={(e) => void onDrop(e)}
-        className={cn(
-          "mb-8 grid gap-4 rounded-2xl border-2 border-dashed p-4 transition-colors duration-(--motion-fast) sm:p-6",
-          dragging ? "border-primary bg-primary/5" : "border-border",
-        )}
+        className="relative flex min-h-[calc(100dvh-10rem)] flex-col gap-7 lg:grid lg:grid-cols-[minmax(0,1fr)_21rem] lg:items-start lg:gap-8"
       >
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-          {folderApi ? (
-            <PickCard
-              icon={MonitorUp}
-              title={t("upload.allMedia.title")}
-              sub={t("upload.allMedia.sub")}
-              onClick={() => void addAllMedia()}
-              primary
-            />
+        <div className="max-lg:contents lg:grid lg:gap-8">
+          <div className="empty:hidden max-lg:order-1">
+            {loading ? (
+              <Skeleton className="h-19 w-full rounded-xl" />
+            ) : (
+              <BackupStatus
+                sources={data.sources}
+                health={{
+                  waiting: data.counts.waiting,
+                  failed: data.counts.failed,
+                  lastFinishedAt: data.lastUploadAt,
+                }}
+              />
+            )}
+          </div>
+          {data.sources.length ? (
+            <div className="max-lg:order-3">
+              <ListGroup title={t("upload.sources")}>
+                {data.sources.map((s) => (
+                  <SourceCard
+                    key={s.id}
+                    source={s}
+                    stats={data.stats[s.id] ?? { files: 0, bytes: 0 }}
+                    onFreeSpace={setFreeing}
+                  />
+                ))}
+              </ListGroup>
+            </div>
           ) : null}
-          {folderApi ? (
-            <PickCard
-              icon={FolderPlus}
-              title={t("upload.addFolder")}
-              sub={t("upload.addFolderSub")}
-              onClick={() => void addFolder()}
-              primary
-            />
-          ) : null}
-          <PickCard
-            icon={Images}
-            title={t("upload.pickPhotos")}
-            sub={t("upload.pickSub")}
-            onClick={() => photos.current?.click()}
-            primary={!folderApi}
-          />
-          <PickCard icon={FileUp} title={t("upload.pickFiles")} onClick={() => files.current?.click()} />
-          {!folderApi ? (
-            <PickCard
-              icon={FolderUp}
-              title={t("upload.pickFolder")}
-              onClick={() => folder.current?.click()}
-            />
-          ) : null}
+          <div className="max-lg:order-4">
+            <QueueSection queue={data.queue} counts={data.counts} />
+          </div>
         </div>
-        <p className="text-center text-sm text-muted-foreground" aria-live="polite">
-          {dragging ? t("upload.dropActive") : t("upload.drop")}
-        </p>
-        {!folderApi ? (
-          <p className="text-center text-xs text-muted-foreground">{t("upload.noFolderApi")}</p>
-        ) : null}
+
+        <div className="max-lg:contents lg:grid lg:gap-8">
+          <ListGroup
+            title={t("upload.add")}
+            note={folderApi ? t("upload.drop") : platform === "other" ? t("upload.noFolderApi") : undefined}
+            className="max-lg:order-2"
+          >
+            {folderApi ? (
+              <>
+                <PickRow
+                  icon={MonitorUp}
+                  title={t("upload.allMedia.title")}
+                  sub={t("upload.allMedia.sub")}
+                  onClick={() => void addAllMedia()}
+                />
+                <PickRow
+                  icon={FolderPlus}
+                  title={t("upload.addFolder")}
+                  sub={t("upload.addFolderSub")}
+                  onClick={() => void addFolder()}
+                />
+              </>
+            ) : null}
+            <PickRow
+              icon={Images}
+              title={t("upload.pickPhotos")}
+              {...(folderApi ? {} : { sub: t("upload.pickSub") })}
+              onClick={() => photos.current?.click()}
+            />
+            {!folderApi ? (
+              <PickRow
+                icon={FolderUp}
+                title={t("upload.pickFolder")}
+                onClick={() => folder.current?.click()}
+              />
+            ) : null}
+            <PickRow icon={FileUp} title={t("upload.pickFiles")} onClick={() => files.current?.click()} />
+          </ListGroup>
+          <div className="empty:hidden max-lg:order-5">
+            {platform !== "other" ? <PhoneGuide platform={platform} /> : <PcStartup />}
+          </div>
+        </div>
+
         <input
           ref={photos}
           type="file"
@@ -325,70 +353,49 @@ export function UploadScreen() {
           onChange={(e) => void onPick(false)(e)}
           {...({ webkitdirectory: "" } as Record<string, string>)}
         />
-        {platform !== "other" ? <PhoneGuide platform={platform} /> : <PcStartup />}
-      </section>
-
-      <section aria-labelledby="sources-h" className="mb-10">
-        <h2 id="sources-h" className="mb-3 font-heading text-lg font-semibold">
-          {t("upload.sources")}
-        </h2>
-        {data.sources.length ? (
-          <ul className="grid gap-3 md:grid-cols-2">
-            {data.sources.map((s) => (
-              <SourceCard
-                key={s.id}
-                source={s}
-                stats={data.stats[s.id] ?? { files: 0, bytes: 0 }}
-                onFreeSpace={setFreeing}
-              />
-            ))}
-          </ul>
-        ) : (
-          <p className="text-muted-foreground">{t("upload.noSources")}</p>
-        )}
-      </section>
-
-      <QueueSection queue={data.queue} counts={data.counts} />
+        {dragging ? (
+          <p
+            role="status"
+            className="pointer-events-none fixed inset-3 z-50 grid place-items-center rounded-2xl border-2 border-dashed border-primary bg-background/90 text-lg font-semibold md:left-19 lg:left-65"
+          >
+            {t("upload.dropActive")}
+          </p>
+        ) : null}
+      </div>
       <FreeSpaceDialog source={freeing} onClose={() => setFreeing(null)} />
-    </div>
+    </Screen>
   );
 }
 
-function PickCard({
+function PickRow({
   icon: Icon,
   title,
   sub,
   onClick,
-  primary = false,
 }: {
-  icon: typeof FileUp;
+  icon: LucideIcon;
   title: string;
   sub?: string;
   onClick: () => void;
-  primary?: boolean;
 }) {
   return (
     <button
       type="button"
       onClick={onClick}
-      className={cn(
-        "grid content-start gap-2 rounded-xl border p-4 text-left transition-[transform,background-color] duration-(--motion-fast) ease-(--ease-out) hover:-translate-y-0.5 focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none",
-        primary ? "border-primary/30 bg-primary/5 hover:bg-primary/10" : "bg-card hover:bg-muted",
-        primary && "sm:col-span-2",
-      )}
+      className="flex min-h-15 w-full items-center gap-3.5 px-4 py-3 text-left transition-colors duration-(--motion-fast) outline-none hover:bg-muted/60 focus-visible:bg-muted active:bg-muted"
     >
-      <Icon aria-hidden="true" className={cn("size-6", primary ? "text-primary" : "text-muted-foreground")} />
-      <span className="font-medium">{title}</span>
-      {sub ? <span className="text-sm text-pretty text-muted-foreground">{sub}</span> : null}
+      <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-tint text-primary">
+        <Icon aria-hidden="true" className="size-4.5" />
+      </span>
+      <span className="grid min-w-0 flex-1 gap-0.5">
+        <span className="text-[0.9375rem] font-medium md:text-sm">{title}</span>
+        {sub ? (
+          <span className="text-[0.8125rem] text-pretty text-muted-foreground md:text-xs">{sub}</span>
+        ) : null}
+      </span>
+      <ChevronRight aria-hidden="true" className="size-4 shrink-0 text-muted-foreground/60" />
     </button>
   );
-}
-
-function stateVariant(state: QueueItem["state"]): "default" | "secondary" | "outline" | "destructive" {
-  if (state === "failed") return "destructive";
-  if (state === "uploading" || state === "reading") return "default";
-  if (state === "done" || state === "skipped") return "secondary";
-  return "outline";
 }
 
 function errorText(t: ReturnType<typeof useT>, error: string | null): string | null {
@@ -405,79 +412,90 @@ function QueueSection({ queue, counts }: { queue: QueueItem[]; counts: Overview[
   const engine = useUploadEngine();
   const active = new Map(engine.active.map((a) => [a.id, a]));
   return (
-    <section aria-labelledby="queue-h">
-      <div className="mb-3 flex flex-wrap items-center gap-2">
-        <h2 id="queue-h" className="mr-auto font-heading text-lg font-semibold">
-          {t("upload.queue")}
-        </h2>
-        {engine.paused ? (
-          <Button size="sm" onClick={() => uploadEngine.resume()}>
-            <Play aria-hidden="true" />
-            {t("upload.resume")}
-          </Button>
-        ) : (
-          <Button size="sm" variant="outline" onClick={() => uploadEngine.pause()} disabled={!counts.waiting}>
-            <Pause aria-hidden="true" />
-            {t("upload.pause")}
-          </Button>
-        )}
-        {counts.failed ? (
-          <Button size="sm" variant="outline" onClick={() => void uploadEngine.retryFailed()}>
-            <RotateCcw aria-hidden="true" />
-            {t("upload.retry")}
-          </Button>
-        ) : null}
-        {counts.finished ? (
-          <Button size="sm" variant="ghost" onClick={() => void uploadEngine.clearFinished()}>
-            <Sparkles aria-hidden="true" />
-            {t("upload.clear")}
-          </Button>
-        ) : null}
-      </div>
+    <ListGroup
+      title={t("upload.queue")}
+      {...(counts.waiting ? { note: t("upload.keepOpen") } : {})}
+      action={
+        <span className="-mr-2 flex">
+          {counts.failed ? (
+            <Button size="sm" variant="ghost" onClick={() => void uploadEngine.retryFailed()}>
+              <RotateCcw aria-hidden="true" />
+              {t("upload.retry")}
+            </Button>
+          ) : null}
+          {counts.finished ? (
+            <Button size="sm" variant="ghost" onClick={() => void uploadEngine.clearFinished()}>
+              {t("upload.clear")}
+            </Button>
+          ) : null}
+          {engine.paused ? (
+            <Button size="sm" variant="ghost" className="text-primary" onClick={() => uploadEngine.resume()}>
+              <Play aria-hidden="true" />
+              {t("upload.resume")}
+            </Button>
+          ) : counts.waiting ? (
+            <Button size="sm" variant="ghost" onClick={() => uploadEngine.pause()}>
+              <Pause aria-hidden="true" />
+              {t("upload.pause")}
+            </Button>
+          ) : null}
+        </span>
+      }
+    >
       {queue.length === 0 ? (
-        <p className="rounded-xl border bg-card p-6 text-center text-muted-foreground">
-          {t("upload.queueEmpty")}
-        </p>
+        <p className="px-4 py-3.5 text-sm text-muted-foreground">{t("upload.queueEmpty")}</p>
       ) : (
-        <ul className="divide-y rounded-xl border bg-card">
+        <ul className="divide-y">
           {queue.map((q) => {
             const live = active.get(q.id);
-            const done = live?.done ?? q.uploaded;
-            const err = q.state === "failed" ? errorText(t, q.error) : null;
+            const working = q.state === "uploading" || q.state === "reading";
+            const problem = q.state === "failed" ? errorText(t, q.error) : null;
+            const skipped = q.state === "skipped" && q.skipReason ? t(`upload.skip.${q.skipReason}`) : null;
             return (
-              <li key={q.id} className="grid gap-1.5 px-3 py-2.5">
-                <div className="flex items-center gap-3">
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate text-sm font-medium">{q.name}</span>
-                    <span className="block truncate text-xs text-muted-foreground">{q.path}</span>
+              <li
+                key={q.id}
+                className="relative flex min-h-15 items-center gap-3 py-2 pr-2 pl-4 [contain-intrinsic-size:auto_60px] [content-visibility:auto]"
+              >
+                <span className="grid min-w-0 flex-1 gap-0.5">
+                  <span className="truncate text-[0.9375rem] md:text-sm">{q.name}</span>
+                  <span
+                    className={cn(
+                      "text-[0.8125rem] text-pretty text-muted-foreground nums md:text-xs",
+                      problem ? "text-destructive" : "truncate",
+                    )}
+                  >
+                    {problem ??
+                      skipped ??
+                      (live && q.size
+                        ? `${formatBytes(live.done)} / ${formatBytes(q.size)}`
+                        : `${t(`upload.state.${q.state}`)}, ${formatBytes(q.size)}`)}
                   </span>
-                  <span className="hidden text-xs text-muted-foreground tabular-nums sm:block">
-                    {formatBytes(q.size)}
-                  </span>
-                  <Badge variant={stateVariant(q.state)}>{t(`upload.state.${q.state}`)}</Badge>
-                  {q.state === "queued" || q.state === "paused" || q.state === "failed" ? (
-                    <Button
-                      variant="ghost"
-                      size="icon-sm"
-                      aria-label={`${t("upload.cancel")}: ${q.name}`}
-                      onClick={() => void uploadEngine.cancel(q.id)}
-                    >
-                      <X aria-hidden="true" />
-                    </Button>
-                  ) : null}
-                </div>
-                {q.state === "uploading" || q.state === "reading" ? (
-                  <ProgressBar value={q.size ? done / q.size : 0} label={q.name} />
-                ) : null}
-                {err ? <p className="text-xs text-destructive">{err}</p> : null}
-                {q.state === "skipped" && q.skipReason ? (
-                  <p className="text-xs text-muted-foreground">{t(`upload.skip.${q.skipReason}`)}</p>
-                ) : null}
+                </span>
+                {working ? (
+                  <ProgressRing
+                    value={q.size ? (live?.done ?? q.uploaded) / q.size : null}
+                    size={22}
+                    label={q.name}
+                    className="mr-2.5"
+                  />
+                ) : q.state === "done" || q.state === "skipped" ? (
+                  <Check aria-hidden="true" className="mr-3 size-4.5 text-success" />
+                ) : (
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    className="text-muted-foreground"
+                    aria-label={`${t("upload.cancel")}: ${q.name}`}
+                    onClick={() => void uploadEngine.cancel(q.id)}
+                  >
+                    <X aria-hidden="true" />
+                  </Button>
+                )}
               </li>
             );
           })}
         </ul>
       )}
-    </section>
+    </ListGroup>
   );
 }

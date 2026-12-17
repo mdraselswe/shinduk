@@ -22,24 +22,26 @@ function Pref({
 }) {
   const id = useId();
   return (
-    <div className="flex items-start gap-3">
+    <div className="flex min-h-13 items-center gap-4 px-4 py-2.5">
+      <div className="grid min-w-0 flex-1 gap-0.5">
+        <Label htmlFor={id} className="text-[0.9375rem] font-normal md:text-sm">
+          {label}
+        </Label>
+        <p id={`${id}-hint`} className="text-[0.8125rem] text-pretty text-muted-foreground md:text-xs">
+          {hint}
+        </p>
+      </div>
       <Switch
         id={id}
         checked={checked}
         onCheckedChange={(v) => onChange(Boolean(v))}
         aria-describedby={`${id}-hint`}
       />
-      <div className="grid gap-0.5">
-        <Label htmlFor={id}>{label}</Label>
-        <p id={`${id}-hint`} className="text-xs text-pretty text-muted-foreground">
-          {hint}
-        </p>
-      </div>
     </div>
   );
 }
 
-/** Settings → Backup: how uploads behave on this device. */
+/** Settings → Backup: how uploads behave on this device. Rows for a ListGroup. */
 export function BackupPrefs() {
   const t = useT();
   const prefs = useUploadPrefs();
@@ -56,7 +58,7 @@ export function BackupPrefs() {
   };
 
   return (
-    <div className="grid gap-4">
+    <>
       <Pref
         checked={prefs.wifiOnly}
         onChange={(wifiOnly) => {
@@ -81,6 +83,6 @@ export function BackupPrefs() {
         label={t("backupPrefs.notify")}
         hint={t("backupPrefs.notifyHint")}
       />
-    </div>
+    </>
   );
 }

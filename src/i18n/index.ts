@@ -18,11 +18,24 @@ if (missing.length > 0) {
   );
 }
 
-/** Fills `{name}` placeholders. Exported for tests. */
-export function format(template: string, vars?: TranslateVars): string {
-  return vars
-    ? template.replace(/\{(\w+)\}/g, (_, name: string) => String(vars[name] ?? `{${name}}`))
-    : template;
+/**
+ * Fills placeholders. Exported for tests.
+ * - `{name}`: the value; numbers are written in the language's own digits.
+ * - `{count|file|files}`: the first word for one, the second for any other number.
+ */
+export function format(template: string, vars?: TranslateVars, locale: string = DEFAULT_LOCALE): string {
+  if (!vars) return template;
+  return template.replace(
+    /\{(\w+)(?:\|([^|{}]*)\|([^|{}]*))?\}/g,
+    (_, name: string, one?: string, many?: string) => {
+      const value = vars[name];
+      if (value === undefined) return `{${name}}`;
+      if (one !== undefined && many !== undefined) return value === 1 ? one : many;
+      if (typeof value !== "number") return value;
+      // "min2": 12,480 gets its comma, 2026 does not.
+      return new Intl.NumberFormat(locale, { useGrouping: "min2" }).format(value);
+    },
+  );
 }
 
 export function messagesFor(locale: string): Messages {
@@ -32,7 +45,7 @@ export function messagesFor(locale: string): Messages {
 /** Typed translator for one locale: translator("bn")("nav.home"). */
 export function translator(locale: string): Translate {
   const messages = messagesFor(locale);
-  return (key, vars) => format(messages[key], vars);
+  return (key, vars) => format(messages[key], vars, locale);
 }
 
 /** Number, money and date formatting for a locale, in the site's time zone and currency. */

@@ -1,27 +1,20 @@
-import { Fraunces, Hind_Siliguri, Inter_Tight, JetBrains_Mono } from "next/font/google";
+import { Anek_Bangla, Inter } from "next/font/google";
 
 /**
  * ✏️ Fonts. next/font needs literal options, so fonts live in code.
  *
- * Shinduk: Inter Tight for the interface (precise, compact), Fraunces for
- * display headings (a soft optical serif, the "heirloom chest" voice), and
- * Hind Siliguri for Bangla (globals.css puts it in each stack; its
- * unicode-range means a page without Bangla never downloads it).
+ * Shinduk: Inter for everything in Latin script. Its optical size axis draws
+ * headings tighter than text, so one file covers both. Anek Bangla has the same
+ * open, even shapes for Bangla; it is variable too (one file, every weight) and
+ * its unicode-range means a page without Bangla never downloads it. Code and
+ * keys use the device's own monospace font (globals.css).
  */
-const sans = Inter_Tight({ subsets: ["latin"], variable: "--font-latin", display: "swap" });
-const heading = Fraunces({
-  subsets: ["latin"],
-  variable: "--font-latin-heading",
-  display: "swap",
-  axes: ["SOFT", "opsz"],
-});
-const mono = JetBrains_Mono({ subsets: ["latin"], variable: "--font-latin-mono", display: "swap" });
-const bengali = Hind_Siliguri({
+const sans = Inter({ subsets: ["latin"], variable: "--font-latin", display: "swap", axes: ["opsz"] });
+const bengali = Anek_Bangla({
   subsets: ["bengali"],
-  weight: ["400", "500", "600", "700"],
   variable: "--font-bengali",
   display: "swap",
-  preload: true,
+  preload: false,
 });
 
-export const fontVariables = `${sans.variable} ${heading.variable} ${mono.variable} ${bengali.variable}`;
+export const fontVariables = `${sans.variable} ${bengali.variable}`;

@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import { brandStyle, fontVariables, htmlDesignAttributes } from "@/components/layout/brand-style";
+import { LocaleScript } from "@/components/layout/locale-script";
 import { ThemeScript } from "@/components/layout/theme-script";
 import { features, isProduction, site } from "@/config";
 import { LOCALES, localeDir, localePath } from "@/config/locale";
@@ -76,6 +77,7 @@ export default async function RootLayout({ children }: LayoutProps<"/[locale]">)
       {...htmlDesignAttributes}
     >
       <head>
+        <LocaleScript locale={locale} />
         <ThemeScript />
         {features.pwa ? <PwaScript serviceWorker={isProduction} /> : null}
       </head>

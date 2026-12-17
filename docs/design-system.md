@@ -62,7 +62,7 @@ STARTER-KIT Prompt 1: the AI researches the product's own references, writes **t
 
 ## Type
 
-- Fonts in `src/config/fonts.ts`: Geist for Latin, **Noto Sans Bengali** for Bangla. Both are in every stack (`font-sans`, `font-heading`), so mixed lines render correctly. The Bangla font is preloaded only when Bangla is the default language (`pnpm locales`); otherwise it downloads only on pages that contain Bangla.
+- Fonts in `src/config/fonts.ts`: **Inter** for Latin (its optical-size axis draws headings tighter, so one file covers text and titles), **Anek Bangla** for Bangla. Both are in every stack (`font-sans`, `font-heading`), so mixed lines render correctly. The Bangla font is not preloaded: it downloads only on pages that contain Bangla. Code and keys use the device's own monospace font.
 - `:lang(bn)` gets a taller line height (vowel signs above and below the line).
 - Headings: `font-heading`, `text-balance`. Paragraphs: `text-pretty`, `max-w-2xl` for reading width.
 

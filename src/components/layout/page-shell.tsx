@@ -4,9 +4,9 @@ import { RichText } from "@/components/ui/rich-text";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 
-const CONTAINER = "container-page py-16 md:py-24";
+const CONTAINER = "container-page py-12 md:py-20";
 const HEADER = "mb-10 grid max-w-2xl gap-3";
-const TITLE = "font-heading text-4xl font-semibold tracking-tight text-balance md:text-5xl";
+const TITLE = "text-[2rem] leading-tight font-semibold tracking-[-0.025em] text-balance md:text-[2.75rem]";
 const SUB = "text-lg text-pretty text-muted-foreground";
 
 /** Standard page heading + content, with the page transition. PageShellSkeleton is its loading twin. */

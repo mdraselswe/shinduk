@@ -39,10 +39,14 @@ export function localePath(locale: string, path: string): string {
   return clean === "/" ? `/${locale}` : `/${locale}${clean}`;
 }
 
-/** Splits a URL path into its locale and the path without the prefix. */
+/**
+ * Splits a URL path into its locale and the path without the prefix. The
+ * default locale has no prefix in the browser, but while a page is prerendered
+ * its path still has one (`/en/about`), and links made then must be right too.
+ */
 export function splitLocale(pathname: string): { locale: string; path: string } {
   const [, first = "", ...rest] = pathname.split("/");
-  if (PREFIXED_LOCALES.includes(first)) {
+  if (isLocale(first)) {
     return { locale: first, path: `/${rest.join("/")}` };
   }
   return { locale: DEFAULT_LOCALE, path: pathname || "/" };

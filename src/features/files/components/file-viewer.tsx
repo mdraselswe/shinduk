@@ -1,15 +1,17 @@
 "use client";
 
-import { ChevronLeft, ChevronRight, Download, Info, Share2, X, ZoomIn, ZoomOut } from "lucide-react";
-import { useEffect, useEffectEvent, useState } from "react";
+import { ChevronLeft, ChevronRight, Download, X, ZoomIn, ZoomOut, type LucideIcon } from "lucide-react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { ProgressRing } from "@/components/app/progress-ring";
+import type { Action } from "@/components/ui/action-menu";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
+import { DialogTitle, FullScreenDialog } from "@/components/ui/dialog";
 import { formatBytes, previewMode, type FileEntry } from "@/features/library";
 import { useFormatter, useT } from "@/i18n/client";
 import { cn } from "@/lib/utils";
 import { fileBlob, streamUrl } from "../file-io";
-import { KIND_ICONS, useDisplayName } from "./file-thumb";
+import { FileThumb, KIND_ICONS, useDisplayName } from "./file-thumb";
+import { useViewerGestures } from "./use-viewer-gestures";
 
 const PREVIEW_LIMIT = 150 * 1024 * 1024;
 const TEXT_LIMIT = 2 * 1024 * 1024;
@@ -66,78 +68,121 @@ function usePreview(entry: FileEntry, force: boolean): Loaded {
   return state.id === entry.id ? state.loaded : { kind: "idle" };
 }
 
-export interface ViewerActions {
-  onDownload: (entry: FileEntry) => void;
-  onShare: (entry: FileEntry) => void;
-  onInfo: (entry: FileEntry) => void;
-}
-
-/** Full-screen preview with previous/next, for one list of files. */
+/**
+ * One file over the whole window, with the rest of the list a swipe (or an
+ * arrow key) away. `viewing` is the id of the open file, null when closed.
+ */
 export function FileViewer({
   items,
-  index,
-  onIndexChange,
-  onClose,
-  actions,
+  viewing,
+  onView,
+  toolsFor,
+  onDownload,
 }: {
   items: readonly FileEntry[];
-  index: number | null;
-  onIndexChange: (index: number) => void;
-  onClose: () => void;
-  actions: ViewerActions;
+  viewing: string | null;
+  onView: (id: string | null) => void;
+  /** What can be done with a file (the same list as its menu). */
+  toolsFor: (entry: FileEntry) => readonly Action[];
+  onDownload: (entry: FileEntry) => void;
 }) {
-  const entry = index === null ? undefined : items[index];
+  const found = viewing === null ? -1 : items.findIndex((f) => f.id === viewing);
+  // The open file was just deleted: its place is taken by the next one.
+  const [place, setPlace] = useState(-1);
+  const keep = viewing === null ? -1 : found === -1 ? place : found;
+  if (keep !== place) setPlace(keep);
+  const index = found === -1 ? Math.min(keep, items.length - 1) : found;
+  const entry = items[index];
+  // Stay on the last file while the viewer fades out.
+  const [last, setLast] = useState<FileEntry>();
+  if (entry && entry !== last) setLast(entry);
+  const shown = entry ?? last;
   return (
-    <Dialog open={entry !== undefined} onOpenChange={(open) => !open && onClose()}>
-      <DialogContent
-        showCloseButton={false}
-        className="flex h-dvh max-h-dvh w-screen max-w-none flex-col gap-0 rounded-none bg-scrim/95 p-0 text-scrim-foreground ring-0 sm:max-w-none"
-      >
-        {entry && index !== null ? (
-          <ViewerBody
-            key={entry.id}
-            entry={entry}
-            hasPrev={index > 0}
-            hasNext={index < items.length - 1}
-            onPrev={() => onIndexChange(index - 1)}
-            onNext={() => onIndexChange(index + 1)}
-            onClose={onClose}
-            actions={actions}
-          />
-        ) : null}
-      </DialogContent>
-    </Dialog>
+    <FullScreenDialog open={entry !== undefined} onOpenChange={(open) => !open && onView(null)}>
+      {shown ? (
+        <Viewer
+          entry={shown}
+          prev={entry ? items[index - 1] : undefined}
+          next={entry ? items[index + 1] : undefined}
+          onView={onView}
+          tools={toolsFor(shown)}
+          onDownload={() => onDownload(shown)}
+        />
+      ) : null}
+    </FullScreenDialog>
   );
 }
 
-function ViewerBody({
+function IconButton({
+  icon: Icon,
+  label,
+  onClick,
+  on = false,
+  className,
+}: {
+  icon: LucideIcon;
+  label: string;
+  onClick: () => void;
+  /** Filled in: a favourite. */
+  on?: boolean;
+  className?: string;
+}) {
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      title={label}
+      onClick={onClick}
+      className={cn(
+        "grid size-11 place-items-center rounded-full text-scrim-foreground transition-colors duration-(--motion-fast) outline-none hover:bg-scrim-foreground/12 focus-visible:ring-2 focus-visible:ring-scrim-foreground active:bg-scrim-foreground/20 md:size-10 pointer-coarse:size-11",
+        className,
+      )}
+    >
+      <Icon aria-hidden="true" className={cn("size-5.5 md:size-5", on && "fill-highlight text-highlight")} />
+    </button>
+  );
+}
+
+function Viewer({
   entry,
-  hasPrev,
-  hasNext,
-  onPrev,
-  onNext,
-  onClose,
-  actions,
+  prev,
+  next,
+  onView,
+  tools,
+  onDownload,
 }: {
   entry: FileEntry;
-  hasPrev: boolean;
-  hasNext: boolean;
-  onPrev: () => void;
-  onNext: () => void;
-  onClose: () => void;
-  actions: ViewerActions;
+  prev: FileEntry | undefined;
+  next: FileEntry | undefined;
+  onView: (id: string | null) => void;
+  tools: readonly Action[];
+  onDownload: () => void;
 }) {
   const t = useT();
   const fmt = useFormatter();
   const name = useDisplayName(entry);
-  const [force, setForce] = useState(false);
-  const [zoom, setZoom] = useState(1);
-  const loaded = usePreview(entry, force);
-  const Icon = KIND_ICONS[entry.kind];
+  const [bare, setBare] = useState(false);
+  const stage = useRef<HTMLDivElement>(null);
+  const track = useRef<HTMLDivElement>(null);
+  const picture = useRef<HTMLDivElement>(null);
+  const image = ["image", "heic"].includes(previewMode(entry.name, entry.mime));
+
+  const go = (target: FileEntry | undefined) => target && onView(target.id);
+  const { zoomBy } = useViewerGestures(stage, track, picture, entry.id, {
+    canPrev: prev !== undefined,
+    canNext: next !== undefined,
+    zoomable: image,
+    onPrev: () => go(prev),
+    onNext: () => go(next),
+    onClose: () => onView(null),
+    onTap: () => image && setBare((b) => !b),
+  });
 
   const onKey = useEffectEvent((e: KeyboardEvent) => {
-    if (e.key === "ArrowLeft" && hasPrev) onPrev();
-    if (e.key === "ArrowRight" && hasNext) onNext();
+    if (e.key === "ArrowLeft") go(prev);
+    if (e.key === "ArrowRight") go(next);
+    if (image && (e.key === "+" || e.key === "=")) zoomBy(1.5);
+    if (image && e.key === "-") zoomBy(1 / 1.5);
   });
   useEffect(() => {
     const handler = (e: KeyboardEvent) => onKey(e);
@@ -145,149 +190,225 @@ function ViewerBody({
     return () => window.removeEventListener("keydown", handler);
   }, []);
 
-  const bar =
-    "flex items-center gap-1 text-scrim-foreground [&_button]:text-scrim-foreground [&_button:hover]:bg-scrim-foreground/10";
+  const buttons = tools.map((a) =>
+    a.icon ? (
+      <IconButton key={a.key} icon={a.icon} label={a.label} onClick={a.onSelect} on={a.checked ?? false} />
+    ) : null,
+  );
+  const bar = cn(
+    "absolute inset-x-0 z-10 flex items-center bg-scrim/70 transition-opacity duration-(--motion-base)",
+    bare && image && "pointer-events-none opacity-0",
+  );
+  const line = <span aria-hidden="true" className="mx-1.5 h-5 w-px bg-scrim-foreground/20" />;
+
   return (
-    <>
-      <div className={cn(bar, "justify-between px-3 py-2")}>
-        <div className="min-w-0">
-          <DialogTitle className="truncate text-sm font-medium text-scrim-foreground">{name}</DialogTitle>
-          <p className="text-xs text-scrim-foreground/60">
-            {formatBytes(entry.size)} · {fmt.date(entry.date, { dateStyle: "medium" })}
+    <div
+      ref={stage}
+      className="relative size-full touch-none overflow-hidden text-scrim-foreground select-none [--bar:0px] md:[--bar:3.5rem]"
+    >
+      <div aria-hidden="true" className="absolute inset-0 bg-scrim opacity-[calc(1-var(--pulled,0)*0.9)]" />
+
+      <div ref={track} className="absolute inset-0 will-change-transform">
+        {prev ? <Neighbour key={prev.id} entry={prev} side="prev" /> : null}
+        <div
+          key={entry.id}
+          ref={picture}
+          className="absolute inset-x-0 top-(--bar) bottom-0 grid place-items-center"
+        >
+          <Preview entry={entry} name={name} onDownload={onDownload} />
+        </div>
+        {next ? <Neighbour key={next.id} entry={next} side="next" /> : null}
+      </div>
+
+      <div className={cn(bar, "top-0 gap-1 px-1.5 pt-[calc(var(--safe-t)+0.25rem)] pb-1 md:px-3 md:py-2")}>
+        <IconButton
+          icon={ChevronLeft}
+          label={t("viewer.close")}
+          onClick={() => onView(null)}
+          className="md:hidden"
+        />
+        <div className="min-w-0 flex-1 md:px-2">
+          <DialogTitle className="truncate text-[0.9375rem] font-medium text-scrim-foreground md:text-sm">
+            {name}
+          </DialogTitle>
+          <p className="truncate text-xs text-scrim-foreground/70 nums">
+            {fmt.dateTime(entry.date)}, {formatBytes(entry.size)}
           </p>
         </div>
-        <div className="flex shrink-0 items-center gap-1">
-          {loaded.kind === "url" && loaded.mode === "image" ? (
+        <div className="hidden items-center gap-0.5 md:flex">
+          {image ? (
             <>
-              <Button
-                variant="ghost"
-                size="icon"
-                aria-label={t("viewer.zoomOut")}
-                onClick={() => setZoom((z) => Math.max(1, z / 1.5))}
-              >
-                <ZoomOut aria-hidden="true" />
-              </Button>
-              <Button
-                variant="ghost"
-                size="icon"
-                aria-label={t("viewer.zoomIn")}
-                onClick={() => setZoom((z) => Math.min(6, z * 1.5))}
-              >
-                <ZoomIn aria-hidden="true" />
-              </Button>
+              <IconButton icon={ZoomOut} label={t("viewer.zoomOut")} onClick={() => zoomBy(1 / 1.5)} />
+              <IconButton icon={ZoomIn} label={t("viewer.zoomIn")} onClick={() => zoomBy(1.5)} />
+              {line}
             </>
           ) : null}
-          <Button
-            variant="ghost"
-            size="icon"
-            aria-label={t("files.info")}
-            onClick={() => actions.onInfo(entry)}
-          >
-            <Info aria-hidden="true" />
-          </Button>
-          <Button
-            variant="ghost"
-            size="icon"
-            aria-label={t("files.share")}
-            onClick={() => actions.onShare(entry)}
-          >
-            <Share2 aria-hidden="true" />
-          </Button>
-          <Button
-            variant="ghost"
-            size="icon"
-            aria-label={t("files.download")}
-            onClick={() => actions.onDownload(entry)}
-          >
-            <Download aria-hidden="true" />
-          </Button>
-          <Button variant="ghost" size="icon" aria-label={t("viewer.close")} onClick={onClose}>
-            <X aria-hidden="true" />
-          </Button>
+          {buttons}
+          {line}
+          <IconButton icon={X} label={t("viewer.close")} onClick={() => onView(null)} />
         </div>
       </div>
 
-      <div className="relative grid min-h-0 flex-1 place-items-center overflow-auto">
-        {loaded.kind === "url" && loaded.mode === "image" ? (
-          // eslint-disable-next-line @next/next/no-img-element -- a blob: URL decoded in the browser
+      {prev ? (
+        <IconButton
+          icon={ChevronLeft}
+          label={t("viewer.prev")}
+          onClick={() => go(prev)}
+          className="absolute top-1/2 left-3 z-10 hidden -translate-y-1/2 bg-scrim/50 md:grid"
+        />
+      ) : null}
+      {next ? (
+        <IconButton
+          icon={ChevronRight}
+          label={t("viewer.next")}
+          onClick={() => go(next)}
+          className="absolute top-1/2 right-3 z-10 hidden -translate-y-1/2 bg-scrim/50 md:grid"
+        />
+      ) : null}
+
+      <div
+        className={cn(bar, "bottom-0 justify-around px-2 pt-1 pb-[calc(var(--safe-b)+0.25rem)] md:hidden")}
+      >
+        {buttons}
+      </div>
+    </div>
+  );
+}
+
+/** What slides in from the side during a swipe: the small picture, already on this device. */
+function Neighbour({ entry, side }: { entry: FileEntry; side: "prev" | "next" }) {
+  return (
+    <div
+      aria-hidden="true"
+      className={cn(
+        "absolute inset-x-0 top-(--bar) bottom-0 grid place-items-center md:pointer-fine:hidden",
+        side === "prev" ? "-translate-x-[calc(100%+1rem)]" : "translate-x-[calc(100%+1rem)]",
+      )}
+    >
+      <Placeholder entry={entry} />
+    </div>
+  );
+}
+
+/** The thumbnail at the size the full picture will have. */
+function Placeholder({ entry }: { entry: FileEntry }) {
+  if (entry.kind !== "photo" && entry.kind !== "video") {
+    const Icon = KIND_ICONS[entry.kind];
+    return <Icon className="size-16 text-scrim-foreground/50" />;
+  }
+  const ratio = String(entry.width && entry.height ? entry.width / entry.height : 1);
+  return (
+    <span
+      className="block"
+      style={{ width: `min(100vw, calc((100dvh - var(--bar)) * ${ratio}))`, aspectRatio: ratio }}
+    >
+      <FileThumb entry={entry} className="size-full" />
+    </span>
+  );
+}
+
+function Preview(props: { entry: FileEntry; name: string; onDownload: () => void }) {
+  const { name, onDownload } = props;
+  const t = useT();
+  // The first version of this file: marking it a favourite must not load the picture again.
+  const [entry] = useState(props.entry);
+  const [force, setForce] = useState(false);
+  const loaded = usePreview(entry, force);
+  const Icon = KIND_ICONS[entry.kind];
+  const inset = "size-full pt-[calc(var(--safe-t)+3.25rem)] pb-[calc(var(--safe-b)+3.25rem)] md:py-0";
+
+  if (loaded.kind === "url") {
+    if (loaded.mode === "image") {
+      return (
+        <>
+          <span className="absolute inset-0 grid place-items-center">
+            <Placeholder entry={entry} />
+          </span>
+          {/* eslint-disable-next-line @next/next/no-img-element -- a blob: URL decoded in the browser */}
           <img
             src={loaded.url}
             alt={name}
-            className="max-h-full max-w-full object-contain transition-transform duration-(--motion-base) ease-(--ease-out)"
-            style={{ transform: `scale(${String(zoom)})` }}
-            onDoubleClick={() => setZoom((z) => (z > 1 ? 1 : 2.5))}
+            draggable={false}
+            className="absolute inset-0 size-full appear object-contain"
           />
-        ) : loaded.kind === "url" && loaded.mode === "video" ? (
-          <video src={loaded.url} controls autoPlay playsInline className="max-h-full max-w-full" />
-        ) : loaded.kind === "url" && loaded.mode === "audio" ? (
-          <div className="grid justify-items-center gap-6">
-            <Icon aria-hidden="true" className="size-20 text-scrim-foreground/70" />
-            <audio src={loaded.url} controls autoPlay />
-          </div>
-        ) : loaded.kind === "url" && loaded.mode === "pdf" ? (
-          <iframe src={loaded.url} title={name} className="size-full bg-scrim-foreground" />
-        ) : loaded.kind === "text" ? (
-          <pre className="size-full overflow-auto bg-background p-4 font-mono text-sm whitespace-pre-wrap text-foreground">
-            {loaded.text}
-          </pre>
-        ) : loaded.kind === "loading" || loaded.kind === "idle" ? (
-          <div role="status" className="grid justify-items-center gap-3 text-scrim-foreground/80">
-            <ProgressRing
-              value={loaded.kind === "loading" ? loaded.percent / 100 : null}
-              size={48}
-              stroke={4}
-            />
-            <span className="text-sm tabular-nums">
-              {t("viewer.loading", { percent: loaded.kind === "loading" ? loaded.percent : 0 })}
-            </span>
-          </div>
-        ) : (
-          <div className="grid max-w-sm justify-items-center gap-4 px-6 text-center text-scrim-foreground/80">
-            <Icon aria-hidden="true" className="size-16" />
-            <p>
-              {loaded.kind === "big"
-                ? t("viewer.tooBig", { size: formatBytes(entry.size) })
-                : loaded.kind === "error"
-                  ? t("viewer.failed")
-                  : t("viewer.noPreview")}
-            </p>
-            <div className="flex flex-wrap justify-center gap-2">
-              {loaded.kind === "big" ? (
-                <Button variant="secondary" onClick={() => setForce(true)}>
-                  {t("viewer.loadAnyway")}
-                </Button>
-              ) : null}
-              <Button onClick={() => actions.onDownload(entry)}>
-                <Download aria-hidden="true" />
-                {t("files.download")}
-              </Button>
-            </div>
-          </div>
-        )}
-
-        {hasPrev ? (
+        </>
+      );
+    }
+    if (loaded.mode === "video")
+      return (
+        <video
+          src={loaded.url}
+          controls
+          autoPlay
+          playsInline
+          className="max-h-[calc(100dvh-var(--bar))] max-w-full"
+        />
+      );
+    if (loaded.mode === "audio") {
+      return (
+        <div className="grid w-full max-w-md justify-items-center gap-8 px-6">
+          <Icon aria-hidden="true" className="size-16 text-scrim-foreground/60" />
+          <audio src={loaded.url} controls autoPlay className="w-full" />
+        </div>
+      );
+    }
+    return (
+      <div className={inset}>
+        <iframe src={loaded.url} title={name} className="size-full bg-scrim-foreground" />
+      </div>
+    );
+  }
+  if (loaded.kind === "text") {
+    return (
+      <div className={inset}>
+        <pre
+          tabIndex={0}
+          className="size-full touch-auto overflow-auto bg-background p-4 font-mono text-sm whitespace-pre-wrap text-foreground select-text md:px-8"
+        >
+          {loaded.text}
+        </pre>
+      </div>
+    );
+  }
+  if (loaded.kind === "loading" || loaded.kind === "idle") {
+    const percent = loaded.kind === "loading" ? loaded.percent : 0;
+    return (
+      <div role="status" className="grid place-items-center">
+        <span className="col-start-1 row-start-1">
+          <Placeholder entry={entry} />
+        </span>
+        <span className="z-1 col-start-1 row-start-1 grid place-items-center rounded-full bg-scrim/60 p-2">
+          <ProgressRing value={percent ? percent / 100 : null} size={36} stroke={3} />
+          <span className="sr-only">{t("viewer.loading", { percent })}</span>
+        </span>
+      </div>
+    );
+  }
+  return (
+    <div className="grid max-w-sm justify-items-center gap-4 px-6 text-center">
+      <Icon aria-hidden="true" className="size-14 text-scrim-foreground/60" />
+      <p className="text-sm text-pretty text-scrim-foreground/80">
+        {loaded.kind === "big"
+          ? t("viewer.tooBig", { size: formatBytes(entry.size) })
+          : loaded.kind === "error"
+            ? t("viewer.failed")
+            : t("viewer.noPreview")}
+      </p>
+      <div className="flex flex-wrap justify-center gap-2">
+        <Button onClick={onDownload}>
+          <Download aria-hidden="true" />
+          {t("files.download")}
+        </Button>
+        {loaded.kind === "big" ? (
           <Button
             variant="ghost"
-            size="icon-lg"
-            aria-label={t("viewer.prev")}
-            onClick={onPrev}
-            className="absolute top-1/2 left-2 -translate-y-1/2 rounded-full bg-scrim/50 text-scrim-foreground hover:bg-scrim/70"
+            onClick={() => setForce(true)}
+            className="hover:bg-scrim-foreground/12 hover:text-scrim-foreground"
           >
-            <ChevronLeft aria-hidden="true" />
-          </Button>
-        ) : null}
-        {hasNext ? (
-          <Button
-            variant="ghost"
-            size="icon-lg"
-            aria-label={t("viewer.next")}
-            onClick={onNext}
-            className="absolute top-1/2 right-2 -translate-y-1/2 rounded-full bg-scrim/50 text-scrim-foreground hover:bg-scrim/70"
-          >
-            <ChevronRight aria-hidden="true" />
+            {t("viewer.loadAnyway")}
           </Button>
         ) : null}
       </div>
-    </>
+    </div>
   );
 }

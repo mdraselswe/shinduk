@@ -4,39 +4,41 @@ import {
   Check,
   Copy,
   Download,
+  Ellipsis,
+  Info,
   KeyRound,
   Loader2,
   Lock,
   LockKeyhole,
-  MoreVertical,
   Plus,
   RefreshCw,
+  Share2,
   ShieldCheck,
+  Trash2,
 } from "lucide-react";
-import { useRef, useState, useSyncExternalStore, type ChangeEvent, type FormEvent } from "react";
+import { Fragment, useRef, useState, useSyncExternalStore, type ChangeEvent, type FormEvent } from "react";
 import { toast } from "sonner";
-import { ScreenHeader } from "@/components/app/screen-header";
+import { EmptyState } from "@/components/app/empty-state";
+import { Screen } from "@/components/app/screen";
+import { ActionMenu, type Action } from "@/components/ui/action-menu";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
-  FileGrid,
-  FileGridSkeleton,
+  FileList,
+  FileListSkeleton,
   FileViewer,
+  SelectionBar,
   useFileActions,
+  useFileMenu,
   useSelection,
+  useSelectionKeys,
   useViewMode,
   ViewToggle,
 } from "@/features/files";
-import { libraryDb, useLive } from "@/features/library";
+import { libraryDb, useLive, type FileEntry } from "@/features/library";
 import { ensureDeviceSource, queuePickedFiles, uploadEngine } from "@/features/uploader";
 import { useT } from "@/i18n/client";
 import { telegram } from "@/infrastructure/telegram";
@@ -59,11 +61,7 @@ function useUnlocked(): boolean {
 }
 
 function Panel({ children }: { children: React.ReactNode }) {
-  return (
-    <div className="mx-auto grid w-full max-w-md gap-5 rounded-2xl border bg-card p-5 shadow-(--shadow-card) sm:p-6">
-      {children}
-    </div>
-  );
+  return <div className="mx-auto grid w-full max-w-sm gap-6 pt-4 md:pt-12">{children}</div>;
 }
 
 function PasswordFields({
@@ -164,17 +162,21 @@ function RecoveryKeyView({ code, onDone }: { code: string; onDone: () => void })
   return (
     <>
       <div className="grid gap-2">
-        <h2 className="flex items-center gap-2 font-heading text-xl font-semibold">
-          <KeyRound aria-hidden="true" className="size-5 text-highlight" />
+        <h2 className="flex items-center gap-2 text-xl font-semibold tracking-[-0.015em]">
           {t("vault.recoveryTitle")}
         </h2>
         <p className="text-sm text-pretty text-muted-foreground">{t("vault.recoveryBody")}</p>
       </div>
       <output
         aria-label={t("vault.recoveryKey")}
-        className="block rounded-xl border-2 border-dashed border-highlight/60 bg-highlight/10 p-4 text-center font-mono text-lg tracking-wider break-all select-all"
+        className="block rounded-xl bg-muted p-4 text-center font-mono text-lg tracking-wider select-all"
       >
-        {code}
+        {code.split("-").map((group, i) => (
+          <Fragment key={i}>
+            {i ? <wbr /> : null}
+            <span className="whitespace-nowrap">{i ? `-${group}` : group}</span>
+          </Fragment>
+        ))}
       </output>
       <div className="flex flex-wrap gap-2">
         <Button
@@ -239,10 +241,10 @@ function SetupFlow({ onCreated }: { onCreated: (code: string) => void }) {
   return (
     <Panel>
       <div className="grid justify-items-center gap-3 text-center">
-        <span className="grid size-14 place-items-center rounded-2xl bg-primary/10 text-primary">
+        <span className="grid size-16 place-items-center rounded-full bg-tint text-primary">
           <ShieldCheck aria-hidden="true" className="size-7" />
         </span>
-        <h2 className="font-heading text-xl font-semibold">{t("vault.setupTitle")}</h2>
+        <h2 className="text-xl font-semibold tracking-[-0.015em]">{t("vault.setupTitle")}</h2>
         <p className="text-sm text-pretty text-muted-foreground">{t("vault.setupBody")}</p>
       </div>
       <form onSubmit={(e) => void submit(e)} className="grid gap-4">
@@ -301,7 +303,7 @@ function UnlockFlow() {
   if (mode === "reset") {
     return (
       <Panel>
-        <h2 className="font-heading text-xl font-semibold">{t("vault.newPasswordTitle")}</h2>
+        <h2 className="text-xl font-semibold tracking-[-0.015em]">{t("vault.newPasswordTitle")}</h2>
         <form onSubmit={(e) => void reset(e)} className="grid gap-4">
           <PasswordFields
             password={password}
@@ -321,10 +323,10 @@ function UnlockFlow() {
   return (
     <Panel>
       <div className="grid justify-items-center gap-3 text-center">
-        <span className="grid size-14 place-items-center rounded-2xl bg-highlight/15">
+        <span className="grid size-16 place-items-center rounded-full bg-tint text-primary">
           <LockKeyhole aria-hidden="true" className="size-7" />
         </span>
-        <h2 className="font-heading text-xl font-semibold">{t("vault.unlockTitle")}</h2>
+        <h2 className="text-xl font-semibold tracking-[-0.015em]">{t("vault.unlockTitle")}</h2>
       </div>
       <form onSubmit={(e) => void unlock(e)} className="grid gap-3">
         <Label htmlFor="vault-unlock">
@@ -379,7 +381,9 @@ function VaultFiles() {
     [],
   );
   const [view, setView] = useViewMode();
-  const [viewing, setViewing] = useState<number | null>(null);
+  const [viewing, setViewing] = useState<string | null>(null);
+  const [more, setMore] = useState<Element | null>(null);
+  const [moreOpen, setMoreOpen] = useState(false);
   const [changing, setChanging] = useState(false);
   const [rotated, setRotated] = useState<string | null>(null);
   const input = useRef<HTMLInputElement>(null);
@@ -397,80 +401,124 @@ function VaultFiles() {
     toast.success(t("upload.queued", { count }));
   };
 
+  const trash = (entries: readonly FileEntry[]) => {
+    actions.trash(entries);
+    selection.clear();
+  };
+  useSelectionKeys(selection, trash);
+  const act = (entries: readonly FileEntry[]): Action[] => [
+    { key: "share", label: t("files.share"), icon: Share2, onSelect: () => actions.share(entries) },
+    {
+      key: "download",
+      label: t("files.download"),
+      icon: Download,
+      onSelect: () => actions.download(entries),
+    },
+  ];
+  const remove = (entries: readonly FileEntry[], label: string): Action => ({
+    key: "trash",
+    label,
+    icon: Trash2,
+    destructive: true,
+    divide: true,
+    onSelect: () => trash(entries),
+  });
+  const entryActions = (entry: FileEntry): Action[] => [
+    ...act([entry]),
+    { key: "info", label: t("files.info"), icon: Info, onSelect: () => actions.info(entry) },
+    remove([entry], t("files.trash")),
+  ];
+  const menu = useFileMenu(entryActions, (entry) => selection.toggle(entry.id));
+
   return (
-    <>
-      <div className="mb-5 flex flex-wrap items-center gap-2">
-        <Button onClick={() => input.current?.click()}>
-          <Plus aria-hidden="true" />
-          {t("vault.add")}
-        </Button>
-        <input ref={input} type="file" multiple hidden onChange={(e) => void add(e)} />
-        <Button variant="outline" onClick={lockVault}>
-          <Lock aria-hidden="true" />
-          {t("vault.lock")}
-        </Button>
-        <DropdownMenu>
-          <DropdownMenuTrigger
-            render={
-              <Button variant="ghost" size="icon" aria-label={t("common.more")}>
-                <MoreVertical aria-hidden="true" />
-              </Button>
-            }
-          />
-          <DropdownMenuContent align="start" className="w-56">
-            <DropdownMenuItem onClick={() => setChanging(true)}>
-              <KeyRound aria-hidden="true" />
-              {t("vault.changePassword")}
-            </DropdownMenuItem>
-            <DropdownMenuItem onClick={() => void newRecoveryKey().then(setRotated)}>
-              <RefreshCw aria-hidden="true" />
-              {t("vault.newRecovery")}
-            </DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
-        <div className="ml-auto">
-          <ViewToggle view={view} onChange={setView} />
-        </div>
-      </div>
-      <p className="mb-4 text-xs text-muted-foreground">{t("vault.autoLock")}</p>
+    <Screen
+      title={t("vault.title")}
+      sub={t("vault.sub")}
+      actions={
+        <>
+          <div className="hidden md:block">
+            <ViewToggle view={view} onChange={setView} />
+          </div>
+          <Button
+            variant="ghost"
+            size="icon"
+            aria-label={t("common.more")}
+            aria-haspopup="menu"
+            onClick={(e) => {
+              setMore(e.currentTarget);
+              setMoreOpen(true);
+            }}
+          >
+            <Ellipsis aria-hidden="true" className="size-5.5 md:size-4.5" />
+          </Button>
+          <Button variant="outline" onClick={lockVault}>
+            <Lock aria-hidden="true" />
+            {t("vault.lock")}
+          </Button>
+          <Button onClick={() => input.current?.click()} className="max-md:hidden">
+            <Plus aria-hidden="true" />
+            {t("vault.add")}
+          </Button>
+        </>
+      }
+    >
+      <input ref={input} type="file" multiple hidden onChange={(e) => void add(e)} />
+      <Button size="lg" onClick={() => input.current?.click()} className="mb-5 w-full md:hidden">
+        <Plus aria-hidden="true" />
+        {t("vault.add")}
+      </Button>
 
       {loading ? (
-        <FileGridSkeleton view={view} count={6} />
+        <FileListSkeleton view={view} count={6} />
       ) : items.length === 0 ? (
-        <p className="rounded-xl border border-dashed p-10 text-center text-muted-foreground">
-          {t("vault.empty")}
-        </p>
+        <EmptyState title={t("vault.empty")} body={t("vault.emptyBody")} className="max-md:py-10" />
       ) : (
-        <FileGrid
+        <FileList
           items={items}
           view={view}
-          selected={selection.selected}
-          onToggle={selection.toggle}
-          onOpen={setViewing}
-          actions={{
-            download: actions.download,
-            share: actions.share,
-            info: actions.info,
-            trash: actions.trash,
-          }}
+          selection={selection}
+          onOpen={(entry) => setViewing(entry.id)}
+          onMenu={menu.open}
         />
       )}
+      <p className="mt-6 text-xs text-muted-foreground">{t("vault.autoLock")}</p>
 
+      <ActionMenu
+        open={moreOpen}
+        anchor={more}
+        onClose={() => setMoreOpen(false)}
+        title={t("vault.title")}
+        actions={[
+          {
+            key: "password",
+            label: t("vault.changePassword"),
+            icon: KeyRound,
+            onSelect: () => setChanging(true),
+          },
+          {
+            key: "recovery",
+            label: t("vault.newRecovery"),
+            icon: RefreshCw,
+            onSelect: () => void newRecoveryKey().then(setRotated),
+          },
+        ]}
+      />
+      <SelectionBar
+        selection={selection}
+        actions={[...act(selection.entries), remove(selection.entries, t("files.trashShort"))]}
+      />
+      {menu.menu}
       <FileViewer
         items={items}
-        index={viewing}
-        onIndexChange={setViewing}
-        onClose={() => setViewing(null)}
-        actions={{
-          onDownload: (e) => actions.download([e]),
-          onShare: (e) => actions.share([e]),
-          onInfo: actions.info,
-        }}
+        viewing={viewing}
+        onView={setViewing}
+        toolsFor={entryActions}
+        onDownload={(entry) => actions.download([entry])}
       />
       {actions.dialogs}
       <ChangePasswordDialog open={changing} onOpenChange={setChanging} />
       <Dialog open={rotated !== null} onOpenChange={(o) => !o && setRotated(null)}>
-        <DialogContent className="sm:max-w-md">
+        <DialogContent>
           <DialogHeader>
             <DialogTitle className="sr-only">{t("vault.newRecovery")}</DialogTitle>
             <DialogDescription className="sr-only">{t("vault.newRecoveryBody")}</DialogDescription>
@@ -478,7 +526,7 @@ function VaultFiles() {
           {rotated ? <RecoveryKeyView code={rotated} onDone={() => setRotated(null)} /> : null}
         </DialogContent>
       </Dialog>
-    </>
+    </Screen>
   );
 }
 
@@ -503,7 +551,7 @@ function ChangePasswordDialog({ open, onOpenChange }: { open: boolean; onOpenCha
   };
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-md">
+      <DialogContent>
         <DialogHeader>
           <DialogTitle>{t("vault.changePassword")}</DialogTitle>
         </DialogHeader>
@@ -529,11 +577,11 @@ export function VaultScreen() {
   const unlocked = useUnlocked();
   const { data: exists, loading } = useLive("vault-exists", vaultExists, false);
   const [created, setCreated] = useState<string | null>(null);
+  if (!loading && exists && unlocked && !created) return <VaultFiles />;
   return (
-    <div className="mx-auto max-w-6xl">
-      <ScreenHeader title={t("vault.title")} sub={t("vault.sub")} />
+    <Screen title={t("vault.title")} {...(loading || (exists && !created) ? {} : { sub: t("vault.sub") })}>
       {loading ? (
-        <div role="status" className="grid place-items-center py-16">
+        <div role="status" className="grid place-items-center py-24">
           <Loader2 aria-hidden="true" className="size-6 animate-spin text-muted-foreground" />
           <span className="sr-only">{t("app.loading")}</span>
         </div>
@@ -541,13 +589,11 @@ export function VaultScreen() {
         <Panel>
           <RecoveryKeyView code={created} onDone={() => setCreated(null)} />
         </Panel>
-      ) : !exists ? (
-        <SetupFlow onCreated={setCreated} />
-      ) : unlocked ? (
-        <VaultFiles />
-      ) : (
+      ) : exists ? (
         <UnlockFlow />
+      ) : (
+        <SetupFlow onCreated={setCreated} />
       )}
-    </div>
+    </Screen>
   );
 }

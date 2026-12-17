@@ -145,8 +145,34 @@ export function streamUrl(entry: FileEntry): string | null {
 // ── thumbnails ───────────────────────────────────────────────────────────────
 
 const thumbUrls = new Map<string, Promise<string | null>>();
+const readyUrls = new Map<string, string>();
 let thumbQueue: Promise<unknown> = Promise.resolve();
 let inFlight = 0;
+
+/** The thumbnail if it was already loaded: lets a tile that scrolls back in show at once. */
+export const loadedThumbnail = (fileId: string): string | null => readyUrls.get(fileId) ?? null;
+
+let wanted = new Map<string, ((blob: Blob | null) => void)[]>();
+
+/** Thumbnails asked for together are read together: one look in the database and one paint for a row of tiles. */
+function storedThumbnail(fileId: string): Promise<Blob | null> {
+  return new Promise((resolve) => {
+    if (wanted.size === 0) {
+      setTimeout(() => {
+        const batch = wanted;
+        wanted = new Map();
+        const ids = [...batch.keys()];
+        void libraryDb()
+          .thumbs.bulkGet(ids)
+          .catch(() => [])
+          .then((rows) =>
+            ids.forEach((id, i) => batch.get(id)?.forEach((done) => done(rows[i]?.blob ?? null))),
+          );
+      }, 16);
+    }
+    wanted.set(fileId, [...(wanted.get(fileId) ?? []), resolve]);
+  });
+}
 
 /** A blob: URL of the file's thumbnail (cached in IndexedDB), or null when it has none. */
 export function thumbnailUrl(entry: FileEntry): Promise<string | null> {
@@ -154,8 +180,8 @@ export function thumbnailUrl(entry: FileEntry): Promise<string | null> {
   if (cached) return cached;
   const promise = (async () => {
     const db = libraryDb();
-    const stored = await db.thumbs.get(entry.id);
-    if (stored) return URL.createObjectURL(stored.blob);
+    const stored = await storedThumbnail(entry.id);
+    if (stored) return URL.createObjectURL(stored);
     if (entry.vault) return null;
     const first = entry.parts[0];
     if (!first) return null;
@@ -173,7 +199,10 @@ export function thumbnailUrl(entry: FileEntry): Promise<string | null> {
     await db.thumbs.put({ fileId: entry.id, blob, at: Date.now() });
     return URL.createObjectURL(blob);
   })();
-  promise.catch(() => thumbUrls.delete(entry.id));
+  promise.then(
+    (url) => url && readyUrls.set(entry.id, url),
+    () => thumbUrls.delete(entry.id),
+  );
   thumbUrls.set(entry.id, promise);
   return promise;
 }
@@ -181,6 +210,7 @@ export function thumbnailUrl(entry: FileEntry): Promise<string | null> {
 export function forgetThumbnails(): void {
   for (const p of thumbUrls.values()) void p.then((url) => url && URL.revokeObjectURL(url));
   thumbUrls.clear();
+  readyUrls.clear();
 }
 
 /** Settings → "Clear thumbnails": they come back from Telegram when needed. */

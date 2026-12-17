@@ -49,6 +49,12 @@ export function onThisDay<T extends DatedItem>(
   for (const item of items) {
     const when = effectiveDate(item);
     if (when > now) continue;
+    // Cheap first: more than a day and a half from the date in UTC can't be it in any time zone.
+    const year = new Date(when).getUTCFullYear();
+    const near = [year - 1, year, year + 1].some(
+      (y) => Math.abs(when - Date.UTC(y, today.month - 1, today.day, 12)) < 1.5 * DAY,
+    );
+    if (!near) continue;
     const d = dateParts(when, timeZone);
     if (d.month !== today.month || d.day !== today.day || d.year >= today.year) continue;
     const list = byYear.get(d.year) ?? [];

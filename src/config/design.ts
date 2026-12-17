@@ -9,16 +9,17 @@ import { designSchema, type DesignConfig } from "./schema.ts";
  * /dev/directions, then add the project's own fonts, colours and signature.
  */
 const design: DesignConfig = {
-  // Shinduk "Brass & Teak": soft 14px corners, hairline lines, gentle layered
-  // shadows, warm paper greys and a faint grain, like an heirloom chest.
-  radius: "0.875rem",
+  // Shinduk "Quiet Vault" (docs/05-design-direction.md): system-grade and
+  // plain, so the photos are the colour. Cool greys, hairlines, no shadows at
+  // rest, short exact motion.
+  radius: "0.625rem",
   controlShape: "rounded",
   border: "hairline",
-  elevation: "soft",
+  elevation: "flat",
   density: "comfortable",
-  motion: "smooth",
-  texture: "grain",
-  neutral: { hue: 85, chroma: 0.012 },
+  motion: "crisp",
+  texture: "none",
+  neutral: { hue: 210, chroma: 0.004 },
 };
 
 export const designConfig = designSchema.parse(design);

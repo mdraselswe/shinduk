@@ -10,15 +10,12 @@ export { FileViewer } from "./components/file-viewer";
 export * from "./file-io";
 export { zipSize, zipStream, type ZipItem } from "./zip";
 export * from "./library-actions";
-export {
-  FileGrid,
-  FileGridSkeleton,
-  FolderTiles,
-  SelectionBar,
-  type RowActions,
-  type ViewMode,
-} from "./components/file-grid";
-export { FilesScreen, sortFiles, useSelection, useViewMode, ViewToggle } from "./components/files-screen";
+export { FileList, FileListSkeleton, type ViewMode } from "./components/file-list";
+export { useBulkActions, useEntryActions, useFileMenu } from "./components/file-menu";
+export { SelectionBar } from "./components/selection-bar";
+export { useSelection, useSelectionKeys, type Selection } from "./use-selection";
+export { FilesScreen, useViewMode, ViewToggle } from "./components/files-screen";
 export { PhotosScreen } from "./components/photos-screen";
-export { StorageReport } from "./components/storage-report";
+export { BiggestFiles, StorageCard } from "./components/storage-report";
+export { storageReport, type StorageReport } from "./storage";
 export { TrashScreen } from "./components/trash-screen";

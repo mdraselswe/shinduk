@@ -50,7 +50,7 @@ export function ConfirmDialog({
   };
   return (
     <Dialog open={open} onOpenChange={(next) => !busy && onOpenChange(next)}>
-      <DialogContent className="sm:max-w-md">
+      <DialogContent>
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
           {body ? <DialogDescription>{body}</DialogDescription> : null}

@@ -109,7 +109,7 @@ export function useFileActions(): {
 function InfoDialog({ entry, onClose }: { entry: FileEntry | null; onClose: () => void }) {
   return (
     <Dialog open={entry !== null} onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="sm:max-w-md">{entry ? <InfoBody entry={entry} /> : null}</DialogContent>
+      <DialogContent>{entry ? <InfoBody entry={entry} /> : null}</DialogContent>
     </Dialog>
   );
 }
@@ -138,13 +138,13 @@ function InfoBody({ entry }: { entry: FileEntry }) {
   return (
     <>
       <DialogHeader>
-        <DialogTitle className="pr-8 break-words">{name}</DialogTitle>
+        <DialogTitle className="break-words">{name}</DialogTitle>
       </DialogHeader>
-      <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-sm">
+      <dl className="grid divide-y text-[0.9375rem] md:text-sm">
         {rows.map(([k, v]) => (
-          <div key={k} className="contents">
-            <dt className="text-muted-foreground">{k}</dt>
-            <dd className="break-words">{v}</dd>
+          <div key={k} className="flex justify-between gap-6 py-2.5 first:pt-0 last:pb-0">
+            <dt className="shrink-0 text-muted-foreground">{k}</dt>
+            <dd className="min-w-0 text-right break-words nums">{v}</dd>
           </div>
         ))}
       </dl>

@@ -5,6 +5,8 @@ const ns = (key: string) => `${site.shortName.toLowerCase().replace(/\W+/g, "-")
 
 export const STORAGE_KEYS = {
   theme: ns("theme"),
+  /** The language the person picked in the app, so it opens in it again. */
+  locale: ns("locale"),
   installDismissed: ns("install-dismissed"),
 } as const;
 

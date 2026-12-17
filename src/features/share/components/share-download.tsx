@@ -138,10 +138,10 @@ export function ShareDownload() {
 
   return (
     <div className="container-page grid min-h-[70dvh] place-items-center py-12">
-      <div className="grid w-full max-w-md gap-6 rounded-2xl border bg-card p-6 text-center shadow-(--shadow-card) sm:p-8">
+      <div className="grid w-full max-w-sm gap-7 text-center">
         <div className="grid justify-items-center gap-3">
-          <LogoMark className="size-14" lifted={state.kind === "done"} />
-          <h1 className="font-heading text-2xl font-semibold">{t("dl.title")}</h1>
+          <LogoMark className="size-12" lifted={state.kind === "done"} />
+          <h1 className="text-2xl font-semibold tracking-[-0.02em]">{t("dl.title")}</h1>
         </div>
 
         {state.kind === "loading" ? (
@@ -151,7 +151,7 @@ export function ShareDownload() {
           </p>
         ) : state.kind === "problem" ? (
           <div role="alert" className="grid justify-items-center gap-2">
-            <AlertTriangle aria-hidden="true" className="size-8 text-warning" />
+            <AlertTriangle aria-hidden="true" className="size-7 text-muted-foreground" />
             <p className="text-pretty">{problems[state.problem]}</p>
           </div>
         ) : state.kind === "password" ? (
@@ -182,7 +182,7 @@ export function ShareDownload() {
           </form>
         ) : state.kind === "ready" ? (
           <div className="grid gap-4">
-            <div className="rounded-xl border bg-muted/40 p-4">
+            <div className="rounded-xl border bg-card p-5">
               <p className="font-medium break-words">{state.manifest.name}</p>
               <p className="text-sm text-muted-foreground">{formatBytes(state.manifest.size)}</p>
             </div>
@@ -193,7 +193,7 @@ export function ShareDownload() {
             <p className="text-xs text-muted-foreground">
               {t("dl.expires", { date: fmt.dateTime(state.share.expiresAt) })}
               {state.share.downloadsLeft !== null
-                ? ` · ${t("dl.left", { count: state.share.downloadsLeft })}`
+                ? `. ${t("dl.left", { count: state.share.downloadsLeft })}`
                 : ""}
             </p>
           </div>

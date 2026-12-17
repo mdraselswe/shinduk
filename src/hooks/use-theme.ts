@@ -21,6 +21,11 @@ export function applyTheme(mode: ThemeMode) {
     mode === "dark" || (mode === "system" && window.matchMedia("(prefers-color-scheme: dark)").matches);
   document.documentElement.classList.toggle("dark", dark);
   document.documentElement.style.colorScheme = dark ? "dark" : "light";
+  // The browser or status bar follows the app's theme, not the device's.
+  const { background } = site.theme;
+  for (const meta of document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]')) {
+    meta.content = dark ? background.dark : background.light;
+  }
 }
 
 function setMode(next: ThemeMode) {

@@ -47,7 +47,7 @@ const bengaliFirst = defaultLocale === "bn";
 writeFileSync(
   fontsPath,
   fonts.replace(
-    /(Noto_Sans_Bengali\(\{[\s\S]*?preload: )(true|false)/,
+    /((?:Noto_Sans_Bengali|Anek_Bangla)\(\{[\s\S]*?preload: )(true|false)/,
     `$1${bengaliFirst ? "true" : "false"}`,
   ),
 );

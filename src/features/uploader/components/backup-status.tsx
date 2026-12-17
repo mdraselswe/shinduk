@@ -1,7 +1,9 @@
 "use client";
 
-import { CircleAlert, CircleCheck, Loader2, RotateCcw } from "lucide-react";
+import { CircleAlert, CircleCheck, Loader2, Plus, RotateCcw } from "lucide-react";
+import type { Route } from "next";
 import { Button } from "@/components/ui/button";
+import { ButtonLink } from "@/components/ui/button-link";
 import { useLive, type Source } from "@/features/library";
 import { useRelativeTime } from "@/hooks/use-relative-time";
 import { useT } from "@/i18n/client";
@@ -48,8 +50,19 @@ export function statusIssues(input: {
   return issues;
 }
 
-/** The top of the Backup screen: is everything backed up, and if not, what to do. */
-export function BackupStatus({ sources, health }: { sources: Source[]; health: BackupHealth }) {
+/**
+ * Is everything backed up, and if not, what to do. On Home it gets `href`, a
+ * way to the Backup screen where the rest can be fixed.
+ */
+export function BackupStatus({
+  sources,
+  health,
+  href,
+}: {
+  sources: Source[];
+  health: BackupHealth;
+  href?: string;
+}) {
   const t = useT();
   const ago = useRelativeTime();
   const engine = useUploadEngine();
@@ -87,64 +100,94 @@ export function BackupStatus({ sources, health }: { sources: Source[]; health: B
   const tone = issues.length ? "attention" : working ? "working" : "ok";
   const Icon = tone === "ok" ? CircleCheck : tone === "working" ? Loader2 : CircleAlert;
 
+  const textOf = (issue: StatusIssue) =>
+    issue.kind === "permission"
+      ? t("status.permission", { name: issue.label })
+      : issue.kind === "stale"
+        ? t("status.stale", { name: issue.label, when: ago(issue.since) })
+        : issue.kind === "failed"
+          ? t("status.failed", { count: issue.count })
+          : issue.kind === "paused"
+            ? t("status.paused")
+            : t(issue.reason === "wifi" ? "dock.waitWifi" : "dock.waitBattery");
+  const fixFor = (issue: StatusIssue) =>
+    issue.kind === "failed" ? (
+      <Button size="sm" variant="outline" onClick={() => void uploadEngine.retryFailed()}>
+        <RotateCcw aria-hidden="true" />
+        {t("upload.retry")}
+      </Button>
+    ) : issue.kind === "paused" ? (
+      <Button size="sm" variant="outline" onClick={() => uploadEngine.resume()}>
+        {t("upload.resume")}
+      </Button>
+    ) : null;
+
+  // One short problem is the headline itself; several, or a long one, get a list.
+  const [first] = issues;
+  const only =
+    tone === "attention" &&
+    issues.length === 1 &&
+    first &&
+    first.kind !== "permission" &&
+    first.kind !== "stale"
+      ? first
+      : null;
+
   return (
-    <section
-      aria-labelledby="status-h"
-      className={cn(
-        "mb-8 grid gap-3 rounded-2xl border p-4 shadow-(--shadow-card)",
-        tone === "attention" ? "border-warning/40 bg-warning/5" : "bg-card",
-      )}
-    >
-      <div className="flex items-start gap-3">
-        <Icon
-          aria-hidden="true"
+    <section aria-labelledby="status-h" className="overflow-hidden rounded-xl border bg-card">
+      <div className="flex items-center gap-3.5 p-4">
+        <span
           className={cn(
-            "mt-0.5 size-5 shrink-0",
-            tone === "ok" && "text-success",
-            tone === "working" && "animate-spin text-primary motion-reduce:animate-none",
-            tone === "attention" && "text-warning-foreground",
+            "grid size-11 shrink-0 place-items-center rounded-full",
+            tone === "ok" && "bg-success/12 text-success",
+            tone === "working" && "bg-tint text-primary",
+            tone === "attention" && "bg-warning/20 text-foreground",
           )}
-        />
-        <div className="grid gap-0.5">
-          <h2 id="status-h" className="font-medium">
+        >
+          <Icon
+            aria-hidden="true"
+            className={cn("size-5.5", tone === "working" && "animate-spin motion-reduce:animate-none")}
+          />
+        </span>
+        <div className="grid min-w-0 flex-1 gap-0.5">
+          <h2 id="status-h" className="text-base leading-snug font-semibold text-pretty">
             {tone === "ok"
               ? t("status.ok")
               : tone === "working"
                 ? t("status.working", { count: health.waiting })
-                : t("status.attention", { count: issues.length })}
+                : only
+                  ? textOf(only)
+                  : t("status.attention", { count: issues.length })}
           </h2>
-          <p className="text-sm text-muted-foreground">
+          <p className="text-[0.8125rem] text-muted-foreground">
             {health.lastFinishedAt
               ? t("status.lastUpload", { when: ago(health.lastFinishedAt) })
               : t("status.noUploads")}
           </p>
         </div>
+        {only ? (
+          fixFor(only)
+        ) : href ? (
+          <ButtonLink
+            href={href as Route}
+            variant={tone === "attention" ? "default" : "outline"}
+            size="sm"
+            aria-label={t(tone === "ok" ? "status.add" : "status.open")}
+            className={cn(tone === "ok" && "max-md:size-9 max-md:px-0")}
+          >
+            {tone === "ok" ? <Plus aria-hidden="true" className="md:hidden" /> : null}
+            <span className={cn(tone === "ok" && "max-md:hidden")}>
+              {t(tone === "ok" ? "status.add" : "status.open")}
+            </span>
+          </ButtonLink>
+        ) : null}
       </div>
-      {issues.length ? (
-        <ul className="grid gap-2 text-sm">
+      {issues.length && !only ? (
+        <ul className="divide-y border-t text-sm">
           {issues.map((issue, i) => (
-            <li key={i} className="flex flex-wrap items-center gap-x-3 gap-y-1">
-              <span className="min-w-0 flex-1 text-pretty">
-                {issue.kind === "permission"
-                  ? t("status.permission", { name: issue.label })
-                  : issue.kind === "stale"
-                    ? t("status.stale", { name: issue.label, when: ago(issue.since) })
-                    : issue.kind === "failed"
-                      ? t("status.failed", { count: issue.count })
-                      : issue.kind === "paused"
-                        ? t("status.paused")
-                        : t(issue.reason === "wifi" ? "dock.waitWifi" : "dock.waitBattery")}
-              </span>
-              {issue.kind === "failed" ? (
-                <Button size="sm" variant="outline" onClick={() => void uploadEngine.retryFailed()}>
-                  <RotateCcw aria-hidden="true" />
-                  {t("upload.retry")}
-                </Button>
-              ) : issue.kind === "paused" ? (
-                <Button size="sm" variant="outline" onClick={() => uploadEngine.resume()}>
-                  {t("upload.resume")}
-                </Button>
-              ) : null}
+            <li key={i} className="flex min-h-12 items-center gap-3 px-4 py-2">
+              <span className="min-w-0 flex-1 text-pretty">{textOf(issue)}</span>
+              {fixFor(issue)}
             </li>
           ))}
         </ul>

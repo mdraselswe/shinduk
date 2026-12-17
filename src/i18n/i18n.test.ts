@@ -8,6 +8,14 @@ describe("i18n", () => {
     expect(format("Hi {name} {x}", { name: "Ana" })).toBe("Hi Ana {x}");
   });
 
+  it("chooses one or many, and writes numbers in the language's digits", () => {
+    const text = "{count} {count|file|files}";
+    expect(format(text, { count: 1 }, "en")).toBe("1 file");
+    expect(format(text, { count: 0 }, "en")).toBe("0 files");
+    expect(format(text, { count: 12480 }, "en")).toBe("12,480 files");
+    expect(format("{count}টি", { count: 12 }, "bn")).toBe("১২টি");
+  });
+
   it("translates typed keys per locale", () => {
     expect(translator("en")("pwa.title", { name: "App" })).toBe("Install App");
     expect(translator("bn")("pwa.title", { name: "App" })).toBe("App ইনস্টল করুন");
@@ -40,6 +48,8 @@ describe("locale paths", () => {
   it("keeps the default locale unprefixed", () => {
     expect(localePath(DEFAULT_LOCALE, "/about")).toBe("/about");
     expect(splitLocale("/about/")).toEqual({ locale: DEFAULT_LOCALE, path: "/about/" });
+    // The path of the same page while it is prerendered.
+    expect(splitLocale(`/${DEFAULT_LOCALE}/about/`)).toEqual({ locale: DEFAULT_LOCALE, path: "/about/" });
   });
 
   it.runIf(other)("prefixes the other locales", () => {

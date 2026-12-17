@@ -1,21 +1,10 @@
 "use client";
 
-import {
-  Check,
-  Copy,
-  KeyRound,
-  Loader2,
-  Pencil,
-  Send,
-  Ticket,
-  Trash2,
-  UserPlus,
-  UserRound,
-  X,
-} from "lucide-react";
+import { Check, Copy, KeyRound, Loader2, Pencil, Send, Ticket, Trash2, UserRound, X } from "lucide-react";
 import { useEffect, useState, type FormEvent } from "react";
 import { toast } from "sonner";
 import { ConfirmDialog } from "@/components/app/confirm-dialog";
+import { ListGroup } from "@/components/app/list-group";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -49,14 +38,9 @@ export function OwnerInvites() {
   const key = useOwnerKey();
 
   return (
-    <section className="grid gap-4 rounded-2xl border bg-card p-5 shadow-(--shadow-card)">
-      <h2 className="flex items-center gap-2 font-heading text-lg font-semibold">
-        <UserPlus aria-hidden="true" className="size-5 text-primary" />
-        {t("invites.title")}
-      </h2>
-      <p className="text-sm text-muted-foreground">{t("invites.intro")}</p>
-      {key ? <InviteManager key={key} ownerKey={key} /> : <OwnerKeyForm />}
-    </section>
+    <ListGroup title={t("invites.title")} note={t("invites.intro")}>
+      <div className="p-4">{key ? <InviteManager key={key} ownerKey={key} /> : <OwnerKeyForm />}</div>
+    </ListGroup>
   );
 }
 
@@ -282,7 +266,7 @@ function InviteManager({ ownerKey }: { ownerKey: string }) {
       </form>
 
       {fresh.length ? (
-        <div className="grid gap-2 rounded-xl border border-primary/30 bg-primary/5 p-3" aria-live="polite">
+        <div className="grid gap-2 rounded-lg bg-tint p-3" aria-live="polite">
           <p className="text-sm font-medium">{t("invites.created", { count: fresh.length })}</p>
           <ul className="grid gap-1">
             {fresh.map((code) => (
@@ -309,11 +293,14 @@ function InviteManager({ ownerKey }: { ownerKey: string }) {
         ) : load.invites.length === 0 ? (
           <p className="text-sm text-muted-foreground">{t("invites.empty")}</p>
         ) : (
-          <ul className="grid divide-y rounded-xl border">
+          <ul className="-mx-4 grid divide-y border-y">
             {load.invites.map((invite) => {
               const status = inviteStatus(invite);
               return (
-                <li key={invite.code} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2.5">
+                <li
+                  key={invite.code}
+                  className="flex flex-wrap items-center gap-x-2 gap-y-1 py-2.5 pr-2 pl-4"
+                >
                   <div className="grid min-w-0 flex-1 gap-0.5">
                     <span className="font-mono text-sm">{invite.code}</span>
                     {editing?.code === invite.code ? (
@@ -356,7 +343,7 @@ function InviteManager({ ownerKey }: { ownerKey: string }) {
                     ) : (
                       <span className="flex min-w-0 items-center gap-1 text-xs text-muted-foreground">
                         <span className="truncate">
-                          {[invite.note, ago(invite.createdAt)].filter(Boolean).join(" · ")}
+                          {[invite.note, ago(invite.createdAt)].filter(Boolean).join(", ")}
                         </span>
                         <Button
                           variant="ghost"
@@ -393,7 +380,7 @@ function InviteManager({ ownerKey }: { ownerKey: string }) {
                         <li key={m.id} className="flex flex-wrap items-baseline gap-x-2 text-sm">
                           <UserRound
                             aria-hidden="true"
-                            className="size-3.5 shrink-0 self-center text-primary"
+                            className="size-3.5 shrink-0 self-center text-muted-foreground"
                           />
                           <span className="font-medium">
                             {m.name ?? t("invites.memberUnknown", { id: m.id })}
@@ -440,7 +427,7 @@ function InviteManager({ ownerKey }: { ownerKey: string }) {
 
 function InviteListSkeleton() {
   return (
-    <ul className="grid divide-y rounded-xl border" aria-hidden="true">
+    <ul className="-mx-4 grid divide-y border-y" aria-hidden="true">
       {[0, 1, 2].map((i) => (
         <li key={i} className="flex items-center gap-3 px-3 py-2.5">
           <div className="grid flex-1 gap-1.5">

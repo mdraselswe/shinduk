@@ -1,6 +1,6 @@
 "use client";
 
-import { Check, Copy, MonitorCheck } from "lucide-react";
+import { Check, ChevronDown, Copy, MonitorCheck } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { InstallLink } from "@/features/pwa";
@@ -37,12 +37,16 @@ export function PcStartup() {
   };
 
   return (
-    <details className="group rounded-xl border bg-card text-sm">
-      <summary className="flex cursor-pointer list-none items-center gap-2 rounded-xl px-4 py-3 font-medium focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none [&::-webkit-details-marker]:hidden">
-        <MonitorCheck aria-hidden="true" className="size-4 text-primary" />
-        <span className="mr-auto">{t("pcStartup.title")}</span>
+    <details className="group overflow-hidden rounded-xl border bg-card text-sm">
+      <summary className="flex min-h-12 cursor-pointer list-none items-center gap-3 px-4 py-3 text-[0.9375rem] font-medium outline-none hover:bg-muted/60 focus-visible:bg-muted md:text-sm [&::-webkit-details-marker]:hidden">
+        <MonitorCheck aria-hidden="true" className="size-5 shrink-0 text-muted-foreground" />
+        <span className="flex-1 text-pretty">{t("pcStartup.title")}</span>
+        <ChevronDown
+          aria-hidden="true"
+          className="size-4 shrink-0 text-muted-foreground transition-transform duration-(--motion-fast) group-open:rotate-180"
+        />
       </summary>
-      <ol className="grid list-decimal gap-2 px-4 pb-4 pl-9 text-pretty text-muted-foreground marker:text-primary">
+      <ol className="grid list-decimal gap-2.5 border-t py-4 pr-4 pl-9 text-pretty text-muted-foreground">
         <li>
           {installed ? (
             <span className="inline-flex items-center gap-1.5 text-success">

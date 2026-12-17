@@ -1,19 +1,23 @@
 "use client";
 
-import { RotateCcw, Trash2, X } from "lucide-react";
+import { Download, Info, RotateCcw, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { ConfirmDialog } from "@/components/app/confirm-dialog";
-import { ScreenHeader } from "@/components/app/screen-header";
+import { EmptyState } from "@/components/app/empty-state";
+import { Screen } from "@/components/app/screen";
+import type { Action } from "@/components/ui/action-menu";
 import { Button } from "@/components/ui/button";
-import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import { libraryDb, useLive, type FileEntry } from "@/features/library";
 import { useT } from "@/i18n/client";
 import { deleteForever, restoreFromTrash } from "../library-actions";
+import { useSelection, useSelectionKeys } from "../use-selection";
 import { useFileActions } from "./file-actions";
-import { FileGrid, FileGridSkeleton, SelectionBar } from "./file-grid";
-import { useSelection, useViewMode, ViewToggle } from "./files-screen";
+import { FileList, FileListSkeleton } from "./file-list";
+import { useFileMenu } from "./file-menu";
 import { FileViewer } from "./file-viewer";
+import { useViewMode, ViewToggle } from "./files-screen";
+import { SelectionBar } from "./selection-bar";
 
 async function loadTrash(): Promise<FileEntry[]> {
   const items = await libraryDb()
@@ -26,17 +30,17 @@ export function TrashScreen() {
   const t = useT();
   const { data: items, loading } = useLive("trash", loadTrash, []);
   const [view, setView] = useViewMode();
-  const [viewing, setViewing] = useState<number | null>(null);
-  const [doomed, setDoomed] = useState<FileEntry[] | null>(null);
+  const [viewing, setViewing] = useState<string | null>(null);
+  const [doomed, setDoomed] = useState<readonly FileEntry[] | null>(null);
   const actions = useFileActions();
   const selection = useSelection(items);
+  useSelectionKeys(selection, setDoomed);
 
   const restore = async (entries: readonly FileEntry[]) => {
     await restoreFromTrash(entries.map((e) => e.id));
     toast.success(t("trash.restored", { count: entries.length }));
     selection.clear();
   };
-
   const remove = async () => {
     if (!doomed) return;
     try {
@@ -50,95 +54,80 @@ export function TrashScreen() {
     }
   };
 
+  const restoreAction = (entries: readonly FileEntry[]): Action => ({
+    key: "restore",
+    label: t("trash.restore"),
+    icon: RotateCcw,
+    onSelect: () => void restore(entries),
+  });
+  const deleteAction = (entries: readonly FileEntry[]): Action => ({
+    key: "delete",
+    label: t("trash.delete"),
+    icon: Trash2,
+    destructive: true,
+    divide: true,
+    onSelect: () => setDoomed(entries),
+  });
+  const entryActions = (entry: FileEntry): Action[] => [
+    restoreAction([entry]),
+    {
+      key: "download",
+      label: t("files.download"),
+      icon: Download,
+      onSelect: () => actions.download([entry]),
+    },
+    { key: "info", label: t("files.info"), icon: Info, onSelect: () => actions.info(entry) },
+    deleteAction([entry]),
+  ];
+  const menu = useFileMenu(entryActions, (entry) => selection.toggle(entry.id));
+  const empty = !loading && items.length === 0;
+
   return (
-    <div className="mx-auto max-w-7xl">
-      <ScreenHeader
-        title={t("trash.title")}
-        sub={t("trash.sub")}
-        actions={
+    <Screen
+      title={t("trash.title")}
+      {...(empty ? {} : { sub: t("trash.sub") })}
+      actions={
+        empty ? undefined : (
           <>
-            <ViewToggle view={view} onChange={setView} />
-            {items.length ? (
-              <Button variant="destructive" size="sm" onClick={() => setDoomed(items)}>
-                <Trash2 aria-hidden="true" />
-                {t("trash.emptyAll")}
-              </Button>
-            ) : null}
+            <Button
+              variant="ghost"
+              className="text-destructive hover:bg-destructive/10 hover:text-destructive"
+              onClick={() => setDoomed(items)}
+            >
+              {t("trash.emptyAll")}
+            </Button>
+            <div className="hidden md:block">
+              <ViewToggle view={view} onChange={setView} />
+            </div>
           </>
-        }
-      />
-
-      <SelectionBar
-        count={selection.selected.size}
-        onClear={selection.clear}
-        onSelectAll={selection.selectAll}
-      >
-        <Button size="sm" variant="ghost" onClick={() => void restore(selection.entries)}>
-          <RotateCcw aria-hidden="true" />
-          {t("trash.restore")}
-        </Button>
-        <Button
-          size="sm"
-          variant="ghost"
-          className="text-destructive"
-          onClick={() => setDoomed(selection.entries)}
-        >
-          <Trash2 aria-hidden="true" />
-          {t("trash.delete")}
-        </Button>
-        <Button
-          size="icon-sm"
-          variant="ghost"
-          onClick={selection.clear}
-          aria-label={t("files.clearSelection")}
-        >
-          <X aria-hidden="true" />
-        </Button>
-      </SelectionBar>
-
+        )
+      }
+    >
       {loading ? (
-        <FileGridSkeleton view={view} count={6} />
-      ) : items.length === 0 ? (
-        <p className="rounded-xl border border-dashed p-12 text-center text-muted-foreground">
-          {t("trash.empty")}
-        </p>
+        <FileListSkeleton view={view} count={6} />
+      ) : empty ? (
+        <EmptyState title={t("trash.empty")} body={t("trash.emptyBody")} />
       ) : (
-        <FileGrid
+        <FileList
           items={items}
           view={view}
-          selected={selection.selected}
-          onToggle={selection.toggle}
-          onOpen={setViewing}
-          actions={{
-            download: actions.download,
-            share: actions.share,
-            info: actions.info,
-            extra: (entry) => (
-              <>
-                <DropdownMenuItem onClick={() => void restore([entry])}>
-                  <RotateCcw aria-hidden="true" />
-                  {t("trash.restore")}
-                </DropdownMenuItem>
-                <DropdownMenuItem variant="destructive" onClick={() => setDoomed([entry])}>
-                  <Trash2 aria-hidden="true" />
-                  {t("trash.delete")}
-                </DropdownMenuItem>
-              </>
-            ),
-          }}
+          selection={selection}
+          onOpen={(entry) => setViewing(entry.id)}
+          onMenu={menu.open}
         />
       )}
 
+      <SelectionBar
+        selection={selection}
+        actions={[restoreAction(selection.entries), deleteAction(selection.entries)]}
+      />
+      {menu.menu}
       <FileViewer
         items={items}
-        index={viewing}
-        onIndexChange={setViewing}
-        onClose={() => setViewing(null)}
-        actions={{
-          onDownload: (e) => actions.download([e]),
-          onShare: (e) => actions.share([e]),
-          onInfo: actions.info,
-        }}
+        viewing={viewing}
+        onView={setViewing}
+        toolsFor={entryActions}
+        onDownload={(entry) => actions.download([entry])}
       />
       {actions.dialogs}
       <ConfirmDialog
@@ -151,6 +140,6 @@ export function TrashScreen() {
         destructive
         onConfirm={remove}
       />
-    </div>
+    </Screen>
   );
 }

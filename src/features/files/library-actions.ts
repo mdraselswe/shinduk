@@ -1,6 +1,6 @@
 "use client";
 
-import { libraryDb, logActivity, markDirty, type FileEntry } from "@/features/library";
+import { libraryDb, logActivity, markDirty } from "@/features/library";
 import { telegram } from "@/infrastructure/telegram";
 
 /** Changes to the library made from the browser: favourites, trash, restore, delete for good. */
@@ -73,26 +73,4 @@ export async function deleteForever(ids: readonly string[]): Promise<{ deleted: 
   await logActivity({ kind: "delete", text: "delete", count: doomed.length });
   await markDirty();
   return { deleted: doomed.length, kept };
-}
-
-export interface LibraryStats {
-  files: number;
-  bytes: number;
-  media: number;
-  lastUpload: number | null;
-}
-
-export async function libraryStats(): Promise<LibraryStats> {
-  let files = 0;
-  let bytes = 0;
-  let media = 0;
-  let lastUpload: number | null = null;
-  await libraryDb().files.each((f: FileEntry) => {
-    if (f.trashedAt || f.vault) return;
-    files += 1;
-    bytes += f.size;
-    if (f.kind === "photo" || f.kind === "video") media += 1;
-    if (lastUpload === null || f.uploadedAt > lastUpload) lastUpload = f.uploadedAt;
-  });
-  return { files, bytes, media, lastUpload };
 }

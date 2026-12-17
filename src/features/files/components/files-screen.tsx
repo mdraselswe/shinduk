@@ -3,25 +3,26 @@
 import {
   ChevronRight,
   CloudUpload,
-  Download,
   FolderDown,
   LayoutGrid,
   List,
+  ListFilter,
   Search,
-  Share2,
   Star,
-  Trash2,
   X,
 } from "lucide-react";
+import type { Route } from "next";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useState } from "react";
+import { useDeferredValue, useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react";
 import { EmptyState } from "@/components/app/empty-state";
-import { ScreenHeader } from "@/components/app/screen-header";
+import { Screen } from "@/components/app/screen";
 import { EmptyBox } from "@/components/illustrations/empty-box";
 import { Button } from "@/components/ui/button";
 import { ButtonLink } from "@/components/ui/button-link";
-import { Input } from "@/components/ui/input";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Chip, ChipRow } from "@/components/ui/chip";
+import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { Segmented } from "@/components/ui/segmented";
 import { ROUTES } from "@/config/routes";
 import {
   FILE_KINDS,
@@ -29,59 +30,33 @@ import {
   listFolder,
   useLive,
   type FileEntry,
-  type FileKind,
+  type FolderSummary,
   type Source,
 } from "@/features/library";
+import { usePhone } from "@/hooks/use-media";
+import { useNow } from "@/hooks/use-relative-time";
 import { useLocale, useT } from "@/i18n/client";
 import { localeHref } from "@/lib/locale-href";
 import { readStorage, writeStorage } from "@/lib/storage";
-import { useNow } from "@/hooks/use-relative-time";
 import { cn } from "@/lib/utils";
-import type { Route } from "next";
 import { AGE_FILTERS, matchesFilters, SIZE_FILTERS, type AgeFilter, type SizeFilter } from "../filters";
-import { setFavorite } from "../library-actions";
+import { SORT_KEYS, sortFiles, type Sort } from "../sort";
+import { useSelection, useSelectionKeys } from "../use-selection";
 import { useFileActions } from "./file-actions";
-import { FileGrid, FileGridSkeleton, FolderTiles, SelectionBar, type ViewMode } from "./file-grid";
+import { FileList, FileListSkeleton, FolderList, type ViewMode } from "./file-list";
+import { useBulkActions, useEntryActions, useFileMenu } from "./file-menu";
 import { FileViewer } from "./file-viewer";
+import { SelectionBar } from "./selection-bar";
 
-type SortKey = "name" | "date" | "size";
 const PAGE = 120;
+const RECENT = 30;
 const VIEW_KEY = "shinduk.view";
-
-export function sortFiles(items: readonly FileEntry[], key: SortKey): FileEntry[] {
-  const copy = [...items];
-  if (key === "name")
-    copy.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: "base" }));
-  else if (key === "size") copy.sort((a, b) => b.size - a.size);
-  else copy.sort((a, b) => b.date - a.date);
-  return copy;
-}
-
-export function useSelection(all: readonly FileEntry[]) {
-  const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
-  const live = new Set([...selected].filter((id) => all.some((f) => f.id === id)));
-  return {
-    selected: live,
-    entries: all.filter((f) => live.has(f.id)),
-    toggle: (id: string) =>
-      setSelected((s) => {
-        const next = new Set(s);
-        if (next.has(id)) next.delete(id);
-        else next.add(id);
-        return next;
-      }),
-    clear: () => setSelected(new Set()),
-    selectAll: () => setSelected(new Set(all.map((f) => f.id))),
-  };
-}
+const CHIPS = ["all", "favorites", ...FILE_KINDS] as const;
+type Show = (typeof CHIPS)[number];
 
 export function useViewMode(): [ViewMode, (v: ViewMode) => void] {
   const [view, setView] = useState<ViewMode>(() =>
-    typeof window === "undefined"
-      ? "grid"
-      : readStorage<ViewMode>(VIEW_KEY, "grid") === "list"
-        ? "list"
-        : "grid",
+    readStorage<ViewMode>(VIEW_KEY, "list") === "grid" ? "grid" : "list",
   );
   return [
     view,
@@ -95,23 +70,16 @@ export function useViewMode(): [ViewMode, (v: ViewMode) => void] {
 export function ViewToggle({ view, onChange }: { view: ViewMode; onChange: (v: ViewMode) => void }) {
   const t = useT();
   return (
-    <div className="flex rounded-(--control-radius) border p-0.5">
-      {(["grid", "list"] as const).map((v) => {
-        const Icon = v === "grid" ? LayoutGrid : List;
-        return (
-          <Button
-            key={v}
-            variant={view === v ? "secondary" : "ghost"}
-            size="icon-sm"
-            aria-pressed={view === v}
-            aria-label={t(`files.view.${v}`)}
-            onClick={() => onChange(v)}
-          >
-            <Icon aria-hidden="true" />
-          </Button>
-        );
-      })}
-    </div>
+    <Segmented
+      label={t("files.view")}
+      value={view}
+      onChange={onChange}
+      iconOnly
+      options={[
+        { value: "list", label: t("files.view.list"), icon: List },
+        { value: "grid", label: t("files.view.grid"), icon: LayoutGrid },
+      ]}
+    />
   );
 }
 
@@ -124,10 +92,32 @@ async function loadAll(): Promise<{ files: FileEntry[]; sources: Source[] }> {
   return { files, sources };
 }
 
+/** Every source as a folder, counted in one pass. */
+function sourceFolders(sources: readonly Source[], files: readonly FileEntry[]): FolderSummary[] {
+  const totals = new Map(
+    sources.map((s) => [s.id, { path: s.id, name: s.label, fileCount: 0, totalSize: 0, latest: 0 }]),
+  );
+  for (const f of files) {
+    const own = totals.get(f.sourceId);
+    if (!own) continue;
+    own.fileCount += 1;
+    own.totalSize += f.size;
+    own.latest = Math.max(own.latest, f.modifiedAt);
+  }
+  return [...totals.values()];
+}
+
+interface Filters {
+  age: AgeFilter;
+  size: SizeFilter;
+}
+const NO_FILTERS: Filters = { age: "any", size: "any" };
+
 export function FilesScreen() {
   const t = useT();
   const locale = useLocale();
   const router = useRouter();
+  const phone = usePhone();
   const params = useSearchParams();
   const sourceId = params.get("source") ?? "";
   const path = params.get("path") ?? "";
@@ -135,20 +125,24 @@ export function FilesScreen() {
     "files-screen",
     loadAll,
     { files: [], sources: [] },
-    {
-      tables: ["files", "sources"],
-      throttleMs: 800,
-    },
+    { tables: ["files", "sources"], throttleMs: 800 },
   );
   const [query, setQuery] = useState("");
-  const [kind, setKind] = useState<FileKind | "all" | "favorites">("all");
-  const [sort, setSort] = useState<SortKey>("name");
-  const [age, setAge] = useState<AgeFilter>("any");
-  const [size, setSize] = useState<SizeFilter>("any");
+  const [show, setShow] = useState<Show>(() => CHIPS.find((c) => c === params.get("show")) ?? "all");
+  const [sort, setSort] = useState<Sort>({ key: "name", reverse: false });
+  const [filters, setFilters] = useState<Filters>(NO_FILTERS);
   const [view, setView] = useViewMode();
   const [limit, setLimit] = useState(PAGE);
-  const [viewing, setViewing] = useState<number | null>(null);
+  // `?open=<file id>`: a file found with search opens right away, also when already on this screen.
+  const asked = params.get("open");
+  const [seen, setSeen] = useState(asked);
+  const [viewing, setViewing] = useState<string | null>(asked);
+  if (asked !== seen) {
+    setSeen(asked);
+    if (asked) setViewing(asked);
+  }
   const actions = useFileActions();
+  const now = useNow();
 
   const go = (next: { source?: string; path?: string }) => {
     const search = new URLSearchParams();
@@ -156,290 +150,123 @@ export function FilesScreen() {
     if (next.path) search.set("path", next.path);
     const qs = search.toString();
     setLimit(PAGE);
+    setQuery("");
     router.push(`${localeHref(locale, ROUTES.files)}${qs ? `?${qs}` : ""}` as Route);
   };
 
   const source = data.sources.find((s) => s.id === sourceId);
-  const filtering = age !== "any" || size !== "any";
-  const searching = query.trim().length > 0 || filtering;
-  const q = query.trim().toLowerCase();
-  const now = useNow();
-  const pool = data.files.filter(
-    (f) =>
-      (kind === "all" || (kind === "favorites" ? f.favorite : f.kind === kind)) &&
-      (!q || f.name.toLowerCase().includes(q) || f.path.toLowerCase().includes(q)) &&
-      (!filtering || matchesFilters(f, { age, size }, now)),
-  );
+  const q = useDeferredValue(query.trim().toLowerCase());
+  const filtering = filters.age !== "any" || filters.size !== "any";
+  // Anything that narrows the list looks through every folder below this one.
+  const searching = q.length > 0 || filtering || show !== "all";
+  const atRoot = !source && !searching;
+  const prefix = path ? `${path}/` : "";
 
-  let folders: ReturnType<typeof listFolder>["folders"] = [];
-  let files: FileEntry[];
-  if (searching || kind !== "all") {
-    files = pool.filter((f) => !source || f.sourceId === source.id);
+  let folders: FolderSummary[] = [];
+  let found: FileEntry[];
+  if (searching) {
+    found = data.files.filter(
+      (f) =>
+        (!source || (f.sourceId === source.id && f.path.startsWith(prefix))) &&
+        (show === "all" || (show === "favorites" ? f.favorite : f.kind === show)) &&
+        (!q || f.path.toLowerCase().includes(q)) &&
+        (!filtering || matchesFilters(f, filters, now)),
+    );
   } else if (source) {
     const listing = listFolder(
-      pool.filter((f) => f.sourceId === source.id),
+      data.files.filter((f) => f.sourceId === source.id),
       path,
     );
     folders = listing.folders;
-    files = listing.files;
+    found = listing.files;
   } else {
-    files = [];
+    folders = sourceFolders(data.sources, data.files);
+    found = [];
   }
-  files = sortFiles(files, sort);
+  const files = atRoot
+    ? [...data.files].sort((a, b) => b.uploadedAt - a.uploadedAt).slice(0, RECENT)
+    : sortFiles(found, sort);
   const shown = files.slice(0, limit);
-  const selection = useSelection(shown);
+  const selection = useSelection(files);
+  useSelectionKeys(selection, (entries) => {
+    actions.trash(entries);
+    selection.clear();
+  });
+  const entryActions = useEntryActions(actions);
+  const menu = useFileMenu(entryActions, (entry) => selection.toggle(entry.id));
+  const bulk = useBulkActions(actions, selection);
 
   const crumbs = path ? path.split("/") : [];
-  const showSources = !source && !searching && kind === "all";
+  const title = crumbs.at(-1) ?? source?.label ?? t("files.title");
+  const up = source
+    ? () => go(crumbs.length ? { source: source.id, path: crumbs.slice(0, -1).join("/") } : {})
+    : undefined;
 
-  const rowActions = {
-    download: actions.download,
-    share: actions.share,
-    info: actions.info,
-    trash: actions.trash,
-    favorite: (e: FileEntry) => void setFavorite([e.id], !e.favorite),
+  const downloadFolder = () => {
+    if (!source) return;
+    const inside = data.files.filter((f) => f.sourceId === source.id && f.path.startsWith(prefix));
+    if (inside.length === 0) return;
+    void actions.downloadZip(
+      inside,
+      `${title}.zip`,
+      inside.map((f) => `${title}/${f.path.slice(prefix.length)}`),
+    );
+  };
+  const narrow = (change: () => void) => {
+    change();
+    setLimit(PAGE);
+  };
+  const reset = () => {
+    setQuery("");
+    setShow("all");
+    setFilters(NO_FILTERS);
   };
 
+  const search = <SearchField value={query} onChange={(v) => narrow(() => setQuery(v))} />;
+  const empty = !loading && data.files.length === 0;
+
+  const folderList = (
+    <FolderList
+      view={atRoot ? "grid" : view}
+      folders={folders}
+      onOpen={(p) => (source ? go({ source: source.id, path: p }) : go({ source: p }))}
+    />
+  );
+
   return (
-    <div className="mx-auto max-w-7xl">
-      <ScreenHeader
-        title={t("files.title")}
-        actions={
-          <ButtonLink href={localeHref(locale, ROUTES.upload)} size="sm">
-            <CloudUpload aria-hidden="true" />
-            {t("app.upload")}
-          </ButtonLink>
-        }
-      />
-
-      <div className="mb-4 flex flex-wrap items-center gap-2">
-        <div className="relative min-w-56 flex-1">
-          <Search
-            aria-hidden="true"
-            className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground"
-          />
-          <Input
-            type="search"
-            value={query}
-            onChange={(e) => {
-              setQuery(e.target.value);
-              setLimit(PAGE);
-            }}
-            placeholder={t("files.searchPlaceholder")}
-            aria-label={t("files.searchPlaceholder")}
-            className="pl-9"
-          />
-        </div>
-        <Select
-          items={{ name: t("files.sort.name"), date: t("files.sort.date"), size: t("files.sort.size") }}
-          value={sort}
-          onValueChange={(v) => setSort(v as SortKey)}
-        >
-          <SelectTrigger aria-label={t("files.sort")} className="w-32">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            {(["name", "date", "size"] as const).map((k) => (
-              <SelectItem key={k} value={k}>
-                {t(`files.sort.${k}`)}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-        <Select
-          items={Object.fromEntries(AGE_FILTERS.map((a) => [a, t(`files.age.${a}`)]))}
-          value={age}
-          onValueChange={(v) => {
-            setAge(v as AgeFilter);
-            setLimit(PAGE);
-          }}
-        >
-          <SelectTrigger aria-label={t("files.age")} className="w-36">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            {AGE_FILTERS.map((a) => (
-              <SelectItem key={a} value={a}>
-                {t(`files.age.${a}`)}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-        <Select
-          items={Object.fromEntries(SIZE_FILTERS.map((a) => [a, t(`files.size.${a}`)]))}
-          value={size}
-          onValueChange={(v) => {
-            setSize(v as SizeFilter);
-            setLimit(PAGE);
-          }}
-        >
-          <SelectTrigger aria-label={t("files.size")} className="w-32">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            {SIZE_FILTERS.map((a) => (
-              <SelectItem key={a} value={a}>
-                {t(`files.size.${a}`)}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-        <ViewToggle view={view} onChange={setView} />
-      </div>
-
-      <div
-        role="group"
-        aria-label={t("files.filter")}
-        className="-mx-4 mb-5 flex [scrollbar-width:none] gap-2 overflow-x-auto px-4 pb-1"
-      >
-        {(["all", "favorites", ...FILE_KINDS] as const).map((k) => (
-          <button
-            key={k}
-            type="button"
-            aria-pressed={kind === k}
-            onClick={() => {
-              setKind(k);
-              setLimit(PAGE);
-            }}
-            className={cn(
-              "inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full border px-3 text-sm transition-colors duration-(--motion-fast)",
-              kind === k ? "border-primary bg-primary text-primary-foreground" : "bg-card hover:bg-muted",
-            )}
-          >
-            {k === "favorites" ? <Star aria-hidden="true" className="size-3.5" /> : null}
-            {k === "all"
-              ? t("files.kind.all")
-              : k === "favorites"
-                ? t("files.favorites")
-                : t(`files.kind.${k}`)}
-          </button>
-        ))}
-      </div>
-
-      {!showSources ? (
-        <nav aria-label={t("files.breadcrumb")} className="mb-4 flex flex-wrap items-center gap-1 text-sm">
-          <button
-            type="button"
-            className="rounded px-1.5 py-0.5 text-muted-foreground hover:bg-muted hover:text-foreground"
-            onClick={() => go({})}
-          >
-            {t("files.root")}
-          </button>
-          {source ? (
-            <>
-              <ChevronRight aria-hidden="true" className="size-3.5 text-muted-foreground" />
-              <button
-                type="button"
-                className={cn(
-                  "rounded px-1.5 py-0.5 hover:bg-muted",
-                  crumbs.length ? "text-muted-foreground" : "font-medium",
-                )}
-                onClick={() => go({ source: source.id })}
-                aria-current={crumbs.length ? undefined : "page"}
+    <Screen
+      title={title}
+      {...(up ? { onBack: up } : {})}
+      tools={empty ? undefined : <div className="ml-auto w-full max-w-72">{search}</div>}
+      actions={
+        empty ? undefined : (
+          <>
+            {source && !searching && data.files.length ? (
+              <Button
+                variant="ghost"
+                size="icon"
+                onClick={downloadFolder}
+                aria-label={t("files.downloadFolder")}
+                title={t("files.downloadFolder")}
               >
-                {source.label}
-              </button>
-            </>
-          ) : null}
-          {crumbs.map((c, i) => {
-            const last = i === crumbs.length - 1;
-            return (
-              <span key={`${c}-${String(i)}`} className="contents">
-                <ChevronRight aria-hidden="true" className="size-3.5 text-muted-foreground" />
-                <button
-                  type="button"
-                  className={cn(
-                    "max-w-48 truncate rounded px-1.5 py-0.5 hover:bg-muted",
-                    last ? "font-medium" : "text-muted-foreground",
-                  )}
-                  onClick={() => go({ source: sourceId, path: crumbs.slice(0, i + 1).join("/") })}
-                  aria-current={last ? "page" : undefined}
-                >
-                  {c}
-                </button>
-              </span>
-            );
-          })}
-          {searching || kind !== "all" ? (
-            <span className="ml-2 text-muted-foreground">· {t("files.items", { count: files.length })}</span>
-          ) : null}
-          {source && !searching && kind === "all" ? (
-            <Button
-              size="sm"
-              variant="ghost"
-              className="ml-auto"
-              onClick={() => {
-                const prefix = path ? `${path}/` : "";
-                const inside = data.files.filter(
-                  (f) => f.sourceId === source.id && f.path.startsWith(prefix),
-                );
-                if (inside.length === 0) return;
-                const folder = crumbs[crumbs.length - 1] ?? source.label;
-                void actions.downloadZip(
-                  inside,
-                  `${folder}.zip`,
-                  inside.map((f) => `${folder}/${f.path.slice(prefix.length)}`),
-                );
-              }}
-            >
-              <FolderDown aria-hidden="true" />
-              {t("files.downloadFolder")}
-            </Button>
-          ) : null}
-        </nav>
-      ) : null}
-
-      <SelectionBar
-        count={selection.selected.size}
-        onClear={selection.clear}
-        onSelectAll={selection.selectAll}
-      >
-        <Button size="sm" variant="ghost" onClick={() => actions.download(selection.entries)}>
-          <Download aria-hidden="true" />
-          <span className="max-sm:sr-only">{t("files.download")}</span>
-        </Button>
-        <Button size="sm" variant="ghost" onClick={() => actions.share(selection.entries)}>
-          <Share2 aria-hidden="true" />
-          <span className="max-sm:sr-only">{t("files.share")}</span>
-        </Button>
-        <Button
-          size="sm"
-          variant="ghost"
-          onClick={() =>
-            void setFavorite(
-              selection.entries.map((e) => e.id),
-              true,
-            )
-          }
-        >
-          <Star aria-hidden="true" />
-          <span className="max-sm:sr-only">{t("files.favorite")}</span>
-        </Button>
-        <Button
-          size="sm"
-          variant="ghost"
-          className="text-destructive"
-          onClick={() => {
-            actions.trash(selection.entries);
-            selection.clear();
-          }}
-        >
-          <Trash2 aria-hidden="true" />
-          <span className="max-sm:sr-only">{t("files.trash")}</span>
-        </Button>
-        <Button
-          size="icon-sm"
-          variant="ghost"
-          onClick={selection.clear}
-          aria-label={t("files.clearSelection")}
-        >
-          <X aria-hidden="true" />
-        </Button>
-      </SelectionBar>
-
-      {loading ? (
-        <FileGridSkeleton view={view} />
-      ) : data.files.length === 0 ? (
+                <FolderDown aria-hidden="true" className="size-5.5 md:size-4.5" />
+              </Button>
+            ) : null}
+            <FilterButton active={filtering} phone={phone}>
+              <FilterPanel
+                filters={filters}
+                onFilters={(f) => narrow(() => setFilters(f))}
+                {...(phone ? { sort, onSort: setSort, view, onView: setView } : {})}
+              />
+            </FilterButton>
+            <div className="hidden md:block">
+              <ViewToggle view={view} onChange={setView} />
+            </div>
+          </>
+        )
+      }
+    >
+      {empty ? (
         <EmptyState
           art={<EmptyBox className="text-muted-foreground" />}
           title={t("overview.emptyTitle")}
@@ -447,65 +274,310 @@ export function FilesScreen() {
           action={
             <ButtonLink href={localeHref(locale, ROUTES.upload)}>
               <CloudUpload aria-hidden="true" />
-              {t("overview.addFolder")}
+              {t("overview.startBackup")}
             </ButtonLink>
           }
         />
-      ) : showSources ? (
-        <FolderTiles
-          view={view}
-          folders={data.sources.map((s) => {
-            const own = data.files.filter((f) => f.sourceId === s.id);
-            return {
-              path: s.id,
-              name: s.label,
-              fileCount: own.length,
-              totalSize: own.reduce((n, f) => n + f.size, 0),
-              latest: own.reduce((n, f) => Math.max(n, f.modifiedAt), 0),
-            };
-          })}
-          onOpen={(id) => go({ source: id })}
-        />
       ) : (
         <>
-          <FolderTiles view={view} folders={folders} onOpen={(p) => go({ source: sourceId, path: p })} />
-          {shown.length ? (
-            <FileGrid
-              items={shown}
-              view={view}
-              selected={selection.selected}
-              onToggle={selection.toggle}
-              onOpen={setViewing}
-              actions={rowActions}
-              showPath={searching || kind !== "all"}
+          <div className="mb-3 md:hidden">{search}</div>
+          <ChipRow label={t("files.filter")} className="mb-4">
+            {CHIPS.map((c) => (
+              <Chip
+                key={c}
+                on={show === c}
+                {...(c === "favorites" ? { icon: Star } : {})}
+                onClick={() => narrow(() => setShow(c))}
+              >
+                {c === "favorites" ? t("files.favorites") : t(`files.kind.${c}`)}
+              </Chip>
+            ))}
+          </ChipRow>
+
+          {source ? (
+            <Breadcrumb
+              source={source.label}
+              crumbs={crumbs}
+              onRoot={() => go({})}
+              onSource={() => go({ source: source.id })}
+              onCrumb={(i) => go({ source: source.id, path: crumbs.slice(0, i + 1).join("/") })}
             />
-          ) : folders.length === 0 ? (
-            <p className="py-12 text-center text-muted-foreground">
-              {searching ? t("files.noResults", { query }) : t("files.empty")}
+          ) : null}
+          {searching && !loading ? (
+            <p role="status" className="mb-2 text-[0.8125rem] text-muted-foreground nums">
+              {t("files.items", { count: files.length })}
             </p>
           ) : null}
-          {files.length > shown.length ? (
-            <div className="mt-6 grid justify-items-center">
-              <Button variant="outline" onClick={() => setLimit((l) => l + PAGE)}>
-                {t("files.loadMore")}
-              </Button>
-            </div>
-          ) : null}
+
+          {loading ? (
+            <FileListSkeleton view={view} />
+          ) : (
+            <>
+              {atRoot || shown.length === 0 ? folderList : null}
+              {atRoot && shown.length ? (
+                <h2 className="mb-2 text-sm font-medium text-muted-foreground">{t("overview.recent")}</h2>
+              ) : null}
+              {shown.length ? (
+                <FileList
+                  items={shown}
+                  view={view}
+                  selection={selection}
+                  onOpen={(entry) => setViewing(entry.id)}
+                  onMenu={menu.open}
+                  {...(atRoot ? {} : { sort, onSort: setSort })}
+                  showPath={searching}
+                  lead={atRoot ? null : folderList}
+                />
+              ) : folders.length === 0 ? (
+                <EmptyState
+                  title={searching ? t("files.noMatch") : t("files.empty")}
+                  action={
+                    searching ? (
+                      <Button variant="outline" onClick={reset}>
+                        {t("files.resetFilters")}
+                      </Button>
+                    ) : null
+                  }
+                />
+              ) : null}
+              {files.length > shown.length ? (
+                <LoadMore key={limit} onReach={() => setLimit(limit + PAGE)} />
+              ) : null}
+            </>
+          )}
         </>
       )}
 
+      <SelectionBar selection={selection} actions={bulk} />
+      {menu.menu}
       <FileViewer
-        items={shown}
-        index={viewing}
-        onIndexChange={setViewing}
-        onClose={() => setViewing(null)}
-        actions={{
-          onDownload: (e) => actions.download([e]),
-          onShare: (e) => actions.share([e]),
-          onInfo: actions.info,
-        }}
+        items={files}
+        viewing={viewing}
+        onView={setViewing}
+        toolsFor={entryActions}
+        onDownload={(entry) => actions.download([entry])}
       />
       {actions.dialogs}
+    </Screen>
+  );
+}
+
+/** Adds the next page of rows before the end is reached. */
+function LoadMore({ onReach }: { onReach: () => void }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const reach = useEffectEvent(onReach);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const io = new IntersectionObserver((entries) => entries.some((e) => e.isIntersecting) && reach(), {
+      rootMargin: "900px",
+    });
+    io.observe(el);
+    return () => io.disconnect();
+  }, []);
+  return <div ref={ref} className="h-px" />;
+}
+
+function SearchField({ value, onChange }: { value: string; onChange: (value: string) => void }) {
+  const t = useT();
+  return (
+    <div className="relative">
+      <Search
+        aria-hidden="true"
+        className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground"
+      />
+      <input
+        type="text"
+        enterKeyHint="search"
+        autoComplete="off"
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        placeholder={t("files.searchPlaceholder")}
+        aria-label={t("files.searchPlaceholder")}
+        className="h-(--control-h) w-full rounded-lg bg-muted pr-10 pl-9 text-base transition-shadow duration-(--motion-fast) outline-none placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring md:text-sm"
+      />
+      {value ? (
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          onClick={() => onChange("")}
+          aria-label={t("files.clearSearch")}
+          className="absolute inset-y-0 right-0.5 my-auto text-muted-foreground hover:bg-transparent"
+        >
+          <X aria-hidden="true" />
+        </Button>
+      ) : null}
     </div>
+  );
+}
+
+/** A sheet on a phone, a popover on a desktop; a dot when something is filtered. */
+function FilterButton({ active, phone, children }: { active: boolean; phone: boolean; children: ReactNode }) {
+  const t = useT();
+  const [open, setOpen] = useState(false);
+  const label = t(phone ? "files.sortAndFilter" : "files.filters");
+  const face = (
+    <>
+      <ListFilter aria-hidden="true" className="size-5.5 md:size-4.5" />
+      {active ? (
+        <span aria-hidden="true" className="absolute top-1.5 right-1.5 size-2 rounded-full bg-primary" />
+      ) : null}
+    </>
+  );
+  if (phone) {
+    return (
+      <>
+        <Button
+          variant="ghost"
+          size="icon"
+          aria-label={label}
+          onClick={() => setOpen(true)}
+          className="relative"
+        >
+          {face}
+        </Button>
+        <Dialog open={open} onOpenChange={setOpen}>
+          <DialogContent>
+            <DialogTitle>{label}</DialogTitle>
+            {children}
+          </DialogContent>
+        </Dialog>
+      </>
+    );
+  }
+  return (
+    <Popover>
+      <PopoverTrigger
+        render={
+          <Button variant="ghost" size="icon" aria-label={label} title={label} className="relative">
+            {face}
+          </Button>
+        }
+      />
+      <PopoverContent align="end" aria-label={label} className="w-80 rounded-xl p-4">
+        {children}
+      </PopoverContent>
+    </Popover>
+  );
+}
+
+function FilterPanel({
+  filters,
+  onFilters,
+  sort,
+  onSort,
+  view,
+  onView,
+}: {
+  filters: Filters;
+  onFilters: (f: Filters) => void;
+  sort?: Sort;
+  onSort?: (s: Sort) => void;
+  view?: ViewMode;
+  onView?: (v: ViewMode) => void;
+}) {
+  const t = useT();
+  return (
+    <div className="grid gap-5">
+      {view && onView ? (
+        <Field label={t("files.view")}>
+          <Segmented
+            label={t("files.view")}
+            value={view}
+            onChange={onView}
+            options={[
+              { value: "list", label: t("files.view.listShort"), icon: List },
+              { value: "grid", label: t("files.view.gridShort"), icon: LayoutGrid },
+            ]}
+          />
+        </Field>
+      ) : null}
+      {sort && onSort ? (
+        <Field label={t("files.sort")}>
+          <Segmented
+            label={t("files.sort")}
+            value={sort.key}
+            onChange={(key) => onSort({ key, reverse: false })}
+            options={SORT_KEYS.map((k) => ({ value: k, label: t(`files.sort.${k}`) }))}
+          />
+        </Field>
+      ) : null}
+      <Field label={t("files.age")}>
+        <div role="group" aria-label={t("files.age")} className="flex flex-wrap gap-2">
+          {AGE_FILTERS.map((a) => (
+            <Chip key={a} on={filters.age === a} onClick={() => onFilters({ ...filters, age: a })}>
+              {t(`files.age.${a}`)}
+            </Chip>
+          ))}
+        </div>
+      </Field>
+      <Field label={t("files.size")}>
+        <div role="group" aria-label={t("files.size")} className="flex flex-wrap gap-2">
+          {SIZE_FILTERS.map((s) => (
+            <Chip key={s} on={filters.size === s} onClick={() => onFilters({ ...filters, size: s })}>
+              {t(`files.size.${s}`)}
+            </Chip>
+          ))}
+        </div>
+      </Field>
+    </div>
+  );
+}
+
+function Field({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className="grid gap-2">
+      <p className="text-sm font-medium">{label}</p>
+      {children}
+    </div>
+  );
+}
+
+/** Desktop only: a phone has the back button in the bar. */
+function Breadcrumb({
+  source,
+  crumbs,
+  onRoot,
+  onSource,
+  onCrumb,
+}: {
+  source: string;
+  crumbs: readonly string[];
+  onRoot: () => void;
+  onSource: () => void;
+  onCrumb: (index: number) => void;
+}) {
+  const t = useT();
+  const parts = [
+    { key: "root", label: t("files.root"), go: onRoot },
+    { key: "source", label: source, go: onSource },
+    ...crumbs.map((c, i) => ({ key: `${String(i)}-${c}`, label: c, go: () => onCrumb(i) })),
+  ];
+  return (
+    <nav aria-label={t("files.breadcrumb")} className="mb-3 hidden md:block">
+      <ol className="-ml-1.5 flex flex-wrap items-center gap-0.5 text-[0.8125rem]">
+        {parts.map((p, i) => {
+          const last = i === parts.length - 1;
+          return (
+            <li key={p.key} className="flex min-w-0 items-center gap-0.5">
+              {i > 0 ? (
+                <ChevronRight aria-hidden="true" className="size-3.5 text-muted-foreground/60" />
+              ) : null}
+              <button
+                type="button"
+                onClick={p.go}
+                aria-current={last ? "page" : undefined}
+                className={cn(
+                  "max-w-56 truncate rounded-md px-1.5 py-1 outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring",
+                  last ? "font-medium" : "text-muted-foreground",
+                )}
+              >
+                {p.label}
+              </button>
+            </li>
+          );
+        })}
+      </ol>
+    </nav>
   );
 }

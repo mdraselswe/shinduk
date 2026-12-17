@@ -1,6 +1,6 @@
 "use client";
 
-import { AlertTriangle, Loader2, Ticket } from "lucide-react";
+import { AlertTriangle, Loader2 } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { LogoMark } from "@/components/brand/logo";
 import { Button } from "@/components/ui/button";
@@ -41,9 +41,7 @@ function OpeningScreen({ step }: { step: "finding" | "creating" | "restoring" | 
   const label = step ? t(`app.step.${step}`) : t("app.loading");
   return (
     <Centered>
-      <div className="relative">
-        <LogoMark className="size-16 float" lifted={step === "restoring" || step === "creating"} />
-      </div>
+      <LogoMark className="size-14" lifted={step === "restoring" || step === "creating"} />
       <p role="status" aria-live="polite" className="flex items-center gap-2 text-muted-foreground">
         <Loader2 aria-hidden="true" className="size-4 animate-spin motion-reduce:animate-none" />
         {label}
@@ -57,9 +55,9 @@ function ErrorScreen() {
   const [busy, setBusy] = useState(false);
   return (
     <Centered>
-      <AlertTriangle aria-hidden="true" className="size-10 text-warning" />
+      <AlertTriangle aria-hidden="true" className="size-8 text-muted-foreground" />
       <div className="grid gap-2">
-        <h1 className="font-heading text-2xl font-semibold">{t("app.errorTitle")}</h1>
+        <h1 className="text-2xl font-semibold tracking-[-0.02em] text-balance">{t("app.errorTitle")}</h1>
         <p className="text-muted-foreground">{t("app.errorBody")}</p>
       </div>
       <Button
@@ -79,7 +77,7 @@ function Notice({ kind }: { kind: "unsupported" | "not-configured" }) {
   const t = useT();
   return (
     <Centered>
-      <AlertTriangle aria-hidden="true" className="size-10 text-warning" />
+      <AlertTriangle aria-hidden="true" className="size-8 text-muted-foreground" />
       <p className="text-pretty text-muted-foreground">
         {kind === "unsupported" ? t("app.unsupported") : t("app.notConfigured")}
       </p>
@@ -102,11 +100,9 @@ function InviteScreen({ name }: { name: string }) {
   };
   return (
     <Centered>
-      <span className="inline-flex size-14 items-center justify-center rounded-2xl bg-highlight/15 text-foreground">
-        <Ticket aria-hidden="true" className="size-7" />
-      </span>
+      <LogoMark className="size-12" />
       <div className="grid gap-2">
-        <h1 className="font-heading text-2xl font-semibold">{t("invite.title")}</h1>
+        <h1 className="text-2xl font-semibold tracking-[-0.02em] text-balance">{t("invite.title")}</h1>
         <p className="text-pretty text-muted-foreground">{t("invite.sub")}</p>
         <p className="text-sm text-muted-foreground">{t("invite.signedInAs", { name })}</p>
       </div>

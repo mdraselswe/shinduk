@@ -1,4 +1,3 @@
-import { ShieldCheck } from "lucide-react";
 import { PageShell } from "@/components/layout/page-shell";
 import { site } from "@/config";
 import { ROUTES } from "@/config/routes";
@@ -17,14 +16,11 @@ export default async function PrivacyPage() {
   const { sections } = pickLocale(privacyContent, await getLocale());
   return (
     <PageShell title={t("privacy.title")} sub={t("privacy.sub")}>
-      <div className="grid max-w-3xl gap-6">
+      <div className="grid">
         {sections.map((section) => (
-          <section key={section.title} className="rounded-xl border bg-card p-6 shadow-(--shadow-card)">
-            <h2 className="mb-3 flex items-center gap-2 font-heading text-xl font-semibold">
-              <ShieldCheck aria-hidden="true" className="size-5 text-primary" />
-              {section.title}
-            </h2>
-            <ul className="grid list-disc gap-2 pl-5 text-pretty text-muted-foreground">
+          <section key={section.title} className="grid gap-3 border-t py-8 lg:grid-cols-[1fr_2fr] lg:gap-10">
+            <h2 className="text-lg font-semibold tracking-[-0.01em]">{section.title}</h2>
+            <ul className="grid max-w-2xl gap-3 text-pretty text-muted-foreground">
               {section.points.map((p) => (
                 <li key={p}>{p}</li>
               ))}

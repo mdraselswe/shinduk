@@ -1,72 +1,65 @@
 /**
  * Landing page content, one entry per language (missing ones fall back to the
- * default locale). Icons are mapped to lucide icons in the page.
+ * default locale).
  */
-export type FeatureIcon = "folder" | "timeline" | "share" | "vault" | "copy" | "restore";
-
 export interface HomeContent {
-  hero: { eyebrow: string; title: string; body: string; primaryCta: string; secondaryCta: string };
-  trust: readonly string[];
+  hero: {
+    title: string;
+    body: string;
+    primaryCta: string;
+    secondaryCta: string;
+    note: string;
+    previewAlt: string;
+  };
   featuresTitle: string;
-  features: readonly { icon: FeatureIcon; title: string; body: string }[];
+  features: readonly { title: string; body: string }[];
   howTitle: string;
   steps: readonly string[];
   faqTitle: string;
   faq: readonly { q: string; a: string }[];
   final: { title: string; body: string };
-  disclaimer: string;
 }
 
 export const homeContent: Record<string, HomeContent> = {
   bn: {
     hero: {
-      eyebrow: "প্রাইভেট বেটা · ফ্রি",
-      title: "প্রতিটি ছবি আর ফাইল, নিরাপদে নিজের টেলিগ্রাম ক্লাউডে",
-      body: "আপনার বেছে নেওয়া পিসি আর ফোনের ফোল্ডার শিন্দুক ব্যাকআপ রাখে, ফোল্ডার আর তারিখ ধরে সাজিয়ে রাখে, আর যেকোনো জায়গা থেকে খোলা, ডাউনলোড বা শেয়ার করতে দেয়। আসল কোয়ালিটি। স্টোরেজের কোনো বিল নেই।",
+      title: "ছবি আর ফাইলের ব্যাকআপ, আপনার নিজের টেলিগ্রামে",
+      body: "পিসি আর ফোনের যে ফোল্ডার বেছে দেবেন, শিন্দুক তার ব্যাকআপ রাখে আসল কোয়ালিটিতে, ফোল্ডার আর তারিখ ধরে সাজিয়ে। যেকোনো ডিভাইস থেকে খুলুন, ডাউনলোড করুন, শেয়ার করুন।",
       primaryCta: "ব্যাকআপ শুরু করুন",
       secondaryCta: "কীভাবে প্রাইভেট থাকে",
+      note: "ফ্রি, এখন প্রাইভেট বেটায়। ইনভাইট কোড লাগবে।",
+      previewAlt: "পিসি আর ফোনে শিন্দুক অ্যাপ",
     },
-    trust: [
-      "আপনার টেলিগ্রাম লগইন আপনার ব্রাউজারের বাইরে যায় না",
-      "কোনো বিজ্ঞাপন নেই, কোনো ট্র্যাকার নেই",
-      "আসল কোয়ালিটি, প্রতি ফাইল ২ জিবি পর্যন্ত (প্রিমিয়ামে ৪ জিবি), বড় ফাইল ভাগ করে",
-    ],
-    featuresTitle: "ব্যাকআপ যেমন হওয়া উচিত",
+    featuresTitle: "যা যা করে",
     features: [
       {
-        icon: "folder",
         title: "ফোল্ডার ব্যাকআপ, সবসময় আপডেট",
         body: "পিসির ফোল্ডার একবার বেছে দিন। শিন্দুক মনে রাখে, নতুন আর বদলানো ফাইল আপলোড করে, আগে থাকা ফাইল বাদ দেয়।",
       },
       {
-        icon: "timeline",
-        title: "জীবনের একটা টাইমলাইন",
-        body: "ছবি আর ভিডিও সাজানো থাকে তোলার দিন ধরে — কপির তারিখ না, ক্যামেরার নিজের তথ্য থেকে।",
+        title: "তারিখ ধরে ছবি",
+        body: "ছবি আর ভিডিও সাজানো থাকে তোলার দিন ধরে। তারিখ আসে ক্যামেরার নিজের তথ্য থেকে, কপির তারিখ থেকে না।",
       },
       {
-        icon: "share",
         title: "খুলুন, স্ট্রিম করুন, শেয়ার করুন",
         body: "ছবি, পিডিএফ আর টেক্সট দেখুন। ডাউনলোড চলতে চলতেই ভিডিও চলে। যেকোনো অ্যাপে ফাইল পাঠান, অথবা মেয়াদসহ লিংক বানান।",
       },
       {
-        icon: "vault",
         title: "তালাবদ্ধ ভল্ট",
         body: "প্রাইভেট ফাইল আপলোডের আগেই আপনার ব্রাউজারে এনক্রিপ্ট হয়। টেলিগ্রামও শুধু অর্থহীন ডেটা দেখে। পাসওয়ার্ড ভুলে গেলে রিকভারি কি দিয়ে ঢুকতে পারবেন।",
       },
       {
-        icon: "copy",
         title: "কোনো ডুপ্লিকেট নেই",
         body: "প্রতিটি ফাইলের ফিঙ্গারপ্রিন্ট নেওয়া হয়। তিন ফোল্ডারে একই ছবি থাকলেও রাখা হয় একবার।",
       },
       {
-        icon: "restore",
         title: "যেকোনো ডিভাইসে ফিরে পান",
         body: "নতুন ফোন বা পিসিতে সাইন ইন করলেই ফোল্ডার আর টাইমলাইন ফিরে আসে, আপনার নিজের টেলিগ্রাম থেকে।",
       },
     ],
     howTitle: "কীভাবে কাজ করে",
     steps: [
-      "টেলিগ্রাম দিয়ে সাইন ইন করুন। শিন্দুক একটা প্রাইভেট গ্রুপ বানায় — Shinduk Library — যেটা শুধু আপনি দেখতে পান।",
+      "টেলিগ্রাম দিয়ে সাইন ইন করুন। শিন্দুক Shinduk Library নামে একটা প্রাইভেট গ্রুপ বানায়, যেটা শুধু আপনি দেখতে পান।",
       "পিসির ফোল্ডার, বা ফোনের ছবি আর ফাইল বেছে নিন।",
       "ফাইল আসল কোয়ালিটিতে আপলোড হয়, প্রতিটি ফোল্ডারের জন্য আলাদা টপিকে, পাথ আর তারিখসহ।",
       "যেকোনো ডিভাইস থেকে ফোল্ডার বা তারিখ ধরে দেখুন।",
@@ -94,51 +87,40 @@ export const homeContent: Record<string, HomeContent> = {
         a: "শিন্দুক এখন প্রাইভেট বেটায় আছে। এখন যারা ব্যবহার করছেন, তাদের কারো কাছ থেকে ইনভাইট কোড লাগবে।",
       },
     ],
-    final: { title: "আপনার স্মৃতির জন্য একটা নিরাপদ সিন্দুক", body: "দুই মিনিটে সেটআপ। পিসি আর ফোনে চলে।" },
-    disclaimer: "শিন্দুক একটি স্বাধীন অ্যাপ, টেলিগ্রামের সাথে এর কোনো সম্পর্ক নেই।",
+    final: { title: "দুই মিনিটে শুরু করুন", body: "টেলিগ্রাম দিয়ে সাইন ইন করে প্রথম ফোল্ডার বেছে নিন।" },
   },
   en: {
     hero: {
-      eyebrow: "Private beta · free",
-      title: "Every photo and file, kept safe in your own Telegram cloud",
-      body: "Shinduk backs up the folders you choose from your PC and phone, keeps them organised by folder and by date, and lets you open, download or share anything, anywhere. Original quality. No storage bill.",
-      primaryCta: "Start backing up",
+      title: "Back up your photos and files to your own Telegram",
+      body: "Choose folders on your PC and phone. Shinduk keeps them backed up in original quality, sorted by folder and by date, ready to open, download or share from any device.",
+      primaryCta: "Start a backup",
       secondaryCta: "How it stays private",
+      note: "Free, in private beta. You need an invite code.",
+      previewAlt: "Shinduk on a computer and a phone",
     },
-    trust: [
-      "Your Telegram login never leaves your browser",
-      "No ads, no trackers",
-      "Original quality, up to 2 GB per file (4 GB with Premium), bigger files split",
-    ],
-    featuresTitle: "Everything a backup should be",
+    featuresTitle: "What it does",
     features: [
       {
-        icon: "folder",
-        title: "Folder backup that keeps up",
+        title: "Folders that stay in sync",
         body: "Pick folders on your PC once. Shinduk remembers them, uploads new and changed files, and skips the ones it already has.",
       },
       {
-        icon: "timeline",
-        title: "A timeline of your life",
+        title: "Photos by date",
         body: "Photos and videos are sorted by the day they were taken, read from the camera's own data, not the copy date.",
       },
       {
-        icon: "share",
         title: "Open, stream, share",
         body: "Preview photos, PDFs and text. Videos start playing while they download. Send files to any app, or make a link that expires.",
       },
       {
-        icon: "vault",
         title: "A locked vault",
-        body: "Private files are encrypted in your browser before upload. Even Telegram sees only noise. A recovery key gets you back in if you forget the password.",
+        body: "Private files are encrypted in your browser before upload. Telegram only sees scrambled data. A recovery key gets you back in if you forget the password.",
       },
       {
-        icon: "copy",
         title: "No duplicates",
         body: "Every file is fingerprinted. The same photo in three folders is stored once.",
       },
       {
-        icon: "restore",
         title: "Restores anywhere",
         body: "Sign in on a new phone or PC and your folders and timeline come back, rebuilt from your own Telegram.",
       },
@@ -174,9 +156,8 @@ export const homeContent: Record<string, HomeContent> = {
       },
     ],
     final: {
-      title: "Your memories deserve a safe chest",
-      body: "Set up in two minutes. Works on PC and phone.",
+      title: "Set up in two minutes",
+      body: "Sign in with Telegram and choose your first folder.",
     },
-    disclaimer: "Shinduk is an independent app and is not affiliated with Telegram.",
   },
 };

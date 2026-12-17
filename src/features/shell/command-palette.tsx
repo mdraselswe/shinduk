@@ -1,0 +1,178 @@
+"use client";
+
+import { CornerDownLeft, Search } from "lucide-react";
+import type { Route } from "next";
+import { useRouter } from "next/navigation";
+import { type ReactNode, type RefObject, useDeferredValue, useId, useRef, useState } from "react";
+import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
+import { ROUTES } from "@/config/routes";
+import { FileThumb } from "@/features/files";
+import { formatBytes, libraryDb, useLive, type FileEntry } from "@/features/library";
+import { useFormatter, useLocale, useT } from "@/i18n/client";
+import { localeHref } from "@/lib/locale-href";
+import { cn } from "@/lib/utils";
+import { ALL_NAV } from "./nav";
+
+const MAX_FILES = 12;
+
+interface Hit {
+  key: string;
+  label: string;
+  detail?: string;
+  lead: ReactNode;
+  go: () => void;
+}
+
+/** Newest files whose name or folder contains every word. */
+async function findFiles(query: string): Promise<FileEntry[]> {
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+  if (words.length === 0) return [];
+  return libraryDb()
+    .files.orderBy("date")
+    .reverse()
+    .filter((f) => {
+      if (f.trashedAt || f.vault) return false;
+      const text = f.path.toLowerCase();
+      return words.every((w) => text.includes(w));
+    })
+    .limit(MAX_FILES)
+    .toArray();
+}
+
+export function PaletteDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const t = useT();
+  const input = useRef<HTMLInputElement>(null);
+  return (
+    <Dialog open={open} onOpenChange={(next) => !next && onClose()}>
+      <DialogContent
+        showCloseButton={false}
+        // Typing is the only thing to do here, so a phone opens its keyboard too.
+        initialFocus={input}
+        className="min-h-[70dvh] md:top-[18%] md:min-h-0 md:max-w-xl md:translate-y-0 md:gap-0 md:p-0"
+      >
+        <DialogTitle className="sr-only">{t("palette.open")}</DialogTitle>
+        {open ? <Body input={input} onClose={onClose} /> : null}
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function Body({ input, onClose }: { input: RefObject<HTMLInputElement | null>; onClose: () => void }) {
+  const t = useT();
+  const fmt = useFormatter();
+  const locale = useLocale();
+  const router = useRouter();
+  const id = useId();
+  const [query, setQuery] = useState("");
+  const [at, setAt] = useState(0);
+  const text = useDeferredValue(query.trim());
+  const { data: files, loading } = useLive(`palette:${text}`, () => findFiles(text), []);
+
+  const to = (path: string) => {
+    onClose();
+    router.push(path as Route);
+  };
+  const lower = text.toLowerCase();
+  const hits: Hit[] = [
+    ...ALL_NAV.filter((n) => !lower || t(n.label).toLowerCase().includes(lower)).map((n) => {
+      const Icon = n.icon;
+      return {
+        key: n.href,
+        label: t(n.label),
+        lead: <Icon className="size-4.5 text-muted-foreground" />,
+        go: () => to(localeHref(locale, n.href)),
+      };
+    }),
+    ...(text ? files : []).map((f) => ({
+      key: f.id,
+      label: f.name,
+      detail: `${fmt.date(f.date, { dateStyle: "medium" })}, ${formatBytes(f.size)}`,
+      lead: <FileThumb entry={f} className="size-8 rounded-md" iconClassName="size-4" />,
+      go: () => {
+        const folder = f.path.split("/").slice(0, -1).join("/");
+        const search = new URLSearchParams({ source: f.sourceId, path: folder, open: f.id });
+        to(`${localeHref(locale, ROUTES.files)}?${search.toString()}`);
+      },
+    })),
+  ];
+  const current = Math.min(at, hits.length - 1);
+
+  return (
+    <>
+      <div className="flex items-center gap-3 rounded-lg bg-muted px-3 md:rounded-none md:border-b md:bg-transparent md:px-4">
+        <Search aria-hidden="true" className="size-4.5 shrink-0 text-muted-foreground" />
+        <input
+          ref={input}
+          type="text"
+          role="combobox"
+          aria-expanded="true"
+          aria-controls={`${id}-list`}
+          aria-activedescendant={hits[current] ? `${id}-${String(current)}` : undefined}
+          aria-label={t("palette.placeholder")}
+          placeholder={t("palette.placeholder")}
+          autoComplete="off"
+          enterKeyHint="go"
+          value={query}
+          onChange={(e) => {
+            setQuery(e.target.value);
+            setAt(0);
+          }}
+          onKeyDown={(e) => {
+            const step = e.key === "ArrowDown" ? 1 : e.key === "ArrowUp" ? -1 : 0;
+            if (step && hits.length) {
+              e.preventDefault();
+              const next = (current + step + hits.length) % hits.length;
+              setAt(next);
+              document.getElementById(`${id}-${String(next)}`)?.scrollIntoView({ block: "nearest" });
+            } else if (e.key === "Enter") {
+              e.preventDefault();
+              hits[current]?.go();
+            }
+          }}
+          className="h-11 w-full min-w-0 bg-transparent text-base outline-none placeholder:text-muted-foreground md:h-13 md:text-[0.9375rem]"
+        />
+      </div>
+      <ul
+        id={`${id}-list`}
+        role="listbox"
+        aria-label={t("palette.open")}
+        className="-mx-2 content-start md:mx-0 md:max-h-96 md:overflow-y-auto md:p-1.5"
+      >
+        {hits.map((h, i) => (
+          <li
+            key={h.key}
+            id={`${id}-${String(i)}`}
+            role="option"
+            aria-selected={i === current}
+            onPointerMove={() => i !== current && setAt(i)}
+            onClick={h.go}
+            className={cn(
+              "flex min-h-12 cursor-pointer items-center gap-3 rounded-lg px-2.5 md:min-h-10",
+              i === current && "md:bg-accent",
+            )}
+          >
+            <span aria-hidden="true" className="grid w-8 shrink-0 place-items-center">
+              {h.lead}
+            </span>
+            <span className="min-w-0 flex-1 truncate text-[0.9375rem] md:text-sm">{h.label}</span>
+            {h.detail ? (
+              <span className="shrink-0 text-xs text-muted-foreground nums">{h.detail}</span>
+            ) : null}
+            <CornerDownLeft
+              aria-hidden="true"
+              className={cn(
+                "hidden size-3.5 shrink-0 text-muted-foreground md:block",
+                i !== current && "invisible",
+              )}
+            />
+          </li>
+        ))}
+      </ul>
+      {hits.length === 0 && !loading ? (
+        <p role="status" className="px-4 py-10 text-center text-muted-foreground">
+          {t("files.noResults", { query: text })}
+        </p>
+      ) : null}
+    </>
+  );
+}

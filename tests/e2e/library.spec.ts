@@ -1,0 +1,130 @@
+import AxeBuilder from "@axe-core/playwright";
+import { expect, test, type Page } from "@playwright/test";
+import { site } from "../../src/config/index.ts";
+import { localePath } from "../../src/config/locale.ts";
+import { CATALOGUE } from "../../src/i18n/messages/index.ts";
+import { openDemoLibrary } from "./support/demo-library.ts";
+
+/**
+ * The signed-in app with a demo library (no Telegram): every screen opens on a
+ * phone and a desktop, and the things people do most work.
+ */
+const locale = site.i18n.defaultLocale;
+const url = (route: string, l = locale) => {
+  const p = localePath(l, route);
+  return p.endsWith("/") ? p : `${p}/`;
+};
+const text = (l = locale) => {
+  const messages = CATALOGUE[l];
+  if (!messages) throw new Error(`No messages for ${l}`);
+  return messages;
+};
+const m = text();
+
+const axe = async (page: Page) => {
+  const { violations } = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag22aa"]).analyze();
+  return violations.map((v) => `${v.id}: ${v.help} (${v.nodes[0]?.target.join(" ") ?? ""})`);
+};
+
+const SCREENS = [
+  ["/app", m["app.home"]],
+  ["/app/photos", m["photos.title"]],
+  ["/app/files", m["files.title"]],
+  ["/app/upload", m["upload.title"]],
+  ["/app/vault", m["vault.title"]],
+  ["/app/shares", m["shares.title"]],
+  ["/app/trash", m["trash.title"]],
+  ["/app/settings", m["settings.title"]],
+] as const;
+
+test.describe("library", () => {
+  test.beforeEach(async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await openDemoLibrary(page, { media: 60 });
+  });
+
+  for (const [route, title] of SCREENS) {
+    test(`${route} opens with no accessibility violations`, async ({ page }) => {
+      const errors: string[] = [];
+      page.on("pageerror", (error) => errors.push(error.message));
+      await page.goto(url(route));
+      await expect(page.getByRole("heading", { level: 1, name: title })).toBeVisible();
+      await page.waitForTimeout(600);
+      expect(await axe(page)).toEqual([]);
+      expect(errors).toEqual([]);
+    });
+  }
+
+  test("the app reads in the other language too", async ({ page }) => {
+    const other = site.i18n.locales.find((l) => l !== locale);
+    test.skip(!other, "one language");
+    await page.goto(url("/app", other));
+    await expect(page.locator("html")).toHaveAttribute("lang", other ?? "");
+    await expect(page.getByRole("heading", { level: 1, name: text(other)["app.home"] })).toBeVisible();
+    expect(await axe(page)).toEqual([]);
+  });
+
+  test("moves between screens: tabs on a phone, the sidebar on a desktop", async ({ page, isMobile }) => {
+    await page.goto(url("/app"));
+    const nav = page.getByRole("navigation", { name: m[isMobile ? "nav.mobile" : "app.nav"] });
+    await nav.getByRole("link", { name: m["app.photos"] }).click();
+    await expect(page.getByRole("heading", { level: 1, name: m["photos.title"] })).toBeVisible();
+    if (isMobile) {
+      // What doesn't fit in the tabs is in the More sheet.
+      await nav.getByRole("button", { name: m["app.more"] }).click();
+      await page.getByRole("dialog").getByRole("link", { name: m["app.settings"] }).click();
+    } else {
+      await nav.getByRole("link", { name: m["app.trash"] }).click();
+      await expect(page.getByRole("heading", { level: 1, name: m["trash.title"] })).toBeVisible();
+      await page.goto(url("/app/settings"));
+    }
+    await expect(page.getByRole("heading", { level: 1, name: m["settings.title"] })).toBeVisible();
+  });
+
+  test("a photo opens in the viewer and closes again", async ({ page }) => {
+    await page.goto(url("/app/photos"));
+    await page
+      .getByRole("button", { name: new RegExp(`^${m["files.open"]}`) })
+      .first()
+      .click();
+    const viewer = page.getByRole("dialog");
+    await expect(viewer).toBeVisible();
+    expect(await axe(page)).toEqual([]);
+    await page.keyboard.press("Escape");
+    await expect(viewer).toBeHidden();
+  });
+
+  test("files can be selected and the selection cleared", async ({ page, isMobile }) => {
+    await page.goto(url("/app/files"));
+    const row = page
+      .getByRole("listitem")
+      .filter({ has: page.getByRole("button", { name: /IMG_/ }) })
+      .first();
+    if (isMobile) {
+      // A phone selects from the file's menu (or a long press).
+      await row.getByRole("button", { name: new RegExp(`^${m["common.more"]}`) }).click();
+      await page.getByRole("dialog").getByRole("button", { name: m["files.selectOne"] }).click();
+    } else {
+      await row.hover();
+      await row.getByRole("checkbox").click();
+    }
+    const bar = page.getByRole("toolbar", { name: m["files.selected"].replace("{count}", "1") });
+    // The bar itself has no size: its parts are pinned to the edges of the screen.
+    const clear = bar.getByRole("button", { name: m["files.clearSelection"] }).filter({ visible: true });
+    await expect(clear).toBeVisible();
+    expect(await axe(page)).toEqual([]);
+    await clear.click();
+    await expect(bar).toHaveCount(0);
+  });
+
+  test("search finds a file from anywhere", async ({ page, isMobile }) => {
+    await page.goto(url("/app"));
+    await expect(page.getByRole("heading", { level: 1, name: m["app.home"] })).toBeVisible();
+    if (isMobile) await page.getByRole("button", { name: m["palette.open"] }).click();
+    else await page.keyboard.press("Control+k");
+    const box = page.getByRole("combobox", { name: m["palette.placeholder"] });
+    await box.fill("Passport");
+    await expect(page.getByRole("option", { name: /Passport scan\.pdf/ }).first()).toBeVisible();
+    expect(await axe(page)).toEqual([]);
+  });
+});
