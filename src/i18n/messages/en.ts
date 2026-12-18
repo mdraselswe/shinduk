@@ -615,6 +615,15 @@ export const en = {
   "files.zipTooBig":
     "Too big to ZIP in this browser (over 1.5 GB). Choose fewer files, or use Chrome or Edge on a PC.",
   "files.downloadFolder": "Download folder (ZIP)",
+  "files.rename": "Rename folder",
+  "files.renameLabel": "Folder name",
+  "files.renamed": "Folder renamed",
+  "files.renameNote":
+    "Its files move with it. Telegram's copy is updated in the background, so keep Shinduk open for a while if the folder is big.",
+  "files.renameErr.empty": "Type a name.",
+  "files.renameErr.slash": "A folder name can't contain / or \\.",
+  "files.renameErr.long": "Use 120 characters or fewer.",
+  "files.renameErr.exists": "A folder with this name is already here.",
   "share.zipNote": "The {count} files go in one ZIP.",
   "storage.title": "Storage",
   "storage.total": "{size} in Telegram · {count} files",

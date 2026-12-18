@@ -7,6 +7,8 @@ import {
   LayoutGrid,
   List,
   ListFilter,
+  Loader2,
+  Pencil,
   Search,
   Star,
   X,
@@ -14,13 +16,22 @@ import {
 import type { Route } from "next";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useDeferredValue, useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react";
+import { toast } from "sonner";
 import { EmptyState } from "@/components/app/empty-state";
 import { Screen } from "@/components/app/screen";
 import { EmptyBox } from "@/components/illustrations/empty-box";
 import { Button } from "@/components/ui/button";
 import { ButtonLink } from "@/components/ui/button-link";
 import { Chip, ChipRow } from "@/components/ui/chip";
-import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Segmented } from "@/components/ui/segmented";
 import { ROUTES } from "@/config/routes";
@@ -41,6 +52,7 @@ import { readStorage, writeStorage } from "@/lib/storage";
 import { cn } from "@/lib/utils";
 import { AGE_FILTERS, matchesFilters, SIZE_FILTERS, type AgeFilter, type SizeFilter } from "../filters";
 import { SORT_KEYS, sortFiles, type Sort } from "../sort";
+import { canRenameFolder, folderNameProblem, renameFolder } from "../rename-folder";
 import { useSelection, useSelectionKeys } from "../use-selection";
 import { useFileActions } from "./file-actions";
 import { FileList, FileListSkeleton, FolderList, type ViewMode } from "./file-list";
@@ -144,14 +156,17 @@ export function FilesScreen() {
   const actions = useFileActions();
   const now = useNow();
 
-  const go = (next: { source?: string; path?: string }) => {
+  const [renaming, setRenaming] = useState(false);
+  const go = (next: { source?: string; path?: string }, options: { replace?: boolean } = {}) => {
     const search = new URLSearchParams();
     if (next.source) search.set("source", next.source);
     if (next.path) search.set("path", next.path);
     const qs = search.toString();
     setLimit(PAGE);
     setQuery("");
-    router.push(`${localeHref(locale, ROUTES.files)}${qs ? `?${qs}` : ""}` as Route);
+    const href = `${localeHref(locale, ROUTES.files)}${qs ? `?${qs}` : ""}` as Route;
+    if (options.replace) router.replace(href);
+    else router.push(href);
   };
 
   const source = data.sources.find((s) => s.id === sourceId);
@@ -241,6 +256,17 @@ export function FilesScreen() {
       actions={
         empty ? undefined : (
           <>
+            {source && !searching && canRenameFolder(source, path) ? (
+              <Button
+                variant="ghost"
+                size="icon"
+                onClick={() => setRenaming(true)}
+                aria-label={t("files.rename")}
+                title={t("files.rename")}
+              >
+                <Pencil aria-hidden="true" className="size-5 md:size-4" />
+              </Button>
+            ) : null}
             {source && !searching && data.files.length ? (
               <Button
                 variant="ghost"
@@ -350,6 +376,18 @@ export function FilesScreen() {
 
       <SelectionBar selection={selection} actions={bulk} />
       {menu.menu}
+      {source ? (
+        <RenameFolderDialog
+          open={renaming}
+          onOpenChange={setRenaming}
+          current={title}
+          note={path ? t("files.renameNote") : null}
+          onRename={async (name) => {
+            const to = await renameFolder(source.id, path, name);
+            if (path) go({ source: source.id, path: to }, { replace: true });
+          }}
+        />
+      ) : null}
       <FileViewer
         items={files}
         viewing={viewing}
@@ -579,5 +617,97 @@ function Breadcrumb({
         })}
       </ol>
     </nav>
+  );
+}
+
+function RenameFolderDialog({
+  open,
+  onOpenChange,
+  current,
+  note,
+  onRename,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  current: string;
+  note: string | null;
+  onRename: (name: string) => Promise<void>;
+}) {
+  const t = useT();
+  const [name, setName] = useState(current);
+  const [problem, setProblem] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [wasOpen, setWasOpen] = useState(open);
+  if (open !== wasOpen) {
+    setWasOpen(open);
+    if (open) {
+      setName(current);
+      setProblem(null);
+    }
+  }
+
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const clean = name.trim();
+    if (clean === current) return onOpenChange(false);
+    const local = folderNameProblem(clean);
+    if (local) return setProblem(t(`files.renameErr.${local}`));
+    setBusy(true);
+    try {
+      await onRename(clean);
+      toast.success(t("files.renamed"));
+      onOpenChange(false);
+    } catch (error) {
+      const code = error instanceof Error ? error.message : "";
+      setProblem(
+        code === "exists" || code === "empty" || code === "slash" || code === "long"
+          ? t(`files.renameErr.${code}`)
+          : t("common.error", { error: code }),
+      );
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>{t("files.rename")}</DialogTitle>
+          {note ? <DialogDescription>{note}</DialogDescription> : null}
+        </DialogHeader>
+        <form className="grid gap-4" onSubmit={(e) => void submit(e)}>
+          <div className="grid gap-1.5">
+            <Input
+              autoFocus
+              value={name}
+              maxLength={120}
+              aria-label={t("files.renameLabel")}
+              aria-invalid={problem ? true : undefined}
+              aria-describedby={problem ? "rename-problem" : undefined}
+              onChange={(e) => {
+                setName(e.target.value);
+                setProblem(null);
+              }}
+              onFocus={(e) => e.currentTarget.select()}
+            />
+            {problem ? (
+              <p id="rename-problem" role="alert" className="text-sm text-destructive">
+                {problem}
+              </p>
+            ) : null}
+          </div>
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
+              {t("common.cancel")}
+            </Button>
+            <Button type="submit" disabled={busy || !name.trim()}>
+              {busy ? <Loader2 aria-hidden="true" className="animate-spin" /> : null}
+              {t("common.save")}
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
   );
 }

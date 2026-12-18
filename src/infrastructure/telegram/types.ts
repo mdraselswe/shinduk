@@ -121,6 +121,8 @@ export interface TelegramGateway {
   createForumGroup(title: string, description: string): Promise<number>;
   createTopic(chatId: number, title: string, icon?: number): Promise<number>;
   listTopics(chatId: number): Promise<TgTopic[]>;
+  /** Gives a forum topic a new title (the library group's folder topics). */
+  renameTopic(chatId: number, topicId: number, title: string): Promise<void>;
 
   sendDocument(input: SendDocumentInput): Promise<TgDocument>;
   /** Sends a file to a bot or user by username (share pieces). */

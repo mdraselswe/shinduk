@@ -241,6 +241,11 @@ export function createGateway(options: GatewayOptions): TelegramGateway {
       return topics;
     },
 
+    async renameTopic(chatId, topicId, title) {
+      const tg = await client();
+      await tg.editForumTopic({ chatId, topicId, title });
+    },
+
     async sendDocument(input) {
       const tg = await client();
       const { InputMedia } = await mt();
@@ -290,16 +295,15 @@ export function createGateway(options: GatewayOptions): TelegramGateway {
 
     async editCaption(chatId, messageId, caption) {
       const tg = await client();
-      const msg = await getMessage(chatId, messageId);
-      const media = msg ? asDocument(msg) : null;
-      if (!msg || !media) return;
-      const { InputMedia } = await mt();
-      const edited = await tg.editMessage({
-        chatId,
-        message: messageId,
-        media: InputMedia.document(media.fileId, { caption }),
-      });
-      remember(edited);
+      try {
+        // On a message with a file, the text is its caption; the file itself stays as it is.
+        remember(await tg.editMessage({ chatId, message: messageId, text: caption }));
+      } catch (error) {
+        const { tl } = await mt();
+        // Already this caption (a rename that was half done): nothing to change.
+        if (tl.RpcError.is(error, "MESSAGE_NOT_MODIFIED")) return;
+        throw error;
+      }
     },
 
     async deleteMessages(chatId, messageIds) {

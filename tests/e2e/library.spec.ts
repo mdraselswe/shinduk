@@ -141,4 +141,17 @@ test.describe("library", () => {
     await page.getByRole("button", { name: m["vault.unlock"], exact: true }).click();
     await expect(lock).toBeVisible();
   });
+
+  test("a folder on the phone can be renamed", async ({ page }) => {
+    const year = String(new Date().getUTCFullYear());
+    await page.goto(`${url("/app/files")}?source=phone&path=${year}`);
+    await expect(page.getByRole("heading", { level: 1, name: year })).toBeVisible();
+    await page.getByRole("button", { name: m["files.rename"] }).click();
+    const dialog = page.getByRole("dialog", { name: m["files.rename"] });
+    await dialog.getByRole("textbox", { name: m["files.renameLabel"] }).fill(`Photos ${year}`);
+    expect(await axe(page)).toEqual([]);
+    await dialog.getByRole("button", { name: m["common.save"] }).click();
+    await expect(page.getByRole("heading", { level: 1, name: `Photos ${year}` })).toBeVisible();
+    await expect(page).toHaveURL(/path=Photos/);
+  });
 });

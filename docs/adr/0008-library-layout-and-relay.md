@@ -14,6 +14,8 @@ Files must stay organised (folders and dates), survive a lost device, avoid dupl
 
 **Duplicates.** A quick fingerprint (size + SHA-256 of the first and last 64 KiB) finds candidates; the full SHA-256 decides. A file whose content is already in the library is not uploaded again.
 
+**Renaming folders.** A rename changes the index at once. The renamed files' captions are then edited in the background, one message about every second, so the path in `sk1:` stays true and a rebuild from captions keeps the new names. The waiting list lives in `meta.captionEdits` and survives a restart. A duplicate that shares another file's message keeps that file's caption. A PC backup folder can rename only itself (its topic gets the new title); folders inside it mirror the disk and are renamed on the PC.
+
 **Vault.** A random AES-256 key, stored only wrapped: by a PBKDF2-SHA256 (600 000 iterations) password key and by a random 160-bit recovery key shown once (Crockford base32). Files are encrypted in 1 MiB AES-GCM chunks (format SHK1) before upload.
 
 **Share relay (Cloudflare Worker, free).** The browser encrypts the file with a random key (kept in the link's `#fragment`, never sent anywhere), splits the ciphertext into ≤ 19 MB pieces and sends them to the Shinduk bot with captions `shk-share:<id>:<n>`. The bot's webhook (the Worker) records the bot-side file ids in KV. Recipients' browsers fetch pieces through the Worker (Bot API `getFile`, 20 MB limit) and decrypt locally. Expiry and download limits are enforced with KV TTL and download tickets. The Worker also checks beta invite codes.

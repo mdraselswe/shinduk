@@ -601,6 +601,15 @@ export const bn = {
   "files.zipTooBig":
     "এই ব্রাউজারে ZIP করার জন্য বেশি বড় (১.৫ GB-এর বেশি)। কম ফাইল বাছুন, অথবা পিসিতে Chrome বা Edge ব্যবহার করুন।",
   "files.downloadFolder": "ফোল্ডার ডাউনলোড (ZIP)",
+  "files.rename": "ফোল্ডারের নাম বদলান",
+  "files.renameLabel": "ফোল্ডারের নাম",
+  "files.renamed": "ফোল্ডারের নাম বদলানো হয়েছে",
+  "files.renameNote":
+    "ভেতরের ফাইলগুলোও সাথে যাবে। টেলিগ্রামের কপি পেছনে বদলায়, তাই বড় ফোল্ডার হলে কিছুক্ষণ শিন্দুক খোলা রাখুন।",
+  "files.renameErr.empty": "একটা নাম লিখুন।",
+  "files.renameErr.slash": "ফোল্ডারের নামে / বা \\ রাখা যায় না।",
+  "files.renameErr.long": "১২০ অক্ষরের মধ্যে রাখুন।",
+  "files.renameErr.exists": "এই নামে একটা ফোল্ডার এখানে আগেই আছে।",
   "share.zipNote": "{count}টি ফাইল একটি ZIP-এ যাবে।",
   "storage.title": "স্টোরেজ",
   "storage.total": "টেলিগ্রামে {size} · {count}টা ফাইল",

@@ -72,6 +72,8 @@ export const META = {
   lastPhoneBackupAt: "lastPhoneBackupAt",
   inviteCode: "inviteCode",
   premium: "premium",
+  /** Renamed files whose Telegram captions still carry the old path. */
+  captionEdits: "captionEdits",
 } as const;
 
 export async function getMeta<T>(key: string): Promise<T | undefined> {

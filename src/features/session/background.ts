@@ -1,6 +1,6 @@
 "use client";
 
-import { listenForRangeRequests } from "@/features/files";
+import { listenForRangeRequests, syncCaptions } from "@/features/files";
 import { backupIndex, getMeta, libraryDb, META } from "@/features/library";
 import { folderPermission, scanFolderSource, uploadEngine, watchFolder } from "@/features/uploader";
 import { vaultCipher } from "@/features/vault";
@@ -83,6 +83,11 @@ export function startBackground(): () => void {
     })();
   }, 30_000);
   stops.push(() => clearInterval(backupTimer));
+
+  // Renamed folders: carry the new paths into Telegram's captions (now, then every few minutes).
+  void syncCaptions();
+  const captionTimer = setInterval(() => void syncCaptions(), 5 * 60_000);
+  stops.push(() => clearInterval(captionTimer));
 
   const syncAll = async () => {
     const sources = await libraryDb().sources.where("kind").equals("folder").toArray();
