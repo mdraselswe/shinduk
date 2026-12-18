@@ -1,6 +1,6 @@
 "use client";
 
-import { Check, Copy, KeyRound, Loader2, Pencil, Send, Ticket, Trash2, UserRound, X } from "lucide-react";
+import { Copy, Ellipsis, KeyRound, Loader2, Pencil, Send, Ticket, Trash2, UserRound } from "lucide-react";
 import { useEffect, useState, type FormEvent } from "react";
 import { toast } from "sonner";
 import { ConfirmDialog } from "@/components/app/confirm-dialog";
@@ -9,7 +9,16 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { ActionMenu, type Action } from "@/components/ui/action-menu";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { Segmented } from "@/components/ui/segmented";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useRelativeTime } from "@/hooks/use-relative-time";
 import { useT } from "@/i18n/client";
@@ -37,9 +46,13 @@ export function OwnerInvites() {
   const t = useT();
   const key = useOwnerKey();
 
-  return (
+  return key ? (
+    <InviteManager key={key} ownerKey={key} />
+  ) : (
     <ListGroup title={t("invites.title")} note={t("invites.intro")}>
-      <div className="p-4">{key ? <InviteManager key={key} ownerKey={key} /> : <OwnerKeyForm />}</div>
+      <div className="p-4">
+        <OwnerKeyForm />
+      </div>
     </ListGroup>
   );
 }
@@ -102,31 +115,16 @@ function InviteManager({ ownerKey }: { ownerKey: string }) {
   const t = useT();
   const ago = useRelativeTime();
   const [load, setLoad] = useState<Load>({ state: "loading" });
-  const [count, setCount] = useState<string>("1");
-  const [uses, setUses] = useState<string>("1");
+  const [count, setCount] = useState<(typeof COUNTS)[number]>("1");
+  const [uses, setUses] = useState<(typeof USES)[number]>("1");
   const [note, setNote] = useState("");
   const [creating, setCreating] = useState(false);
   const [fresh, setFresh] = useState<string[]>([]);
   const [revoking, setRevoking] = useState<string | null>(null);
   const [editing, setEditing] = useState<{ code: string; note: string } | null>(null);
   const [savingNote, setSavingNote] = useState(false);
-
-  const saveNote = async (e: FormEvent) => {
-    e.preventDefault();
-    if (!editing) return;
-    setSavingNote(true);
-    try {
-      await updateInviteNote(ownerKey, editing.code, editing.note);
-      setEditing(null);
-      toast.success(t("invites.noteSaved"));
-      await refresh();
-    } catch (error) {
-      if (error instanceof InviteApiError && error.reason === "forbidden") clearOwnerKey();
-      else toast.error(t("invites.loadError"));
-    } finally {
-      setSavingNote(false);
-    }
-  };
+  const [menu, setMenu] = useState<{ invite: InviteInfo; anchor: Element } | null>(null);
+  const [menuOpen, setMenuOpen] = useState(false);
 
   const refresh = async () => {
     try {
@@ -152,6 +150,23 @@ function InviteManager({ ownerKey }: { ownerKey: string }) {
     };
   }, [ownerKey]);
 
+  const saveNote = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!editing) return;
+    setSavingNote(true);
+    try {
+      await updateInviteNote(ownerKey, editing.code, editing.note);
+      setEditing(null);
+      toast.success(t("invites.noteSaved"));
+      await refresh();
+    } catch (error) {
+      if (error instanceof InviteApiError && error.reason === "forbidden") clearOwnerKey();
+      else toast.error(t("invites.loadError"));
+    } finally {
+      setSavingNote(false);
+    }
+  };
+
   const create = async (e: FormEvent) => {
     e.preventDefault();
     setCreating(true);
@@ -175,7 +190,10 @@ function InviteManager({ ownerKey }: { ownerKey: string }) {
     toast.success(t("invites.copied"));
   };
 
-  const send = (code: string) => navigator.share({ text: message(code) }).catch(() => undefined);
+  const canShare = typeof navigator !== "undefined" && typeof navigator.share === "function";
+  /** The phone's share sheet where there is one, else the clipboard. */
+  const send = (code: string) =>
+    canShare ? navigator.share({ text: message(code) }).catch(() => undefined) : copy(code);
 
   const revoke = async (code: string) => {
     try {
@@ -193,220 +211,263 @@ function InviteManager({ ownerKey }: { ownerKey: string }) {
 
   const usesLabel = (n: string) =>
     n === "1" ? t("invites.usesOne") : t("invites.usesMany", { count: Number(n) });
-  const canShare = typeof navigator !== "undefined" && typeof navigator.share === "function";
 
-  const actions = (code: string) => (
-    <div className="flex shrink-0 gap-1">
-      <Button variant="ghost" size="icon-sm" aria-label={t("invites.copy")} onClick={() => void copy(code)}>
-        <Copy aria-hidden="true" />
-      </Button>
-      {canShare ? (
-        <Button variant="ghost" size="icon-sm" aria-label={t("invites.send")} onClick={() => void send(code)}>
-          <Send aria-hidden="true" />
-        </Button>
-      ) : null}
-    </div>
+  const menuActions = (invite: InviteInfo): Action[] => [
+    ...(inviteStatus(invite) === "full"
+      ? []
+      : [
+          { key: "copy", label: t("invites.copy"), icon: Copy, onSelect: () => void copy(invite.code) },
+          ...(canShare
+            ? [{ key: "send", label: t("invites.send"), icon: Send, onSelect: () => void send(invite.code) }]
+            : []),
+        ]),
+    {
+      key: "note",
+      label: t("invites.noteEdit"),
+      icon: Pencil,
+      onSelect: () => setEditing({ code: invite.code, note: invite.note ?? "" }),
+    },
+    {
+      key: "revoke",
+      label: t("invites.revoke"),
+      icon: Trash2,
+      destructive: true,
+      divide: true,
+      onSelect: () => setRevoking(invite.code),
+    },
+  ];
+
+  const moreButton = (invite: InviteInfo) => (
+    <Button
+      variant="ghost"
+      size="icon"
+      className="text-muted-foreground"
+      aria-label={`${t("common.more")}: ${invite.code}`}
+      onClick={(e) => {
+        setMenu({ invite, anchor: e.currentTarget });
+        setMenuOpen(true);
+      }}
+    >
+      <Ellipsis aria-hidden="true" />
+    </Button>
   );
 
+  const invites = load.state === "ready" ? load.invites : [];
+  const ready = invites.filter((i) => inviteStatus(i) !== "full");
+  const used = invites.filter((i) => inviteStatus(i) === "full");
+
   return (
-    <div className="grid gap-5">
-      <form className="grid gap-3 sm:grid-cols-[auto_auto_1fr]" onSubmit={(e) => void create(e)}>
-        <div className="grid gap-1.5">
-          <Label id="invite-count">{t("invites.count")}</Label>
-          <Select
-            items={Object.fromEntries(COUNTS.map((c) => [c, c]))}
-            value={count}
-            onValueChange={(v) => v && setCount(v)}
+    <div className="grid gap-6">
+      <ListGroup title={t("invites.title")} note={t("invites.intro")}>
+        <form className="grid gap-4 p-4" onSubmit={(e) => void create(e)}>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div className="grid gap-1.5">
+              <span className="text-sm font-medium">{t("invites.count")}</span>
+              <Segmented
+                label={t("invites.count")}
+                value={count}
+                options={COUNTS.map((c) => ({ value: c, label: c }))}
+                onChange={setCount}
+                className="nums"
+              />
+            </div>
+            <div className="grid gap-1.5">
+              <span className="text-sm font-medium">{t("invites.uses")}</span>
+              <Segmented
+                label={t("invites.uses")}
+                value={uses}
+                options={USES.map((u) => ({ value: u, label: usesLabel(u) }))}
+                onChange={setUses}
+              />
+            </div>
+          </div>
+          <div className="grid gap-1.5">
+            <Label htmlFor="invite-note">{t("invites.note")}</Label>
+            <Input
+              id="invite-note"
+              value={note}
+              maxLength={200}
+              placeholder={t("invites.notePlaceholder")}
+              onChange={(e) => setNote(e.target.value)}
+            />
+          </div>
+          <Button
+            type="submit"
+            size="lg"
+            disabled={creating}
+            className="w-full sm:w-auto sm:justify-self-start"
           >
-            <SelectTrigger aria-labelledby="invite-count" className="w-24">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {COUNTS.map((c) => (
-                <SelectItem key={c} value={c}>
-                  {c}
-                </SelectItem>
+            {creating ? (
+              <Loader2 aria-hidden="true" className="animate-spin" />
+            ) : (
+              <Ticket aria-hidden="true" />
+            )}
+            {t("invites.create")}
+          </Button>
+        </form>
+        {fresh.length ? (
+          <div className="grid gap-1 bg-tint p-4" aria-live="polite">
+            <p className="text-sm font-medium">{t("invites.created", { count: fresh.length })}</p>
+            <ul className="grid">
+              {fresh.map((code) => (
+                <li key={code} className="flex items-center justify-between gap-2">
+                  <span className="font-mono text-[0.9375rem] whitespace-nowrap select-all">{code}</span>
+                  <Button variant="outline" size="sm" onClick={() => void send(code)}>
+                    {canShare ? <Send aria-hidden="true" /> : <Copy aria-hidden="true" />}
+                    {canShare ? t("invites.share") : t("invites.copyShort")}
+                  </Button>
+                </li>
               ))}
-            </SelectContent>
-          </Select>
-        </div>
-        <div className="grid gap-1.5">
-          <Label id="invite-uses">{t("invites.uses")}</Label>
-          <Select
-            items={Object.fromEntries(USES.map((u) => [u, usesLabel(u)]))}
-            value={uses}
-            onValueChange={(v) => v && setUses(v)}
-          >
-            <SelectTrigger aria-labelledby="invite-uses" className="w-32">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {USES.map((u) => (
-                <SelectItem key={u} value={u}>
-                  {usesLabel(u)}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
-        <div className="grid gap-1.5">
-          <Label htmlFor="invite-note">{t("invites.note")}</Label>
-          <Input
-            id="invite-note"
-            value={note}
-            maxLength={200}
-            placeholder={t("invites.notePlaceholder")}
-            onChange={(e) => setNote(e.target.value)}
-          />
-        </div>
-        <Button type="submit" disabled={creating} className="sm:col-span-3 sm:justify-self-start">
-          {creating ? <Loader2 aria-hidden="true" className="animate-spin" /> : <Ticket aria-hidden="true" />}
-          {t("invites.create")}
-        </Button>
-      </form>
+            </ul>
+          </div>
+        ) : null}
+      </ListGroup>
 
-      {fresh.length ? (
-        <div className="grid gap-2 rounded-lg bg-tint p-3" aria-live="polite">
-          <p className="text-sm font-medium">{t("invites.created", { count: fresh.length })}</p>
-          <ul className="grid gap-1">
-            {fresh.map((code) => (
-              <li key={code} className="flex items-center justify-between gap-2">
-                <span className="font-mono text-sm select-all">{code}</span>
-                {actions(code)}
-              </li>
-            ))}
-          </ul>
-        </div>
-      ) : null}
-
-      <div className="grid gap-2">
-        <h3 className="text-sm font-medium">{t("invites.list")}</h3>
-        {load.state === "loading" ? (
+      {load.state === "loading" ? (
+        <ListGroup title={t("invites.list")}>
           <InviteListSkeleton />
-        ) : load.state === "error" ? (
-          <div className="flex flex-wrap items-center gap-3 text-sm">
+        </ListGroup>
+      ) : load.state === "error" ? (
+        <ListGroup title={t("invites.list")}>
+          <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-sm">
             <span className="text-destructive">{t("invites.loadError")}</span>
             <Button variant="outline" size="sm" onClick={() => void refresh()}>
               {t("invites.retry")}
             </Button>
           </div>
-        ) : load.invites.length === 0 ? (
-          <p className="text-sm text-muted-foreground">{t("invites.empty")}</p>
-        ) : (
-          <ul className="-mx-4 grid divide-y border-y">
-            {load.invites.map((invite) => {
-              const status = inviteStatus(invite);
-              return (
-                <li
-                  key={invite.code}
-                  className="flex flex-wrap items-center gap-x-2 gap-y-1 py-2.5 pr-2 pl-4"
-                >
-                  <div className="grid min-w-0 flex-1 gap-0.5">
-                    <span className="font-mono text-sm">{invite.code}</span>
-                    {editing?.code === invite.code ? (
-                      <form className="flex items-center gap-1" onSubmit={(e) => void saveNote(e)}>
-                        <Input
-                          autoFocus
-                          value={editing.note}
-                          maxLength={200}
-                          aria-label={`${t("invites.note")} ${invite.code}`}
-                          placeholder={t("invites.notePlaceholder")}
-                          onChange={(e) => setEditing({ code: invite.code, note: e.target.value })}
-                          onKeyDown={(e) => {
-                            if (e.key === "Escape") setEditing(null);
-                          }}
-                          className="h-8"
-                        />
-                        <Button
-                          type="submit"
-                          variant="ghost"
-                          size="icon-sm"
-                          disabled={savingNote}
-                          aria-label={t("invites.noteSave")}
-                        >
-                          {savingNote ? (
-                            <Loader2 aria-hidden="true" className="animate-spin" />
-                          ) : (
-                            <Check aria-hidden="true" />
-                          )}
-                        </Button>
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="icon-sm"
-                          aria-label={t("invites.noteCancel")}
-                          onClick={() => setEditing(null)}
-                        >
-                          <X aria-hidden="true" />
-                        </Button>
-                      </form>
-                    ) : (
-                      <span className="flex min-w-0 items-center gap-1 text-xs text-muted-foreground">
-                        <span className="truncate">
-                          {[invite.note, ago(invite.createdAt)].filter(Boolean).join(", ")}
-                        </span>
-                        <Button
-                          variant="ghost"
-                          size="icon-xs"
-                          aria-label={`${t("invites.noteEdit")} ${invite.code}`}
-                          onClick={() => setEditing({ code: invite.code, note: invite.note ?? "" })}
-                        >
-                          <Pencil aria-hidden="true" />
-                        </Button>
+        </ListGroup>
+      ) : invites.length === 0 ? (
+        <ListGroup title={t("invites.list")}>
+          <p className="px-4 py-3.5 text-sm text-muted-foreground">{t("invites.empty")}</p>
+        </ListGroup>
+      ) : (
+        <>
+          {ready.length ? (
+            <ListGroup title={t("invites.ready")}>
+              <ul className="divide-y">
+                {ready.map((invite) => (
+                  <li key={invite.code} className="flex min-h-15 items-center gap-2 py-2 pr-2 pl-4">
+                    <div className="grid min-w-0 flex-1 gap-0.5">
+                      <span className="font-mono text-[0.9375rem] whitespace-nowrap md:text-sm">
+                        {invite.code}
                       </span>
-                    )}
-                  </div>
-                  <Badge
-                    variant={status === "unused" ? "secondary" : status === "full" ? "outline" : "default"}
-                  >
-                    {status === "unused"
-                      ? t("invites.unused")
-                      : invite.maxUses === 1
-                        ? t("invites.full")
-                        : t("invites.usedOf", { uses: invite.uses, max: invite.maxUses })}
-                  </Badge>
-                  {status !== "full" ? actions(invite.code) : null}
-                  <Button
-                    variant="ghost"
-                    size="icon-sm"
-                    aria-label={`${t("invites.revoke")} ${invite.code}`}
-                    onClick={() => setRevoking(invite.code)}
-                  >
-                    <Trash2 aria-hidden="true" />
-                  </Button>
-                  {invite.members.length ? (
-                    <ul className="grid w-full gap-1 border-t pt-2" aria-label={t("invites.members")}>
-                      {invite.members.map((m) => (
-                        <li key={m.id} className="flex flex-wrap items-baseline gap-x-2 text-sm">
-                          <UserRound
-                            aria-hidden="true"
-                            className="size-3.5 shrink-0 self-center text-muted-foreground"
-                          />
-                          <span className="font-medium">
-                            {m.name ?? t("invites.memberUnknown", { id: m.id })}
+                      <span className="truncate text-[0.8125rem] text-muted-foreground md:text-xs">
+                        {[
+                          invite.note,
+                          invite.uses > 0
+                            ? t("invites.usedOf", { uses: invite.uses, max: invite.maxUses })
+                            : invite.maxUses > 1
+                              ? usesLabel(String(invite.maxUses))
+                              : null,
+                          ago(invite.createdAt),
+                        ]
+                          .filter(Boolean)
+                          .join(" · ")}
+                      </span>
+                    </div>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      aria-label={`${canShare ? t("invites.send") : t("invites.copy")}: ${invite.code}`}
+                      onClick={() => void send(invite.code)}
+                    >
+                      {canShare ? <Send aria-hidden="true" /> : <Copy aria-hidden="true" />}
+                      {canShare ? t("invites.share") : t("invites.copyShort")}
+                    </Button>
+                    {moreButton(invite)}
+                  </li>
+                ))}
+              </ul>
+            </ListGroup>
+          ) : null}
+          {used.length ? (
+            <ListGroup title={t("invites.usedList")}>
+              <ul className="divide-y">
+                {used.map((invite) => {
+                  const last = invite.members.at(-1);
+                  return (
+                    <li key={invite.code} className="flex min-h-15 items-center gap-3 py-2 pr-2 pl-4">
+                      <span className="grid size-9 shrink-0 place-items-center rounded-full bg-tint text-primary">
+                        <UserRound aria-hidden="true" className="size-4.5" />
+                      </span>
+                      <div className="grid min-w-0 flex-1 gap-0.5">
+                        <span className="flex min-w-0 items-center gap-2">
+                          <span className="truncate text-[0.9375rem] font-medium md:text-sm">
+                            {invite.members.length
+                              ? invite.members
+                                  .map((m) => m.name ?? t("invites.memberUnknown", { id: m.id }))
+                                  .join(", ")
+                              : t("invites.full")}
                           </span>
-                          {m.username ? <span className="text-muted-foreground">@{m.username}</span> : null}
-                          {isOwner(m.id) ? <Badge variant="secondary">{t("invites.you")}</Badge> : null}
-                          {m.joinedAt ? (
-                            <span className="text-xs text-muted-foreground">
-                              {t("invites.joined", { when: ago(m.joinedAt) })}
-                            </span>
+                          {invite.members.some((m) => isOwner(m.id)) ? (
+                            <Badge variant="secondary">{t("invites.you")}</Badge>
                           ) : null}
-                        </li>
-                      ))}
-                    </ul>
-                  ) : null}
-                </li>
-              );
-            })}
-          </ul>
-        )}
-      </div>
+                        </span>
+                        <span className="truncate text-[0.8125rem] text-muted-foreground md:text-xs">
+                          {[
+                            last?.joinedAt ? t("invites.joined", { when: ago(last.joinedAt) }) : null,
+                            invite.note,
+                            invite.code,
+                          ]
+                            .filter(Boolean)
+                            .join(" · ")}
+                        </span>
+                      </div>
+                      {moreButton(invite)}
+                    </li>
+                  );
+                })}
+              </ul>
+            </ListGroup>
+          ) : null}
+        </>
+      )}
 
-      <Button variant="ghost" size="sm" className="justify-self-start" onClick={clearOwnerKey}>
+      <Button
+        variant="ghost"
+        size="sm"
+        className="justify-self-start text-muted-foreground"
+        onClick={clearOwnerKey}
+      >
         <KeyRound aria-hidden="true" />
         {t("invites.keyForget")}
       </Button>
+
+      <ActionMenu
+        open={menuOpen}
+        onClose={() => setMenuOpen(false)}
+        anchor={menu?.anchor ?? null}
+        title={menu?.invite.code ?? ""}
+        actions={menu ? menuActions(menu.invite) : []}
+      />
+
+      <Dialog open={editing !== null} onOpenChange={(open) => !open && setEditing(null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>{t("invites.noteEdit")}</DialogTitle>
+            <DialogDescription className="font-mono">{editing?.code}</DialogDescription>
+          </DialogHeader>
+          <form className="grid gap-4" onSubmit={(e) => void saveNote(e)}>
+            <Input
+              autoFocus
+              value={editing?.note ?? ""}
+              maxLength={200}
+              aria-label={t("invites.note")}
+              placeholder={t("invites.notePlaceholder")}
+              onChange={(e) => editing && setEditing({ code: editing.code, note: e.target.value })}
+            />
+            <DialogFooter>
+              <Button type="button" variant="outline" onClick={() => setEditing(null)}>
+                {t("invites.noteCancel")}
+              </Button>
+              <Button type="submit" disabled={savingNote}>
+                {savingNote ? <Loader2 aria-hidden="true" className="animate-spin" /> : null}
+                {t("invites.noteSave")}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
 
       <ConfirmDialog
         open={revoking !== null}
@@ -427,14 +488,14 @@ function InviteManager({ ownerKey }: { ownerKey: string }) {
 
 function InviteListSkeleton() {
   return (
-    <ul className="-mx-4 grid divide-y border-y" aria-hidden="true">
+    <ul className="grid divide-y" aria-hidden="true">
       {[0, 1, 2].map((i) => (
-        <li key={i} className="flex items-center gap-3 px-3 py-2.5">
+        <li key={i} className="flex min-h-15 items-center gap-3 px-4 py-2">
           <div className="grid flex-1 gap-1.5">
             <Skeleton className="h-4 w-32" />
             <Skeleton className="h-3 w-24" />
           </div>
-          <Skeleton className="h-5 w-20 rounded-full" />
+          <Skeleton className="h-8 w-20 rounded-(--control-radius)" />
         </li>
       ))}
     </ul>

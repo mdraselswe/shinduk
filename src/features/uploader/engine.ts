@@ -90,6 +90,24 @@ export function pickNext<T extends Pick<QueueItem, "size" | "createdAt">>(
   }
   return best;
 }
+/**
+ * An iPhone hands the page a freshly converted copy each time a photo or video is
+ * picked, so the bytes (and the hash) differ while it is the same picture. Same
+ * name and size on screen, and the same length (video) or date taken (photo): the same media. Pure, for tests.
+ */
+export function sameMedia(
+  a: Pick<FileEntry, "name" | "kind" | "width" | "height" | "duration" | "takenAt">,
+  b: Pick<FileEntry, "name" | "kind" | "width" | "height" | "duration" | "takenAt">,
+): boolean {
+  if (a.kind !== b.kind || (a.kind !== "video" && a.kind !== "photo")) return false;
+  if (a.name.toLowerCase() !== b.name.toLowerCase()) return false;
+  if (!a.width || !a.height || a.width !== b.width || a.height !== b.height) return false;
+  // A converted video may carry the time of conversion, so its length stands in for the date.
+  if (a.kind === "video")
+    return Boolean(a.duration && b.duration && Math.abs(a.duration - b.duration) <= 0.25);
+  return a.takenAt !== null && b.takenAt !== null && Math.abs(a.takenAt - b.takenAt) <= 2000;
+}
+
 const MAX_ATTEMPTS = 6;
 /** An upload that sends nothing for this long is cut and tried again (a phone that slept, a dead socket). */
 export const STALL_MS = 120_000;
@@ -410,6 +428,27 @@ class UploadEngine {
 
       const info = await step(readMediaInfo(file, item.name, kind));
       signal.throwIfAborted();
+
+      // Picked again on a phone: a new copy of something already backed up.
+      if (source.kind === "device") {
+        const facts = { ...info, name: item.name, kind };
+        const again = await db.files
+          .where("sourceId")
+          .equals(item.sourceId)
+          .filter((f) => !f.trashedAt && !f.vault && sameMedia(facts, f))
+          .first();
+        if (again) {
+          await db.queue.update(item.id, {
+            state: "skipped",
+            skipReason: "duplicate",
+            fileId: again.id,
+            blob: undefined,
+            updatedAt: Date.now(),
+          });
+          releaseFile(item.id);
+          return;
+        }
+      }
       const chatId = (await getMeta<number>(META.libraryChatId)) ?? null;
       if (!chatId) throw new Error("library-missing");
       const topicId = await step(withTimeout(ensureSourceTopic(source), CALL_TIMEOUT_MS));

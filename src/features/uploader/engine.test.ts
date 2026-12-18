@@ -3,7 +3,7 @@ import "fake-indexeddb/auto";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type * as library from "@/features/library";
 import { libraryDb, META, setMeta, type QueueItem } from "@/features/library";
-import { READ_PHASE_MS, STALL_MS, uploadEngine } from "./engine";
+import { READ_PHASE_MS, sameMedia, STALL_MS, uploadEngine } from "./engine";
 import { holdFile } from "./picked";
 
 const sendDocument = vi.fn<(input: { signal?: AbortSignal }) => Promise<{ messageId: number }>>();
@@ -201,5 +201,31 @@ describe("upload engine", () => {
     ]);
     uploadEngine.kick();
     await vi.waitFor(async () => expect(await states()).toEqual({ "bad.bin": "failed", "good.jpg": "done" }));
+  });
+});
+
+describe("sameMedia", () => {
+  const video = {
+    name: "IMG_0042.MOV",
+    kind: "video" as const,
+    width: 1920,
+    height: 1080,
+    duration: 12.4,
+    takenAt: 5,
+  };
+  it("knows a video picked again on an iPhone, even with a new date", () => {
+    expect(sameMedia(video, { ...video, name: "img_0042.mov", duration: 12.45, takenAt: 99_999 })).toBe(true);
+  });
+  it("keeps different videos apart", () => {
+    expect(sameMedia(video, { ...video, duration: 30 })).toBe(false);
+    expect(sameMedia(video, { ...video, name: "IMG_0043.MOV" })).toBe(false);
+    expect(sameMedia(video, { ...video, width: 1280 })).toBe(false);
+    expect(sameMedia({ ...video, duration: undefined }, video)).toBe(false);
+  });
+  it("needs the date taken for photos", () => {
+    const photo = { name: "image.jpg", kind: "photo" as const, width: 4032, height: 3024, takenAt: 1000 };
+    expect(sameMedia(photo, { ...photo, takenAt: 1500 })).toBe(true);
+    expect(sameMedia(photo, { ...photo, takenAt: 60_000 })).toBe(false);
+    expect(sameMedia({ ...photo, takenAt: null }, photo)).toBe(false);
   });
 });
