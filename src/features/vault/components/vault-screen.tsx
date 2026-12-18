@@ -55,9 +55,9 @@ import {
   vaultStore,
 } from "../vault-store";
 
+/** Read from the store's snapshot: a bare isVaultUnlocked() call would be cached by the React Compiler. */
 function useUnlocked(): boolean {
-  useSyncExternalStore(vaultStore.subscribe, vaultStore.version, vaultStore.serverVersion);
-  return isVaultUnlocked();
+  return useSyncExternalStore(vaultStore.subscribe, isVaultUnlocked, () => false);
 }
 
 function Panel({ children }: { children: React.ReactNode }) {

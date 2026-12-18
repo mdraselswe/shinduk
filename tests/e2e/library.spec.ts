@@ -127,4 +127,18 @@ test.describe("library", () => {
     await expect(page.getByRole("option", { name: /Passport scan\.pdf/ }).first()).toBeVisible();
     expect(await axe(page)).toEqual([]);
   });
+
+  test("the vault is made, locked and opened again with its password", async ({ page }) => {
+    await page.goto(url("/app/vault"));
+    await page.getByLabel(m["vault.password"], { exact: true }).fill("correct horse 12");
+    await page.getByLabel(m["vault.passwordAgain"]).fill("correct horse 12");
+    await page.getByRole("button", { name: m["vault.create"] }).click();
+    await page.getByText(m["vault.savedConfirm"]).click();
+    await page.getByRole("button", { name: m["vault.done"] }).click();
+    const lock = page.getByRole("button", { name: m["vault.lock"], exact: true });
+    await lock.click();
+    await page.getByLabel(m["vault.password"]).fill("correct horse 12");
+    await page.getByRole("button", { name: m["vault.unlock"], exact: true }).click();
+    await expect(lock).toBeVisible();
+  });
 });
