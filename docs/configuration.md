@@ -29,7 +29,7 @@ More guides: [structure](structure.md) · [design system](design-system.md) · [
 
 ## Languages
 
-Shinduk runs `pnpm locales en bn`: English at `/`, Bangla at `/bn/`. The app remembers a person's choice and opens in it next time (`locale-script.tsx`); old `/en/…` links redirect to the page without the prefix (`public/_redirects`, `.htaccess`). `pnpm locales bn en` → Bangla at `/`, English at `/en/`. `pnpm locales en` → English only (no switcher). Each language needs `src/i18n/messages/<locale>.ts` (registered in `messages/index.ts`) and an entry in each `src/content` file (missing ones fall back to the default language). Details: [ADR 0004](adr/0004-i18n-routing.md).
+Shinduk runs `pnpm locales en bn`: English at `/`, Bangla at `/bn/`. The app remembers a person's choice and opens in it next time (`locale-script.tsx`); old `/en/…` links redirect to the page without the prefix (`public/_redirects`, `.htaccess`). `site.i18n.numbering` names each language's digits (`{ bn: "beng" }`): Safari on iPhone writes Bangla with 0–9 otherwise. Formatters get the tag from `intlLocale()`. `pnpm locales bn en` → Bangla at `/`, English at `/en/`. `pnpm locales en` → English only (no switcher). Each language needs `src/i18n/messages/<locale>.ts` (registered in `messages/index.ts`) and an entry in each `src/content` file (missing ones fall back to the default language). Details: [ADR 0004](adr/0004-i18n-routing.md).
 
 ## How colours flow
 

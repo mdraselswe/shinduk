@@ -84,7 +84,31 @@ function videoInfo(file: Blob): Promise<Omit<MediaInfo, "takenAt">> {
   });
 }
 
-export async function readMediaInfo(file: File | Blob, name: string, kind: FileKind): Promise<MediaInfo> {
+/** Dates, size and thumbnail are nice to have: a file never waits longer than this for them. */
+export const MEDIA_INFO_LIMIT_MS = 30_000;
+
+/**
+ * Best-effort facts about a photo or video. A decoder that never answers (a
+ * phone short of memory, an odd format) costs at most MEDIA_INFO_LIMIT_MS, then
+ * the file uploads without them.
+ */
+export function readMediaInfo(file: File | Blob, name: string, kind: FileKind): Promise<MediaInfo> {
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => resolve({ takenAt: null }), MEDIA_INFO_LIMIT_MS);
+    mediaInfo(file, name, kind).then(
+      (info) => {
+        clearTimeout(timer);
+        resolve(info);
+      },
+      () => {
+        clearTimeout(timer);
+        resolve({ takenAt: null });
+      },
+    );
+  });
+}
+
+async function mediaInfo(file: File | Blob, name: string, kind: FileKind): Promise<MediaInfo> {
   const lower = name.toLowerCase();
   if (kind === "photo") {
     // Decoding a 12-megapixel photo takes the main thread a while: do it in the media worker.

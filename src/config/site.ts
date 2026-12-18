@@ -17,6 +17,7 @@ const site: SiteConfig = {
     locales: ["en", "bn"],
     timeZone: "Asia/Dhaka",
     currency: "BDT",
+    numbering: { bn: "beng" },
   },
   render: "static",
   renderLocked: true,

@@ -52,6 +52,12 @@ export const siteSchema = z.object({
       timeZone: z.string().min(1),
       /** ISO 4217 currency for prices, e.g. "BDT". */
       currency: z.string().length(3),
+      /**
+       * Digits per language, as a Unicode numbering system ("beng", "arab"…).
+       * Browsers disagree on a language's default (Safari on iPhone writes
+       * Bangla with 0–9), so name it to get the same digits everywhere.
+       */
+      numbering: z.record(z.string(), z.string().regex(/^[a-z]{3,8}$/)).default({}),
     })
     .refine((v) => v.locales.includes(v.defaultLocale), "defaultLocale must be one of locales")
     .refine((v) => new Set(v.locales).size === v.locales.length, "locales must not repeat"),

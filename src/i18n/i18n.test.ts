@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_LOCALE, localePath, PREFIXED_LOCALES, splitLocale } from "@/config/locale";
+import { DEFAULT_LOCALE, intlLocale, localePath, PREFIXED_LOCALES, splitLocale } from "@/config/locale";
 import { format, formatter, pickLocale, translator } from "./index";
 import { CATALOGUE } from "./messages";
 
@@ -14,6 +14,12 @@ describe("i18n", () => {
     expect(format(text, { count: 0 }, "en")).toBe("0 files");
     expect(format(text, { count: 12480 }, "en")).toBe("12,480 files");
     expect(format("{count}টি", { count: 12 }, "bn")).toBe("১২টি");
+  });
+
+  it("names the digits so every browser writes the same numbers", () => {
+    expect(intlLocale("bn")).toBe("bn-u-nu-beng");
+    expect(intlLocale("en")).toBe("en");
+    expect(formatter("bn").relative(-5, "minute")).toContain("৫");
   });
 
   it("translates typed keys per locale", () => {

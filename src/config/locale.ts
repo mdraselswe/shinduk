@@ -22,6 +22,15 @@ export const isLocale = (value: string): boolean => LOCALES.includes(value);
 export const localeDir = (locale: string): "ltr" | "rtl" =>
   RTL.has(locale.split("-")[0]?.toLowerCase() ?? "") ? "rtl" : "ltr";
 
+/**
+ * The tag to give Intl formatters: the locale plus its digits from
+ * `site.i18n.numbering` ("bn" → "bn-u-nu-beng"), so every browser writes the same numbers.
+ */
+export function intlLocale(locale: string): string {
+  const numbering = site.i18n.numbering[locale];
+  return numbering ? `${locale}-u-nu-${numbering}` : locale;
+}
+
 /** The language's own name, e.g. "bn" → "বাংলা", "en" → "English". */
 export function localeName(locale: string): string {
   try {

@@ -3,7 +3,16 @@ import { imageInfo } from "./image-thumb";
 import type { MediaInfo } from "./media-info";
 import type { MediaRequest, MediaResponse } from "./media.worker";
 
-/** Talks to the media worker; falls back to the page when workers can't start. */
+/**
+ * Talks to the media worker; falls back to the page when workers can't start.
+ * A worker can also die without a word (a phone runs out of memory on a big
+ * photo): a job that hears nothing for its time limit stops the worker for the
+ * rest of the session, and every waiting job runs on the page instead.
+ */
+
+/** A hash reports every 8 MiB; a thumbnail answers once. Longer than this means the worker is gone. */
+export const HASH_SILENCE_MS = 30_000;
+export const THUMB_LIMIT_MS = 20_000;
 
 type Pending = {
   resolve: (value: unknown) => void;
@@ -32,28 +41,38 @@ function getWorker(): Worker | null {
       if (message.type === "result") job.resolve(message.value);
       else job.reject(new Error(message.message));
     });
-    worker.addEventListener("error", () => {
-      // A worker that can't load: every waiting job (and later ones) runs on the page instead.
-      for (const job of pending.values()) job.reject(new Error("worker-failed"));
-      pending.clear();
-      worker?.terminate();
-      worker = null;
-    });
+    // A worker that can't load: every waiting job (and later ones) runs on the page instead.
+    worker.addEventListener("error", giveUp);
   } catch {
     worker = null;
   }
   return worker;
 }
 
+function giveUp() {
+  for (const job of pending.values()) job.reject(new Error("worker-failed"));
+  pending.clear();
+  worker?.terminate();
+  worker = null;
+}
+
 function ask<T>(
   request: Omit<Extract<MediaRequest, { type: "hash" | "thumb" }>, "id">,
+  silenceMs: number,
   options: { signal?: AbortSignal; onProgress?: (done: number) => void } = {},
 ): Promise<T> | null {
   const w = getWorker();
   if (!w) return null;
   const id = nextId++;
   return new Promise<T>((resolve, reject) => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const listen = () => {
+      clearTimeout(timer);
+      timer = setTimeout(giveUp, silenceMs);
+    };
+    listen();
     const onAbort = () => {
+      clearTimeout(timer);
       pending.delete(id);
       w.postMessage({ id, type: "abort" } satisfies MediaRequest);
       reject(
@@ -66,14 +85,19 @@ function ask<T>(
     options.signal?.addEventListener("abort", onAbort, { once: true });
     pending.set(id, {
       resolve: (value) => {
+        clearTimeout(timer);
         options.signal?.removeEventListener("abort", onAbort);
         resolve(value as T);
       },
       reject: (error) => {
+        clearTimeout(timer);
         options.signal?.removeEventListener("abort", onAbort);
         reject(error);
       },
-      ...(options.onProgress ? { onProgress: options.onProgress } : {}),
+      onProgress: (done) => {
+        listen();
+        options.onProgress?.(done);
+      },
     });
     w.postMessage({ id, ...request } satisfies MediaRequest);
   });
@@ -84,7 +108,7 @@ export async function hashOffThread(
   file: Blob,
   options: { signal?: AbortSignal; onProgress?: (done: number) => void } = {},
 ): Promise<string> {
-  const job = ask<string>({ type: "hash", file }, options);
+  const job = ask<string>({ type: "hash", file }, HASH_SILENCE_MS, options);
   if (!job) return fullHash(file, options);
   try {
     return await job;
@@ -96,11 +120,17 @@ export async function hashOffThread(
 
 /** Size, thumbnail and tint of a photo, in the media worker when it can. */
 export async function imageInfoOffThread(file: Blob): Promise<Omit<MediaInfo, "takenAt">> {
-  const job = ask<Omit<MediaInfo, "takenAt">>({ type: "thumb", file });
+  const job = ask<Omit<MediaInfo, "takenAt">>({ type: "thumb", file }, THUMB_LIMIT_MS);
   if (!job) return imageInfo(file);
   try {
     return await job;
   } catch {
     return imageInfo(file);
   }
+}
+
+/** For tests: forget the worker so the next job starts a new one. */
+export function resetMediaWorker() {
+  giveUp();
+  worker = undefined;
 }

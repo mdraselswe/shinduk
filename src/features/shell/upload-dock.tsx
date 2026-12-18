@@ -7,6 +7,7 @@ import { LogoMark } from "@/components/brand/logo";
 import { Button } from "@/components/ui/button";
 import { ButtonLink } from "@/components/ui/button-link";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
+import { intlLocale } from "@/config/locale";
 import { ROUTES } from "@/config/routes";
 import { formatBytes, libraryDb, useLive } from "@/features/library";
 import { uploadEngine, useUploadEngine } from "@/features/uploader";
@@ -43,7 +44,7 @@ async function summarise(): Promise<QueueSummary> {
 
 function duration(seconds: number, locale: string): string {
   const fmt = (value: number, unit: "hour" | "minute" | "second") =>
-    new Intl.NumberFormat(locale, { style: "unit", unit, unitDisplay: "short" }).format(value);
+    new Intl.NumberFormat(intlLocale(locale), { style: "unit", unit, unitDisplay: "short" }).format(value);
   if (seconds >= 3600)
     return `${fmt(Math.floor(seconds / 3600), "hour")} ${fmt(Math.round((seconds % 3600) / 60), "minute")}`;
   if (seconds >= 60) return fmt(Math.round(seconds / 60), "minute");

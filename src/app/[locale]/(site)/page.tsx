@@ -2,6 +2,7 @@ import { ChevronDown } from "lucide-react";
 import { AppPreview } from "@/components/layout/app-preview";
 import { PageTransition } from "@/components/motion/page-transition";
 import { ButtonLink } from "@/components/ui/button-link";
+import { intlLocale } from "@/config/locale";
 import { ROUTES } from "@/config/routes";
 import { homeContent } from "@/content/home";
 import { pickLocale } from "@/i18n";
@@ -58,7 +59,7 @@ export default async function HomePage() {
             {c.steps.map((step, index) => (
               <li key={step} className="flex gap-5 text-pretty nums">
                 <span aria-hidden="true" className="w-5 shrink-0 font-medium text-primary">
-                  {new Intl.NumberFormat(locale).format(index + 1)}
+                  {new Intl.NumberFormat(intlLocale(locale)).format(index + 1)}
                 </span>
                 {step}
               </li>

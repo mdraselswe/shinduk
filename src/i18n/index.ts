@@ -5,7 +5,7 @@
  * - Anywhere else (tests, metadata with a known locale): `translator(locale)`
  */
 import { site } from "@/config";
-import { DEFAULT_LOCALE, LOCALES } from "@/config/locale";
+import { DEFAULT_LOCALE, intlLocale, LOCALES } from "@/config/locale";
 import { CATALOGUE, type MessageKey, type Messages } from "./messages";
 
 export type TranslateVars = Record<string, string | number>;
@@ -33,7 +33,7 @@ export function format(template: string, vars?: TranslateVars, locale: string = 
       if (one !== undefined && many !== undefined) return value === 1 ? one : many;
       if (typeof value !== "number") return value;
       // "min2": 12,480 gets its comma, 2026 does not.
-      return new Intl.NumberFormat(locale, { useGrouping: "min2" }).format(value);
+      return new Intl.NumberFormat(intlLocale(locale), { useGrouping: "min2" }).format(value);
     },
   );
 }
@@ -49,8 +49,9 @@ export function translator(locale: string): Translate {
 }
 
 /** Number, money and date formatting for a locale, in the site's time zone and currency. */
-export function formatter(locale: string) {
+export function formatter(lang: string) {
   const { timeZone, currency } = site.i18n;
+  const locale = intlLocale(lang);
   return {
     number: (value: number, options?: Intl.NumberFormatOptions) =>
       new Intl.NumberFormat(locale, options).format(value),
