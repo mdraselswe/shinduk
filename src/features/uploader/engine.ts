@@ -2,7 +2,10 @@ import {
   buildCaption,
   effectiveDate,
   ensureSourceTopic,
+  baseName,
+  fileAtDiskPath,
   kindOf,
+  placeDiskFile,
   libraryDb,
   logActivity,
   markDirty,
@@ -467,12 +470,15 @@ class UploadEngine {
       this.checkFloodHold();
 
       // Same path, same content: nothing to do.
+      // A PC folder is matched by where its files are on the disk (a moved file keeps that in originPath).
       const atPath = (path: string) =>
-        db.files
-          .where("[sourceId+path]")
-          .equals([item.sourceId, path])
-          .filter((f) => !f.trashedAt)
-          .first();
+        source.kind === "folder"
+          ? fileAtDiskPath(item.sourceId, path)
+          : db.files
+              .where("[sourceId+path]")
+              .equals([item.sourceId, path])
+              .filter((f) => !f.trashedAt)
+              .first();
       let path = item.path;
       let samePath = await atPath(path);
       if (samePath?.hash === hash) {
@@ -499,6 +505,10 @@ class UploadEngine {
         }
       }
 
+      // In a PC folder: a new version stays where its file was moved to; a new file never takes a moved file's place.
+      const placed = source.kind === "folder" ? await placeDiskFile(item.sourceId, path, samePath) : { path };
+      path = placed.path;
+      const origin = placed.originPath ? { originPath: placed.originPath } : {};
       const kind = kindOf(item.name, file.type);
       const mime = mimeOf(item.name, file.type);
       const now = Date.now();
@@ -519,7 +529,9 @@ class UploadEngine {
           id,
           sourceId: item.sourceId,
           path,
-          name: item.name,
+          // Set or cleared: never the twin's own.
+          originPath: placed.originPath,
+          name: placed.originPath ? baseName(path) : item.name,
           modifiedAt: item.lastModified,
           date: effectiveDate({ takenAt: twin.takenAt, modifiedAt: item.lastModified }),
           uploadedAt: now,
@@ -635,7 +647,8 @@ class UploadEngine {
         id,
         sourceId: item.sourceId,
         path: storedName,
-        name: vault ? await vault.encryptName(item.name) : item.name,
+        ...origin,
+        name: vault ? await vault.encryptName(item.name) : placed.originPath ? baseName(path) : item.name,
         size: file.size,
         mime,
         kind,

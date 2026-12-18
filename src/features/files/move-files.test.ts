@@ -74,11 +74,11 @@ describe("planMove", () => {
 });
 
 describe("rules", () => {
-  it("moves inside phone picks and linked chats, never the vault or a PC folder (yet)", () => {
+  it("moves inside phone picks, PC folders and linked chats, never the vault", () => {
     expect(canMoveIn({ kind: "device" })).toBe(true);
     expect(canMoveIn({ kind: "linked" })).toBe(true);
     expect(canMoveIn({ kind: "vault" })).toBe(false);
-    expect(canMoveIn({ kind: "folder" })).toBe(false);
+    expect(canMoveIn({ kind: "folder" })).toBe(true);
     expect(canMoveIn(undefined)).toBe(false);
   });
 
@@ -135,7 +135,7 @@ describe("moveFiles", () => {
     expect((await db.files.get("A/x.jpg"))?.path).toBe("A/x (2).jpg");
   });
 
-  it("refuses the vault and PC folders", async () => {
+  it("refuses the vault", async () => {
     const db = await library("vault");
     await db.files.put(file("a.jpg", { vault: true }));
     await expect(moveFiles("s", ["a.jpg"], "B")).rejects.toThrow("not-allowed");

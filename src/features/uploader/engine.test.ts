@@ -226,6 +226,54 @@ describe("upload engine", () => {
     ]);
   });
 
+  it("puts a changed PC file where its old version was moved to, and never on a moved file's place", async () => {
+    const db = await openLibrary();
+    sendDocument.mockImplementation(uploaded);
+    await db.sources.put({
+      id: "pc",
+      kind: "folder",
+      label: "Pictures",
+      topicId: 8,
+      createdAt: 0,
+      lastScanAt: null,
+      autoSync: false,
+      excludes: [],
+    });
+    const old = {
+      sourceId: "pc",
+      size: 1,
+      mime: "image/jpeg",
+      kind: "photo" as const,
+      modifiedAt: 1,
+      takenAt: null,
+      date: 1,
+      hash: "old",
+      quick: "old",
+      parts: [{ chatId: 100, messageId: 999, size: 1 }],
+      vault: false,
+      uploadedAt: 1,
+      trashedAt: null,
+      favorite: false,
+    };
+    // a.jpg was moved to Best/ in Shinduk; it is still a.jpg on the PC.
+    await db.files.put({ ...old, id: "moved", path: "Best/a.jpg", originPath: "a.jpg", name: "a.jpg" });
+    // The PC's a.jpg changed, and a new Best/a.jpg appeared on the PC.
+    await db.queue.bulkPut([
+      item("changed", { sourceId: "pc", path: "a.jpg", name: "a.jpg", replaces: "a.jpg" }),
+      item("fresh", { sourceId: "pc", path: "Best/a.jpg", name: "a.jpg" }),
+    ]);
+    uploadEngine.kick();
+    await vi.waitFor(async () => expect(await states()).toEqual({ changed: "done", fresh: "done" }));
+
+    const files = await db.files.toArray();
+    const live = files.filter((f) => !f.trashedAt).map((f) => [f.path, f.originPath ?? null]);
+    expect(live.sort()).toEqual([
+      ["Best/a (2).jpg", "Best/a.jpg"],
+      ["Best/a.jpg", "a.jpg"],
+    ]);
+    expect((await db.files.get("moved"))?.trashedAt).toBeTruthy();
+  });
+
   it("keeps going after one file fails", async () => {
     const db = await openLibrary();
     sendDocument.mockRejectedValueOnce(new Error("FILE_PARTS_INVALID"));

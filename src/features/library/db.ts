@@ -48,7 +48,12 @@ export class LibraryDb extends Dexie {
     });
     this.version(2).stores({ shares: "id, createdAt, expiresAt" });
     this.version(3).stores({ faces: "id, fileId, personId", people: "id, faces", faceScans: "fileId" });
-    this.version(4).stores({ albums: "id, updatedAt", albumItems: "[albumId+fileId], albumId, fileId" });
+    this.version(4).stores({
+      files:
+        "id, sourceId, [sourceId+path], [sourceId+originPath], hash, quick, kind, date, size, uploadedAt, trashedAt, favorite, vault",
+      albums: "id, updatedAt",
+      albumItems: "[albumId+fileId], albumId, fileId",
+    });
   }
 }
 

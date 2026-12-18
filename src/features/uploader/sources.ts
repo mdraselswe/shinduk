@@ -1,4 +1,4 @@
-import { kindOf, libraryDb, logActivity, type QueueItem, type Source } from "@/features/library";
+import { diskPathOf, kindOf, libraryDb, logActivity, type QueueItem, type Source } from "@/features/library";
 import { compileExcludes, DEFAULT_EXCLUDES } from "./exclude";
 import { quickFingerprint } from "./hashing";
 import { mapLimit, yieldToMain } from "@/lib/concurrency";
@@ -248,7 +248,8 @@ export async function scanFolderSource(
     .where("sourceId")
     .equals(sourceId)
     .each((f) => {
-      if (!f.trashedAt) known.set(f.path, { size: f.size, modifiedAt: f.modifiedAt });
+      // A file moved in Shinduk is still at its old place on the disk (ADR 0010).
+      if (!f.trashedAt) known.set(diskPathOf(f), { size: f.size, modifiedAt: f.modifiedAt });
     });
   const pending = new Set<string>();
   await db.queue

@@ -44,42 +44,46 @@ test.beforeEach(async ({ page }) => {
   await openDemoLibrary(page, { media: 30 });
 });
 
-test("a phone photo moves to a new folder, and back with Undo", async ({ page, isMobile }) => {
-  // f1 is a phone pick (f0 is in the PC's Pictures folder, which can't move yet).
-  const from = await pathOf(page, "f1");
-  const dir = from.split("/").slice(0, -1).join("/");
-  const name = from.split("/").at(-1) ?? "";
-  await page.goto(`${url("/app/files")}?source=phone&path=${encodeURIComponent(dir)}`);
-  const row = page.getByRole("listitem").filter({ has: page.getByRole("button", { name }) });
-  if (isMobile) {
-    await row.getByRole("button", { name: new RegExp(`^${m["common.more"]}`) }).click();
-    await page.getByRole("dialog").getByRole("button", { name: m["files.selectOne"] }).click();
-  } else {
-    await row.hover();
-    await row.getByRole("checkbox").click();
-  }
-  const bar = page.getByRole("toolbar", { name: m["files.selected"].replace("{count}", "1") });
-  await bar
-    .getByRole("button", { name: m["files.moveShort"], exact: true })
-    .filter({ visible: true })
-    .click();
+// f1 is a phone pick; f0 is in the PC's Pictures folder (it stays put on the PC: originPath).
+for (const [source, id] of [
+  ["phone", "f1"],
+  ["pictures", "f0"],
+] as const)
+  test(`a ${source} photo moves to a new folder, and back with Undo`, async ({ page, isMobile }) => {
+    const from = await pathOf(page, id);
+    const dir = from.split("/").slice(0, -1).join("/");
+    const name = from.split("/").at(-1) ?? "";
+    await page.goto(`${url("/app/files")}?source=${source}&path=${encodeURIComponent(dir)}`);
+    const row = page.getByRole("listitem").filter({ has: page.getByRole("button", { name }) });
+    if (isMobile) {
+      await row.getByRole("button", { name: new RegExp(`^${m["common.more"]}`) }).click();
+      await page.getByRole("dialog").getByRole("button", { name: m["files.selectOne"] }).click();
+    } else {
+      await row.hover();
+      await row.getByRole("checkbox").click();
+    }
+    const bar = page.getByRole("toolbar", { name: m["files.selected"].replace("{count}", "1") });
+    await bar
+      .getByRole("button", { name: m["files.moveShort"], exact: true })
+      .filter({ visible: true })
+      .click();
 
-  const dialog = page.getByRole("dialog", {
-    name: m["files.moveTitle"].replace("{count} {count|item|items}", "1 item"),
+    const dialog = page.getByRole("dialog", {
+      name: m["files.moveTitle"].replace("{count} {count|item|items}", "1 item"),
+    });
+    await dialog.getByRole("button", { name: m["files.newFolder"] }).click();
+    await dialog.getByRole("textbox").fill("Trip");
+    await dialog.getByRole("button", { name: m["files.newFolderAdd"], exact: true }).click();
+    await expect(dialog.getByRole("button", { name: "Trip", exact: true })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    expect(await axe(page)).toEqual([]);
+    await dialog.getByRole("button", { name: m["files.moveHere"] }).click();
+
+    await expect(row).toHaveCount(0);
+    await expect.poll(() => pathOf(page, id)).toBe(`Trip/${name}`);
+    await page.getByRole("button", { name: m["files.undo"], exact: true }).click();
+    await expect.poll(() => pathOf(page, id)).toBe(from);
+    await expect(row).toHaveCount(1);
   });
-  await dialog.getByRole("button", { name: m["files.newFolder"] }).click();
-  await dialog.getByRole("textbox").fill("Trip");
-  await dialog.getByRole("button", { name: m["files.newFolderAdd"], exact: true }).click();
-  await expect(dialog.getByRole("button", { name: "Trip", exact: true })).toHaveAttribute(
-    "aria-pressed",
-    "true",
-  );
-  expect(await axe(page)).toEqual([]);
-  await dialog.getByRole("button", { name: m["files.moveHere"] }).click();
-
-  await expect(row).toHaveCount(0);
-  await expect.poll(() => pathOf(page, "f1")).toBe(`Trip/${name}`);
-  await page.getByRole("button", { name: m["files.undo"], exact: true }).click();
-  await expect.poll(() => pathOf(page, "f1")).toBe(from);
-  await expect(row).toHaveCount(1);
-});

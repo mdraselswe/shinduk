@@ -1,4 +1,4 @@
-import { libraryDb, type FileEntry } from "@/features/library";
+import { diskPathOf, libraryDb, type FileEntry } from "@/features/library";
 import { fullHash } from "./hashing";
 
 /**
@@ -49,11 +49,13 @@ export async function findFreeable(
     checked += 1;
     onProgress?.(checked, candidates.length);
     try {
-      const found = await locate(row.handle, entry.path);
+      // Where it is on the disk: a file moved in Shinduk keeps that in originPath.
+      const path = diskPathOf(entry);
+      const found = await locate(row.handle, path);
       if (!found || found.file.size !== entry.size) continue;
       // Re-hash: only delete what is byte-for-byte in the library.
       if ((await fullHash(found.file)) !== entry.hash) continue;
-      out.push({ path: entry.path, size: entry.size, modifiedAt: found.file.lastModified, fileId: entry.id });
+      out.push({ path, size: entry.size, modifiedAt: found.file.lastModified, fileId: entry.id });
     } catch {
       // Missing or unreadable: nothing to free.
     }

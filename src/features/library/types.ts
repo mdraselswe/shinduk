@@ -15,6 +15,12 @@ export interface FileEntry {
   sourceId: string;
   /** Relative path inside the source, POSIX style. For vault files this is encrypted at rest. */
   path: string;
+  /**
+   * Where the file is on the PC, for a file of a PC folder moved in Shinduk
+   * (ADR 0010). Unset while `path` is still that place. Scans and uploads
+   * match the disk by `originPath ?? path`.
+   */
+  originPath?: string;
   name: string;
   size: number;
   mime: string;

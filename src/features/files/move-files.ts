@@ -2,6 +2,7 @@
 
 import {
   baseName,
+  diskPathOf,
   joinPath,
   libraryDb,
   markDirty,
@@ -25,13 +26,11 @@ export interface MovedFile {
 
 /**
  * Where files can be moved. Phone picks and linked chats: yes. The vault: no
- * (its paths are encrypted). A PC folder mirrors the disk: its next scan
- * matches files by path, so moving inside it waits for `canMoveFolderFiles`.
+ * (its paths are encrypted). A PC folder: yes, and its files keep their
+ * disk path in `originPath`, which its scans match by.
  */
 export function canMoveIn(source: Pick<Source, "kind"> | undefined): boolean {
-  if (!source) return false;
-  if (source.kind === "vault") return false;
-  return source.kind !== "folder";
+  return !!source && source.kind !== "vault";
 }
 
 /** The one source all these files share, or null (moves stay inside one source). */
@@ -138,8 +137,20 @@ async function writeMoves(sourceId: string, plan: (all: FileEntry[]) => MovedFil
   const moved = await db.transaction("rw", [db.files, db.sources], async () => {
     const source = await db.sources.get(sourceId);
     if (!canMoveIn(source)) throw new Error("not-allowed");
-    const result = plan(await db.files.where("sourceId").equals(sourceId).toArray());
-    for (const m of result) await db.files.update(m.id, { path: m.to, name: baseName(m.to) });
+    const all = await db.files.where("sourceId").equals(sourceId).toArray();
+    const byId = new Map(all.map((f) => [f.id, f]));
+    const result = plan(all);
+    for (const m of result) {
+      const f = byId.get(m.id);
+      if (!f) continue;
+      const patch: Partial<FileEntry> = { path: m.to, name: baseName(m.to) };
+      if (source?.kind === "folder") {
+        // Still at its old place on the PC: remembered until it is moved back there.
+        const disk = diskPathOf(f);
+        patch.originPath = m.to === disk ? undefined : disk;
+      }
+      await db.files.update(m.id, patch);
+    }
     return result;
   });
   if (moved.length) await markDirty();
