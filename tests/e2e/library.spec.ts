@@ -29,6 +29,7 @@ const axe = async (page: Page) => {
 const SCREENS = [
   ["/app", m["app.home"]],
   ["/app/photos", m["photos.title"]],
+  ["/app/people", m["people.title"]],
   ["/app/files", m["files.title"]],
   ["/app/upload", m["upload.title"]],
   ["/app/vault", m["vault.title"]],
@@ -129,6 +130,8 @@ test.describe("library", () => {
   });
 
   test("the vault is made, locked and opened again with its password", async ({ page }) => {
+    // Headless browsers have no GPU: People's face models would share the CPU with the password key.
+    await page.addInitScript(() => localStorage.setItem("shinduk.people", JSON.stringify("off")));
     await page.goto(url("/app/vault"));
     await page.getByLabel(m["vault.password"], { exact: true }).fill("correct horse 12");
     await page.getByLabel(m["vault.passwordAgain"]).fill("correct horse 12");
@@ -139,7 +142,8 @@ test.describe("library", () => {
     await lock.click();
     await page.getByLabel(m["vault.password"]).fill("correct horse 12");
     await page.getByRole("button", { name: m["vault.unlock"], exact: true }).click();
-    await expect(lock).toBeVisible();
+    // The password key takes a moment on purpose.
+    await expect(lock).toBeVisible({ timeout: 15_000 });
   });
 
   test("a folder on the phone can be renamed", async ({ page }) => {

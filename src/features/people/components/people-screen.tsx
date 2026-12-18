@@ -1,0 +1,445 @@
+"use client";
+
+import { EyeOff, Loader2, MoreHorizontal, Pencil, UserRoundX, UsersRound } from "lucide-react";
+import type { Route } from "next";
+import Link from "next/link";
+import { useRouter, useSearchParams } from "next/navigation";
+import { useRef, useState } from "react";
+import { toast } from "sonner";
+import { EmptyState } from "@/components/app/empty-state";
+import { Screen } from "@/components/app/screen";
+import { ActionMenu, type Action, type MenuAnchor } from "@/components/ui/action-menu";
+import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Skeleton } from "@/components/ui/skeleton";
+import { site } from "@/config";
+import { ROUTES } from "@/config/routes";
+import {
+  FileViewer,
+  PhotoTimeline,
+  SelectionBar,
+  useEntryActions,
+  useFileActions,
+  useFileMenu,
+  useSelection,
+} from "@/features/files";
+import { groupByMonth } from "@/features/library";
+import { useFormatter, useLocale, useT } from "@/i18n/client";
+import { localeHref } from "@/lib/locale-href";
+import {
+  lookAlikes,
+  mergePeople,
+  removeFromPerson,
+  renamePerson,
+  setPeopleEnabled,
+  setPersonHidden,
+  type PersonSummary,
+} from "../people-store";
+import { useIndexerState, usePeople, usePeopleOn, useScanProgress } from "../use-people";
+import { FaceAvatar } from "./face-avatar";
+
+export function PeopleScreen() {
+  const on = usePeopleOn();
+  const id = useSearchParams().get("id");
+  if (id) return <PersonView id={id} />;
+  return <PeopleList on={on} />;
+}
+
+function useHref() {
+  const locale = useLocale();
+  const base = localeHref(locale, ROUTES.people);
+  return (id?: string | null) => (id ? `${base}?id=${id}` : base) as Route;
+}
+
+function Progress() {
+  const t = useT();
+  const fmt = useFormatter();
+  const { data } = useScanProgress();
+  const { running } = useIndexerState();
+  if (data.total === 0) return null;
+  const done = data.done >= data.total;
+  return (
+    <p className="flex items-center gap-2 px-4 pb-3 text-[0.8125rem] text-muted-foreground md:px-0 md:text-xs">
+      {running && !done ? <Loader2 aria-hidden="true" className="size-3.5 animate-spin" /> : null}
+      <span className="nums" aria-live="polite">
+        {done
+          ? t("people.scanDone", { total: fmt.number(data.total) })
+          : t("people.scanning", { done: fmt.number(data.done), total: fmt.number(data.total) })}
+      </span>
+    </p>
+  );
+}
+
+function PeopleList({ on }: { on: boolean }) {
+  const t = useT();
+  const [showHidden, setShowHidden] = useState(false);
+  const { data, loading } = usePeople(showHidden);
+
+  return (
+    <Screen
+      title={showHidden ? t("people.hidden") : t("people.title")}
+      {...(showHidden ? { onBack: () => setShowHidden(false) } : {})}
+      actions={
+        on && !showHidden ? (
+          <Button
+            variant="ghost"
+            size="icon"
+            onClick={() => setShowHidden(true)}
+            aria-label={t("people.hidden")}
+            title={t("people.hidden")}
+          >
+            <EyeOff aria-hidden="true" className="size-5.5 md:size-4.5" />
+          </Button>
+        ) : undefined
+      }
+    >
+      {!on ? (
+        <EmptyState
+          art={<UsersRound aria-hidden="true" className="size-12 text-muted-foreground" />}
+          title={t("people.off")}
+          body={t("people.offBody")}
+          action={<Button onClick={() => setPeopleEnabled(true)}>{t("people.turnOn")}</Button>}
+        />
+      ) : (
+        <>
+          {showHidden ? null : <Progress />}
+          {loading ? (
+            <PeopleGridSkeleton />
+          ) : data.length === 0 ? (
+            <EmptyState
+              art={<UsersRound aria-hidden="true" className="size-12 text-muted-foreground" />}
+              title={showHidden ? t("people.hiddenNone") : t("people.empty")}
+              {...(showHidden ? {} : { body: t("people.emptyBody") })}
+            />
+          ) : (
+            <PeopleGrid people={data} />
+          )}
+        </>
+      )}
+    </Screen>
+  );
+}
+
+function PeopleGrid({ people }: { people: readonly PersonSummary[] }) {
+  const t = useT();
+  const href = useHref();
+  return (
+    <ul className="grid grid-cols-3 gap-x-3 gap-y-5 px-4 pb-6 sm:grid-cols-[repeat(auto-fill,minmax(7.5rem,1fr))] md:px-0">
+      {people.map(({ person, cover, files }) => (
+        <li key={person.id}>
+          <Link
+            href={href(person.id)}
+            className="group block rounded-xl text-center outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <FaceAvatar
+              face={cover}
+              className="mx-auto aspect-square w-full max-w-28 transition-transform duration-(--motion-fast) group-active:scale-95"
+            />
+            <span className="mt-2 block truncate text-sm font-medium">
+              {person.name ?? <span className="text-muted-foreground">{t("people.unnamed")}</span>}
+            </span>
+            <span className="block text-xs text-muted-foreground nums">
+              {t("people.photos", { count: files.length })}
+            </span>
+          </Link>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function PeopleGridSkeleton() {
+  const t = useT();
+  return (
+    <div
+      role="status"
+      aria-label={t("app.loading")}
+      className="grid grid-cols-3 gap-x-3 gap-y-5 px-4 sm:grid-cols-[repeat(auto-fill,minmax(7.5rem,1fr))] md:px-0"
+    >
+      {Array.from({ length: 9 }, (_, i) => (
+        <div key={i} className="grid justify-items-center gap-2">
+          <Skeleton className="aspect-square w-full max-w-28 rounded-full" />
+          <Skeleton className="h-3.5 w-16 rounded" />
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function PersonView({ id }: { id: string }) {
+  const t = useT();
+  const router = useRouter();
+  const href = useHref();
+  const shown = usePeople(false);
+  const hidden = usePeople(true);
+  const everyone = [...shown.data, ...hidden.data];
+  const me = everyone.find((p) => p.person.id === id);
+  const loading = shown.loading || hidden.loading;
+
+  const [viewing, setViewing] = useState<string | null>(null);
+  const [naming, setNaming] = useState(false);
+  const [merging, setMerging] = useState(false);
+  const [menuAt, setMenuAt] = useState<MenuAnchor | null>(null);
+  const moreRef = useRef<HTMLButtonElement>(null);
+  const actions = useFileActions();
+  const entryActions = useEntryActions(actions);
+  const files = me?.files ?? [];
+  const months = groupByMonth(files, site.i18n.timeZone);
+  const selection = useSelection(files);
+  const menu = useFileMenu(entryActions, (entry) => selection.toggle(entry.id));
+  const jumpRef = useRef<((key: string) => void) | null>(null);
+  const back = () => router.push(href());
+
+  if (!me) {
+    return (
+      <Screen title={t("people.title")} onBack={back}>
+        {loading ? <PeopleGridSkeleton /> : <EmptyState title={t("people.gone")} />}
+      </Screen>
+    );
+  }
+
+  const { person } = me;
+  const similar = lookAlikes(person, shown.data);
+  const more: Action[] = [
+    { key: "name", label: t("people.name"), icon: Pencil, onSelect: () => setNaming(true) },
+    { key: "merge", label: t("people.merge"), icon: UsersRound, onSelect: () => setMerging(true) },
+    {
+      key: "hide",
+      label: person.hidden ? t("people.unhide") : t("people.hide"),
+      icon: EyeOff,
+      divide: true,
+      onSelect: () =>
+        void setPersonHidden(person.id, !person.hidden).then(() => {
+          if (!person.hidden) {
+            toast.success(t("people.hiddenToast"));
+            back();
+          }
+        }),
+    },
+  ];
+  const bulk: Action[] = [
+    {
+      key: "not",
+      label: t("people.notThem"),
+      icon: UserRoundX,
+      onSelect: () => {
+        const ids = selection.entries.map((f) => f.id);
+        selection.clear();
+        void removeFromPerson(person.id, ids).then(() => toast.success(t("people.removed")));
+      },
+    },
+  ];
+
+  return (
+    <Screen
+      title={person.name ?? t("people.unnamedTitle")}
+      sub={t("people.photos", { count: files.length })}
+      onBack={back}
+      flush
+      actions={
+        <>
+          <Button
+            variant="ghost"
+            size="icon"
+            onClick={() => setNaming(true)}
+            aria-label={t("people.name")}
+            title={t("people.name")}
+          >
+            <Pencil aria-hidden="true" className="size-5.5 md:size-4.5" />
+          </Button>
+          <Button
+            ref={moreRef}
+            variant="ghost"
+            size="icon"
+            onClick={() => moreRef.current && setMenuAt(moreRef.current)}
+            aria-label={t("common.more")}
+            title={t("common.more")}
+          >
+            <MoreHorizontal aria-hidden="true" className="size-5.5 md:size-4.5" />
+          </Button>
+        </>
+      }
+    >
+      {similar.length ? (
+        <section aria-labelledby="same-h" className="px-4 pt-2 pb-4 md:px-0">
+          <h2 id="same-h" className="mb-2 text-[0.9375rem] font-semibold md:text-sm">
+            {t("people.same")}
+          </h2>
+          <ul className="no-scrollbar flex gap-3 overflow-x-auto">
+            {similar.map((o) => (
+              <li
+                key={o.person.id}
+                className="flex shrink-0 items-center gap-2 rounded-full border py-1 pr-1 pl-1"
+              >
+                <FaceAvatar face={o.cover} className="size-9" />
+                <span className="max-w-24 truncate text-sm">
+                  {o.person.name ?? t("people.photos", { count: o.files.length })}
+                </span>
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  className="rounded-full"
+                  onClick={() =>
+                    void mergePeople(person.id, o.person.id).then(() => toast.success(t("people.merged")))
+                  }
+                >
+                  {t("people.sameYes")}
+                </Button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
+
+      {files.length ? (
+        <PhotoTimeline
+          months={months}
+          selection={selection}
+          onOpen={(entry) => setViewing(entry.id)}
+          onMenu={menu.open}
+          jumpRef={jumpRef}
+        />
+      ) : (
+        <EmptyState title={t("people.gone")} />
+      )}
+
+      <SelectionBar selection={selection} actions={bulk} />
+      {menu.menu}
+      <FileViewer
+        items={files}
+        viewing={viewing}
+        onView={setViewing}
+        toolsFor={entryActions}
+        onDownload={(entry) => actions.download([entry])}
+      />
+      {actions.dialogs}
+      <ActionMenu
+        open={menuAt !== null}
+        anchor={menuAt}
+        onClose={() => setMenuAt(null)}
+        title={person.name ?? t("people.unnamedTitle")}
+        actions={more}
+      />
+      <NameDialog
+        open={naming}
+        onOpenChange={setNaming}
+        current={person.name ?? ""}
+        onSave={(name) => renamePerson(person.id, name)}
+      />
+      <MergeDialog
+        open={merging}
+        onOpenChange={setMerging}
+        people={shown.data.filter((p) => p.person.id !== person.id)}
+        onPick={(other) =>
+          // The named one (or the bigger one) keeps their page.
+          void (async () => {
+            const keep = other.person.name && !person.name ? other.person.id : person.id;
+            const drop = keep === person.id ? other.person.id : person.id;
+            await mergePeople(keep, drop);
+            setMerging(false);
+            toast.success(t("people.merged"));
+            if (keep !== person.id) router.replace(href(keep));
+          })()
+        }
+      />
+    </Screen>
+  );
+}
+
+function NameDialog({
+  open,
+  onOpenChange,
+  current,
+  onSave,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  current: string;
+  onSave: (name: string) => Promise<void>;
+}) {
+  const t = useT();
+  const [name, setName] = useState(current);
+  const [wasOpen, setWasOpen] = useState(open);
+  if (open !== wasOpen) {
+    setWasOpen(open);
+    if (open) setName(current);
+  }
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>{t("people.name")}</DialogTitle>
+        </DialogHeader>
+        <form
+          className="grid gap-4"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void onSave(name).then(() => {
+              toast.success(t("people.named"));
+              onOpenChange(false);
+            });
+          }}
+        >
+          <Input
+            autoFocus
+            value={name}
+            maxLength={60}
+            autoComplete="off"
+            aria-label={t("people.nameLabel")}
+            onChange={(e) => setName(e.target.value)}
+          />
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
+              {t("common.cancel")}
+            </Button>
+            <Button type="submit">{t("common.save")}</Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function MergeDialog({
+  open,
+  onOpenChange,
+  people,
+  onPick,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  people: readonly PersonSummary[];
+  onPick: (person: PersonSummary) => void;
+}) {
+  const t = useT();
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>{t("people.mergePick")}</DialogTitle>
+        </DialogHeader>
+        {people.length ? (
+          <ul className="-mx-2 grid max-h-[60dvh] grid-cols-3 gap-x-2 gap-y-4 overflow-y-auto px-2 py-1 sm:grid-cols-4">
+            {people.map((p) => (
+              <li key={p.person.id}>
+                <button
+                  type="button"
+                  onClick={() => onPick(p)}
+                  className="block w-full rounded-xl text-center outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  <FaceAvatar face={p.cover} className="mx-auto size-18" />
+                  <span className="mt-1.5 block truncate text-xs font-medium">
+                    {p.person.name ?? t("people.photos", { count: p.files.length })}
+                  </span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="text-sm text-muted-foreground">{t("people.empty")}</p>
+        )}
+      </DialogContent>
+    </Dialog>
+  );
+}

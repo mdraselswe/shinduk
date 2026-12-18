@@ -1,5 +1,6 @@
 "use client";
 
+import { PeopleSettings } from "@/features/people";
 import { DatabaseBackup, Eraser, Loader2, LogOut, RefreshCw, ShieldCheck, Ticket } from "lucide-react";
 import type { Route } from "next";
 import { usePathname, useRouter } from "next/navigation";
@@ -200,6 +201,8 @@ export function SettingsScreen() {
             trailing={busy === "rebuild" ? spinner : null}
           />
         </ListGroup>
+
+        <PeopleSettings />
 
         <ListGroup
           title={t("settings.storage")}

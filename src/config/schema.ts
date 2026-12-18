@@ -130,6 +130,8 @@ export const featuresSchema = z.object({
     /** Days to wait after "Not now" before showing it again. */
     snoozeDays: z.number().int().min(0),
   }),
+  /** People: faces found on this device in photo thumbnails, grouped by person (src/features/people). */
+  people: z.boolean(),
   /** Animated notice when the connection drops, and "back online" when it returns. */
   offlineBanner: z.boolean(),
   /** Toast notifications (sonner). `position` is the default; any toast can pass its own. */

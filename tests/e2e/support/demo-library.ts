@@ -11,7 +11,7 @@ import type { FileKind } from "../../../src/features/library/kinds.ts";
  */
 
 const USER = { id: 1001, firstName: "Nadia", lastName: "Rahman", username: "nadia", premium: true };
-const DB_NAME = `shinduk-library-${String(USER.id)}`;
+export const DB_NAME = `shinduk-library-${String(USER.id)}`;
 const DAY = 86_400_000;
 
 /** Small repeatable pseudo-random numbers, so every run draws the same library. */

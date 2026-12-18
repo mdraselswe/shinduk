@@ -17,6 +17,7 @@ export { SelectionBar } from "./components/selection-bar";
 export { useSelection, useSelectionKeys, type Selection } from "./use-selection";
 export { FilesScreen, useViewMode, ViewToggle } from "./components/files-screen";
 export { PhotosScreen } from "./components/photos-screen";
+export { PhotoTimeline } from "./components/photo-timeline";
 export { BiggestFiles, StorageCard } from "./components/storage-report";
 export { storageReport, type StorageReport } from "./storage";
 export { TrashScreen } from "./components/trash-screen";

@@ -1,5 +1,15 @@
 import Dexie, { type EntityTable } from "dexie";
-import type { ActivityEntry, FileEntry, QueueItem, ShareEntry, Source, SourceHandle } from "./types";
+import type {
+  ActivityEntry,
+  FaceEntry,
+  FaceScan,
+  FileEntry,
+  PersonEntry,
+  QueueItem,
+  ShareEntry,
+  Source,
+  SourceHandle,
+} from "./types";
 
 /**
  * The local index (ADR 0008). Everything the UI shows is read from here, so
@@ -14,6 +24,10 @@ export class LibraryDb extends Dexie {
   meta!: EntityTable<{ key: string; value: unknown }, "key">;
   thumbs!: EntityTable<{ fileId: string; blob: Blob; at: number }, "fileId">;
   shares!: EntityTable<ShareEntry, "id">;
+  /** People (src/features/people): kept on this device only, never in the index backup. */
+  faces!: EntityTable<FaceEntry, "id">;
+  people!: EntityTable<PersonEntry, "id">;
+  faceScans!: EntityTable<FaceScan, "fileId">;
 
   constructor(name: string) {
     super(name);
@@ -28,6 +42,7 @@ export class LibraryDb extends Dexie {
       thumbs: "fileId, at",
     });
     this.version(2).stores({ shares: "id, createdAt, expiresAt" });
+    this.version(3).stores({ faces: "id, fileId, personId", people: "id, faces", faceScans: "fileId" });
   }
 }
 

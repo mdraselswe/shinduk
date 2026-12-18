@@ -101,7 +101,7 @@ if (existsSync(defaultDir)) {
 
 if (features.pwa) {
   const SKIP = new Set(["sw.js", "robots.txt", "sitemap.xml", "404.html", "_headers", "_redirects"]);
-  const SKIP_DIRS = ["404/", "_not-found/", "shots/"];
+  const SKIP_DIRS = ["404/", "_not-found/", "shots/", "models/"];
   const files = (dir: string, base = ""): string[] =>
     readdirSync(dir).flatMap((name) => {
       const rel = base ? `${base}/${name}` : name;

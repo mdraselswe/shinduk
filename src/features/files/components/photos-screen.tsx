@@ -1,7 +1,7 @@
 "use client";
 
 import { CalendarDays, CloudUpload } from "lucide-react";
-import { useRef, useState } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { EmptyState } from "@/components/app/empty-state";
 import { Screen } from "@/components/app/screen";
 import { EmptyBox } from "@/components/illustrations/empty-box";
@@ -42,7 +42,8 @@ async function loadMedia(): Promise<FileEntry[]> {
     .toArray();
 }
 
-export function PhotosScreen() {
+/** `people`: the People row (src/features/people), passed in by the page. */
+export function PhotosScreen({ people }: { people?: ReactNode } = {}) {
   const t = useT();
   const locale = useLocale();
   const { data, loading } = useLive("photos", loadMedia, [], { tables: ["files"], throttleMs: 1000 });
@@ -115,6 +116,7 @@ export function PhotosScreen() {
       ) : (
         <>
           <div className="px-4 pb-1 md:hidden">{filter}</div>
+          {show === "all" ? people : null}
           {show === "all" && memories.length > 0 ? (
             <Memories memories={memories} onOpen={(entry) => setViewing(entry.id)} />
           ) : null}

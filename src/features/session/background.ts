@@ -2,6 +2,7 @@
 
 import { listenForRangeRequests, syncCaptions } from "@/features/files";
 import { backupIndex, getMeta, libraryDb, META } from "@/features/library";
+import { startPeopleIndexer } from "@/features/people";
 import { folderPermission, scanFolderSource, uploadEngine, watchFolder } from "@/features/uploader";
 import { vaultCipher } from "@/features/vault";
 import { isLeader } from "./session-store";
@@ -88,6 +89,9 @@ export function startBackground(): () => void {
   void syncCaptions();
   const captionTimer = setInterval(() => void syncCaptions(), 5 * 60_000);
   stops.push(() => clearInterval(captionTimer));
+
+  // People: look through photo thumbnails for faces while nothing is uploading.
+  stops.push(startPeopleIndexer(() => uploadEngine.getSnapshot().active.length > 0));
 
   const syncAll = async () => {
     const sources = await libraryDb().sources.where("kind").equals("folder").toArray();

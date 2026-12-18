@@ -133,3 +133,38 @@ export interface ShareEntry {
   maxDownloads: number | null;
   hasPassword: boolean;
 }
+
+/** A face found in a photo's thumbnail, on this device (src/features/people). */
+export interface FaceEntry {
+  id: string;
+  fileId: string;
+  personId: string;
+  /** Where the face is, as fractions of the thumbnail: x, y, width, height. */
+  box: [number, number, number, number];
+  score: number;
+  /** The face's descriptor (1024 numbers): close descriptors, same person. */
+  embedding: Float32Array;
+  /** A small square picture of the face. */
+  crop: Blob;
+  at: number;
+}
+
+/** A group of faces that look like one person. */
+export interface PersonEntry {
+  id: string;
+  name: string | null;
+  /** Mean descriptor of the person's faces. */
+  centroid: Float32Array;
+  faces: number;
+  coverFaceId: string;
+  hidden: boolean;
+  createdAt: number;
+}
+
+/** A photo already looked at for faces (with the model version that looked). */
+export interface FaceScan {
+  fileId: string;
+  version: number;
+  faces: number;
+  at: number;
+}

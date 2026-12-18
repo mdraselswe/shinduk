@@ -9,7 +9,7 @@
  *
  * Run with Node's built-in TypeScript support: `node scripts/generate-assets.ts`.
  */
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import sharp from "sharp";
 import { features, site } from "../src/config/index.ts";
@@ -221,3 +221,16 @@ if (features.pwa) {
 process.stdout.write(
   `generate-assets: robots, sitemap, _headers, _redirects, .htaccess, icons${features.pwa ? ", manifest, sw" : ""} (${site.render} mode)\n`,
 );
+
+// People (face) models: served from this site, loaded only by people who use the People view.
+// Not precached by the service worker (scripts/postbuild.ts skips models/); the browser caches them.
+if (features.people) {
+  const HUMAN = path.resolve("node_modules/@vladmandic/human");
+  const MODELS = path.join(PUBLIC, "models", "human");
+  mkdirSync(MODELS, { recursive: true });
+  copyFileSync(path.join(HUMAN, "dist", "human.esm.js"), path.join(MODELS, "human.esm.js"));
+  for (const name of ["blazeface", "facemesh", "faceres"]) {
+    for (const ext of ["json", "bin"])
+      copyFileSync(path.join(HUMAN, "models", `${name}.${ext}`), path.join(MODELS, `${name}.${ext}`));
+  }
+}

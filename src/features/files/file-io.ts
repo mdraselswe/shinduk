@@ -174,30 +174,36 @@ function storedThumbnail(fileId: string): Promise<Blob | null> {
   });
 }
 
+/** The file's thumbnail picture (cached in IndexedDB, else fetched from Telegram), or null when it has none. */
+export async function thumbnailBlob(entry: FileEntry): Promise<Blob | null> {
+  const db = libraryDb();
+  const stored = await storedThumbnail(entry.id);
+  if (stored) return stored;
+  if (entry.vault) return null;
+  const first = entry.parts[0];
+  if (!first) return null;
+  // At most 4 thumbnail downloads at a time, so a big grid doesn't flood Telegram.
+  while (inFlight >= 4) await thumbQueue;
+  inFlight += 1;
+  const job = telegram()
+    .thumbnail(first.chatId, first.messageId)
+    .finally(() => {
+      inFlight -= 1;
+    });
+  thumbQueue = job.catch(() => null);
+  const blob = await job.catch(() => null);
+  if (!blob) return null;
+  await db.thumbs.put({ fileId: entry.id, blob, at: Date.now() });
+  return blob;
+}
+
 /** A blob: URL of the file's thumbnail (cached in IndexedDB), or null when it has none. */
 export function thumbnailUrl(entry: FileEntry): Promise<string | null> {
   const cached = thumbUrls.get(entry.id);
   if (cached) return cached;
   const promise = (async () => {
-    const db = libraryDb();
-    const stored = await storedThumbnail(entry.id);
-    if (stored) return URL.createObjectURL(stored);
-    if (entry.vault) return null;
-    const first = entry.parts[0];
-    if (!first) return null;
-    // At most 4 thumbnail downloads at a time, so a big grid doesn't flood Telegram.
-    while (inFlight >= 4) await thumbQueue;
-    inFlight += 1;
-    const job = telegram()
-      .thumbnail(first.chatId, first.messageId)
-      .finally(() => {
-        inFlight -= 1;
-      });
-    thumbQueue = job.catch(() => null);
-    const blob = await job.catch(() => null);
-    if (!blob) return null;
-    await db.thumbs.put({ fileId: entry.id, blob, at: Date.now() });
-    return URL.createObjectURL(blob);
+    const blob = await thumbnailBlob(entry);
+    return blob ? URL.createObjectURL(blob) : null;
   })();
   promise.then(
     (url) => url && readyUrls.set(entry.id, url),

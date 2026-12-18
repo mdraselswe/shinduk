@@ -52,6 +52,7 @@ next-env.d.ts
 /public/sitemap.xml
 /public/manifest.webmanifest
 /public/sw.js
+/public/models/
 /public/_headers
 /public/_redirects
 

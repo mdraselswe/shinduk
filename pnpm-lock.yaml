@@ -197,6 +197,9 @@ importers:
       '@mtcute/web':
         specifier: 0.32.9
         version: 0.32.9
+      '@vladmandic/human':
+        specifier: 3.3.6
+        version: 3.3.6
       class-variance-authority:
         specifier: 0.7.1
         version: 0.7.1
@@ -1540,6 +1543,10 @@ packages:
 
   '@vitest/spy@5.1.2':
     resolution: {integrity: sha512-PQl0/3+p9GaY71+MHywN6oyHfLhVDD5kcbm7oNRldA2F0ExMU3S8RQdnpteJ9gFAdK5P6KCgE6LqCpUgy57KzA==}
+
+  '@vladmandic/human@3.3.6':
+    resolution: {integrity: sha512-Nr5mPfq1gQ+uKeXY5uM3Fj8UxvF5CEh2s6txM5wRThqaW0mF9huooOuZSrT8hhGho0hGaXLFdAwfD/2+teCv6A==}
+    engines: {node: '>=14.0.0'}
 
   '@zeit/schemas@2.36.0':
     resolution: {integrity: sha512-7kjMwcChYEzMKjeex9ZFXkt1AyNov9R5HZtjBKVsmVpw7pa7ZtlCGvCBC2vnnXctaYN+aRI61HjIqeetZW5ROg==}
@@ -5172,6 +5179,8 @@ snapshots:
       vite: 8.3.6(@types/node@26.6.12)(jiti@2.7.0)(yaml@2.9.1)
 
   '@vitest/spy@5.1.2': {}
+
+  '@vladmandic/human@3.3.6': {}
 
   '@zeit/schemas@2.36.0': {}
 
