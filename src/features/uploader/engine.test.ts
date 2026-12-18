@@ -129,6 +129,16 @@ describe("upload engine", () => {
     expect((await db.queue.get("IMG_1.jpg"))?.attempts).toBe(0);
   });
 
+  it("empties the whole queue on request", async () => {
+    const db = await openLibrary();
+    await db.queue.bulkPut([
+      item("a.jpg", { state: "failed", error: "stalled" }),
+      item("b.jpg", { error: "permission" }),
+    ]);
+    await uploadEngine.clearQueue();
+    expect(await db.queue.count()).toBe(0);
+  });
+
   it("cuts an upload that stops sending and tries it again", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"] });
     const db = await openLibrary();

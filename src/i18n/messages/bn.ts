@@ -190,6 +190,11 @@ export const bn = {
   "upload.resume": "আবার চালু করুন",
   "upload.retry": "আবার চেষ্টা করুন",
   "upload.clear": "শেষ হওয়াগুলো সরান",
+  "upload.clearAll": "কিউ খালি করুন",
+  "upload.clearAllTitle": "পুরো কিউ খালি করবেন?",
+  "upload.clearAllBody":
+    "অপেক্ষায় থাকা বা ব্যর্থ {count}টা ফাইল কিউ থেকে সরে যাবে, আর যা আপলোড হচ্ছে তা থেমে যাবে। আগেই ব্যাকআপ হওয়া ফাইল থাকবে। ফোল্ডারের ফাইলগুলো পরের চেকে আবার আসবে।",
+  "upload.clearedAll": "কিউ খালি করা হয়েছে",
   "upload.cancel": "বাতিল",
   "upload.state.queued": "অপেক্ষায়",
   "upload.state.reading": "পড়া হচ্ছে",

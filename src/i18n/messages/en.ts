@@ -195,6 +195,11 @@ export const en = {
   "upload.resume": "Resume",
   "upload.retry": "Retry",
   "upload.clear": "Clear finished",
+  "upload.clearAll": "Clear queue",
+  "upload.clearAllTitle": "Clear the whole queue?",
+  "upload.clearAllBody":
+    "All {count} {count|file|files} waiting or failed leave the queue, and what's uploading stops. Files already backed up stay. A folder's files come back at its next check.",
+  "upload.clearedAll": "Queue cleared",
   "upload.cancel": "Cancel",
   "upload.state.queued": "Waiting",
   "upload.state.reading": "Reading",

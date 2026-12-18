@@ -52,6 +52,10 @@ export async function addFolderSource(
     if (await existing.handle.isSameEntry(handle).catch(() => false)) {
       const source = await db.sources.get(existing.sourceId);
       if (source) {
+        // Picked again: this object has access now, and the stored one may not.
+        liveFolders.set(source.id, handle);
+        await db.handles.put({ sourceId: source.id, handle });
+        await requeueBlocked(source.id);
         // Adding it again from the "all photos" button narrows it to media; never the other way.
         if (options.mediaOnly && !source.mediaOnly) {
           await db.sources.update(source.id, { mediaOnly: true });
@@ -76,6 +80,7 @@ export async function addFolderSource(
     await db.sources.add(source);
     await db.handles.put({ sourceId: source.id, handle });
   });
+  liveFolders.set(source.id, handle);
   return source;
 }
 
@@ -99,14 +104,33 @@ export async function ensureDeviceSource(kind: "device" | "vault", label: string
 
 export type PermissionStatus = "granted" | "prompt" | "denied" | "missing";
 
+/**
+ * Folders picked or allowed in this session, as the very objects the browser gave.
+ * Android's Chrome ties access to that object: the copy read back from IndexedDB
+ * may have none, so files are opened through these while the app stays open.
+ */
+const liveFolders = new Map<string, FileSystemDirectoryHandle>();
+/** Files seen by this session's scans, by source and path, for the same reason. */
+const liveFiles = new Map<string, FileSystemFileHandle>();
+const fileKey = (sourceId: string, path: string) => `${sourceId}\u0000${path}`;
+
+/** The folder's handle: the one from this session if there is one, else the stored one. */
+async function folderHandle(sourceId: string): Promise<FileSystemDirectoryHandle | null> {
+  const live = liveFolders.get(sourceId);
+  if (live) return live;
+  return (await libraryDb().handles.get(sourceId))?.handle ?? null;
+}
+
 export async function folderPermission(sourceId: string, ask = false): Promise<PermissionStatus> {
-  const row = await libraryDb().handles.get(sourceId);
-  if (!row) return "missing";
-  const handle = row.handle as PermissionedHandle;
+  const found = await folderHandle(sourceId);
+  if (!found) return "missing";
+  const handle = found as PermissionedHandle;
   if (!handle.queryPermission) return "granted";
   const state = await handle.queryPermission({ mode: "read" });
   if (state === "granted" || !ask || !handle.requestPermission) return state;
-  return handle.requestPermission({ mode: "read" });
+  const asked = await handle.requestPermission({ mode: "read" });
+  if (asked === "granted") liveFolders.set(sourceId, found);
+  return asked;
 }
 
 /**
@@ -124,6 +148,8 @@ export async function reconnectFolder(sourceId: string): Promise<"granted" | "ca
   // Android can hand back a different object for the same folder: its name is the next best check.
   if (!same && handle.name !== (row?.handle.name ?? source.label)) return "different";
   await db.handles.put({ sourceId, handle });
+  liveFolders.set(sourceId, handle);
+  for (const key of [...liveFiles.keys()]) if (key.startsWith(fileKey(sourceId, ""))) liveFiles.delete(key);
   await requeueBlocked(sourceId);
   return "granted";
 }
@@ -159,9 +185,14 @@ async function resolveFile(dir: FileSystemDirectoryHandle, path: string): Promis
 
 /** Opens a file of a folder source again (uploads resume after a reload). Throws "permission" without access. */
 export async function fileFromSource(sourceId: string, path: string): Promise<File | null> {
-  const row = await libraryDb().handles.get(sourceId);
-  if (!row) return null;
-  return resolveFile(row.handle, path);
+  const seen = liveFiles.get(fileKey(sourceId, path));
+  if (seen) {
+    const file = await seen.getFile().catch(() => null);
+    if (file) return file;
+  }
+  const dir = await folderHandle(sourceId);
+  if (!dir) return null;
+  return resolveFile(dir, path);
 }
 
 export interface ScanProgress {
@@ -207,8 +238,8 @@ export async function scanFolderSource(
 ): Promise<ScanResult> {
   const db = libraryDb();
   const source = await db.sources.get(sourceId);
-  const row = await db.handles.get(sourceId);
-  if (!source || !row) throw new Error("source-missing");
+  const dir = await folderHandle(sourceId);
+  if (!source || !dir) throw new Error("source-missing");
   const excludes = compileExcludes(source.excludes);
 
   const known = new Map<string, { size: number; modifiedAt: number }>();
@@ -233,10 +264,11 @@ export async function scanFolderSource(
     batch = [];
   };
 
-  for await (const { path, handle } of walk(row.handle, "", excludes, () => (result.excluded += 1))) {
+  for await (const { path, handle } of walk(dir, "", excludes, () => (result.excluded += 1))) {
     options.signal?.throwIfAborted();
     result.seen += 1;
     result.current = path;
+    liveFiles.set(fileKey(sourceId, path), handle);
     if (pending.has(path)) continue;
     if (source.mediaOnly && !isMediaFile(path)) {
       result.excluded += 1;
@@ -404,15 +436,15 @@ type ObserverCtor = new (cb: (records: unknown[]) => void) => {
 /** Watches a folder for changes where the browser supports FileSystemObserver (Chrome 133+). */
 export async function watchFolder(sourceId: string, onChange: () => void): Promise<(() => void) | null> {
   const Observer = (globalThis as unknown as { FileSystemObserver?: ObserverCtor }).FileSystemObserver;
-  const row = await libraryDb().handles.get(sourceId);
-  if (!Observer || !row) return null;
+  const dir = await folderHandle(sourceId);
+  if (!Observer || !dir) return null;
   let timer: ReturnType<typeof setTimeout> | undefined;
   const observer = new Observer(() => {
     clearTimeout(timer);
     timer = setTimeout(onChange, 4000);
   });
   try {
-    await observer.observe(row.handle, { recursive: true });
+    await observer.observe(dir, { recursive: true });
   } catch {
     return null;
   }

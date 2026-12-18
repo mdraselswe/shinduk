@@ -14,10 +14,12 @@ import {
   RotateCcw,
   X,
   type LucideIcon,
+  Trash2,
 } from "lucide-react";
 import { useSearchParams } from "next/navigation";
 import { useEffect, useEffectEvent, useRef, useState, type ChangeEvent, type DragEvent } from "react";
 import { toast } from "sonner";
+import { ConfirmDialog } from "@/components/app/confirm-dialog";
 import { ProgressRing } from "@/components/app/progress-ring";
 import { ListGroup } from "@/components/app/list-group";
 import { Screen } from "@/components/app/screen";
@@ -414,6 +416,7 @@ function QueueSection({ queue, counts }: { queue: QueueItem[]; counts: Overview[
   const t = useT();
   const engine = useUploadEngine();
   const active = new Map(engine.active.map((a) => [a.id, a]));
+  const [clearing, setClearing] = useState(false);
   return (
     <ListGroup
       title={t("upload.queue")}
@@ -426,11 +429,31 @@ function QueueSection({ queue, counts }: { queue: QueueItem[]; counts: Overview[
               {t("upload.retry")}
             </Button>
           ) : null}
-          {counts.finished ? (
+          {counts.finished && !counts.waiting && !counts.failed ? (
             <Button size="sm" variant="ghost" onClick={() => void uploadEngine.clearFinished()}>
               {t("upload.clear")}
             </Button>
           ) : null}
+          {counts.waiting || counts.failed ? (
+            <Button size="sm" variant="ghost" className="text-destructive" onClick={() => setClearing(true)}>
+              <Trash2 aria-hidden="true" />
+              {t("upload.clearAll")}
+            </Button>
+          ) : null}
+          <ConfirmDialog
+            open={clearing}
+            onOpenChange={setClearing}
+            title={t("upload.clearAllTitle")}
+            body={t("upload.clearAllBody", { count: queue.length })}
+            confirmLabel={t("upload.clearAll")}
+            cancelLabel={t("common.cancel")}
+            destructive
+            onConfirm={async () => {
+              await uploadEngine.clearQueue();
+              setClearing(false);
+              toast.success(t("upload.clearedAll"));
+            }}
+          />
           {engine.paused ? (
             <Button size="sm" variant="ghost" className="text-primary" onClick={() => uploadEngine.resume()}>
               <Play aria-hidden="true" />

@@ -205,6 +205,17 @@ class UploadEngine {
     this.kick();
   }
 
+  /** Empties the whole queue: what's uploading stops, nothing waits any more. Backed-up files stay. */
+  async clearQueue() {
+    for (const controller of this.controllers.values())
+      controller.abort(new DOMException("Cancelled", "AbortError"));
+    const db = libraryDb();
+    const ids = await db.queue.toCollection().primaryKeys();
+    await db.queue.clear();
+    for (const id of ids) releaseFile(id);
+    this.blocked.clear();
+  }
+
   async clearFinished() {
     const db = libraryDb();
     await db.queue.where("state").anyOf("done", "skipped").delete();
