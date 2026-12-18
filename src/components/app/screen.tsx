@@ -8,7 +8,8 @@ import { cn } from "@/lib/utils";
 
 /**
  * The frame of every app screen.
- * Phone: a large title that folds into the thin bar as it scrolls away.
+ * Phone: one bar with a large title beside the screen's buttons; the title
+ * shrinks and a hairline appears once the content scrolls under it.
  * Desktop: a toolbar with the title on the left and the screen's tools on the right.
  */
 export function Screen({
@@ -35,22 +36,26 @@ export function Screen({
   children: ReactNode;
 }) {
   const t = useT();
-  const heading = useRef<HTMLHeadingElement>(null);
+  const bar = useRef<HTMLElement>(null);
+  const top = useRef<HTMLDivElement>(null);
   const [folded, setFolded] = useState(false);
 
   useEffect(() => {
-    const el = heading.current;
-    if (!el || typeof IntersectionObserver === "undefined") return;
+    const mark = top.current;
+    if (!mark || typeof IntersectionObserver === "undefined") return;
+    // Folded as soon as the top of the content goes under the bar.
+    const height = bar.current?.offsetHeight ?? 52;
     const io = new IntersectionObserver(([entry]) => setFolded(entry ? !entry.isIntersecting : false), {
-      rootMargin: "-52px 0px 0px 0px",
+      rootMargin: `-${height - 1}px 0px 0px 0px`,
     });
-    io.observe(el);
+    io.observe(mark);
     return () => io.disconnect();
   }, []);
 
   return (
     <>
       <header
+        ref={bar}
         className={cn(
           "sticky top-0 z-30 border-b bg-background pt-(--safe-t) transition-[border-color] duration-(--motion-fast)",
           !folded && "max-md:border-transparent",
@@ -68,16 +73,17 @@ export function Screen({
               <ChevronLeft aria-hidden="true" className="size-6 md:size-5" />
             </Button>
           ) : null}
-          <p
-            aria-hidden="true"
+          <h1
             className={cn(
-              "min-w-0 flex-1 truncate text-[1.0625rem] font-semibold tracking-[-0.01em] transition-[opacity,translate] duration-(--motion-base) md:flex-none md:text-base",
-              !onBack && "max-md:pl-2",
-              !folded && "max-md:translate-y-1.5 max-md:opacity-0",
+              "min-w-0 flex-1 truncate font-semibold md:flex-none md:text-base md:tracking-[-0.01em]",
+              onBack
+                ? "max-md:text-[1.0625rem] max-md:tracking-[-0.01em]"
+                : "max-md:origin-left max-md:pl-2 max-md:text-[1.625rem] max-md:tracking-[-0.022em] max-md:transition-[scale] max-md:duration-(--motion-base)",
+              !onBack && folded && "max-md:scale-[0.66]",
             )}
           >
             {title}
-          </p>
+          </h1>
           {tools ? <div className="hidden min-w-0 flex-1 items-center gap-2 md:flex">{tools}</div> : null}
           {actions ? (
             <div className="ml-auto flex shrink-0 items-center gap-1 md:gap-2">{actions}</div>
@@ -92,19 +98,13 @@ export function Screen({
           flush && "max-md:px-0",
         )}
       >
-        <div className={cn("pt-0.5 pb-4 md:sr-only", flush && "max-md:px-4")}>
-          <h1
-            ref={heading}
-            className="text-[1.75rem] leading-tight font-semibold tracking-[-0.022em] break-words"
-          >
-            {title}
-          </h1>
-          {sub ? <p className="mt-1 text-[0.9375rem] text-pretty text-muted-foreground">{sub}</p> : null}
-        </div>
+        <div ref={top} aria-hidden="true" className="h-2 md:hidden" />
         {sub ? (
           <p
-            aria-hidden="true"
-            className="mb-5 hidden max-w-2xl text-sm text-pretty text-muted-foreground md:block"
+            className={cn(
+              "mb-4 max-w-2xl text-[0.9375rem] text-pretty text-muted-foreground md:mb-5 md:text-sm",
+              flush && "max-md:px-4",
+            )}
           >
             {sub}
           </p>

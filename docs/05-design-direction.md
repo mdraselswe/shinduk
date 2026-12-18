@@ -11,7 +11,7 @@ Phone and desktop share tokens, components and words, not layouts.
 |           | Phone                                                               | Desktop                                                                  |
 | --------- | ------------------------------------------------------------------- | ------------------------------------------------------------------------ |
 | Navigate  | Bottom tabs (Home, Photos, Backup, Files, More)                     | Grouped sidebar; icon rail from 768px; `Ctrl K` finds files and pages    |
-| Screen    | Large title that folds into a thin bar while scrolling              | 56px toolbar: title on the left, the screen's tools on the right         |
+| Screen    | One bar: large title beside the buttons, shrinks while scrolling    | 56px toolbar: title on the left, the screen's tools on the right         |
 | Choose    | Hold to select; the action bar replaces the tabs                    | Hover checkbox, shift-click, `Ctrl A`, right-click menu, `Delete`, `Esc` |
 | Menus     | Bottom sheets that follow the finger                                | Menus at the pointer, dialogs in the centre                              |
 | Photos    | Edge to edge, 3 columns, 2px gaps, draggable date handle            | Grid that fills the window, month list on the right                      |
