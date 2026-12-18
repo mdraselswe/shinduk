@@ -209,6 +209,10 @@ self.addEventListener("fetch", (event) => {
     return;
   }
   if (request.headers.has("Authorization")) return;
+  // Worker scripts load straight from the network. A worker's address becomes the address of the
+  // response it got, and an answer from here drops the "#params=" Turbopack's worker loader needs,
+  // so the worker would stop at "Missing worker bootstrap config".
+  if (request.destination === "worker" || request.destination === "sharedworker") return;
 
   // Private pages and their router data: network only. Offline, a navigation shows the home page.
   if (isPrivate(url) && SHELL_PRIVATE) {
