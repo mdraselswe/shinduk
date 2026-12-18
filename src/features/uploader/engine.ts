@@ -142,6 +142,8 @@ class UploadEngine {
   private power: BatteryInfo | null = null;
   private controllers = new Map<string, AbortController>();
   private pumping = false;
+  /** Folder sources the browser has no access to right now: their files wait, they don't fail. */
+  private blocked = new Set<string>();
   /** A kick arrived while the queue was running: look again before stopping. */
   private again = false;
   private vault: () => VaultCipher | null = () => null;
@@ -191,6 +193,12 @@ class UploadEngine {
     releaseFile(id);
   }
 
+  /** Folder access is back: its waiting files go on. */
+  unblock(sourceId: string) {
+    this.blocked.delete(sourceId);
+    this.kick();
+  }
+
   async retryFailed() {
     const db = libraryDb();
     await db.queue.where("state").equals("failed").modify({ state: "queued", attempts: 0, error: null });
@@ -220,6 +228,16 @@ class UploadEngine {
         .anyOf("reading", "uploading", "paused")
         .filter((q) => q.state === "paused" || now - q.updatedAt > STALE_MS)
         .modify({ state: "queued" });
+      // Files that failed for want of folder access (older versions) wait instead.
+      await db.queue
+        .where("state")
+        .equals("failed")
+        .filter((q) => q.error === "permission")
+        .modify({ state: "queued", attempts: 0 });
+      // A folder whose access came back (picked again, or allowed) carries on.
+      for (const id of [...this.blocked]) {
+        if ((await folderPermission(id).catch(() => "prompt")) === "granted") this.blocked.delete(id);
+      }
       do {
         // Files added while the last worker was finishing are picked up here, not left waiting.
         this.again = false;
@@ -292,7 +310,11 @@ class UploadEngine {
           .anyOf("reading", "uploading")
           .filter((q) => !this.controllers.has(q.id) && now - q.updatedAt > STALE_MS)
           .modify({ state: "queued" });
-        const item = pickNext(await db.queue.where("state").equals("queued").toArray());
+        const item = pickNext(
+          (await db.queue.where("state").equals("queued").toArray()).filter(
+            (q) => !this.blocked.has(q.sourceId),
+          ),
+        );
         if (item) await db.queue.update(item.id, { state: "reading", updatedAt: Date.now() });
         return item;
       });
@@ -565,7 +587,12 @@ class UploadEngine {
       // Stuck while reading counts as a failed try, not a pause: it is retried, then fails for good.
       const aborted = signal.aborted && !(signal.reason instanceof ReadStallError);
       const message = signal.reason instanceof ReadStallError ? "stalled" : errorText(error);
-      if (aborted) {
+      if (message === "permission") {
+        // No folder access now (Android forgets it when the app closes): wait for it, don't fail.
+        this.blocked.add(item.sourceId);
+        await db.queue.update(item.id, { state: "queued", error: "permission", updatedAt: Date.now() });
+        this.set({ lastError: message });
+      } else if (aborted) {
         const exists = await db.queue.get(item.id);
         if (exists)
           await db.queue.update(item.id, {
@@ -574,14 +601,9 @@ class UploadEngine {
           });
       } else {
         const attempts = item.attempts + 1;
-        const fatal = [
-          "file-missing",
-          "permission",
-          "source-missing",
-          "vault-locked",
-          "repick",
-          "unreadable",
-        ].includes(message);
+        const fatal = ["file-missing", "source-missing", "vault-locked", "repick", "unreadable"].includes(
+          message,
+        );
         await db.queue.update(item.id, {
           state: fatal || attempts >= MAX_ATTEMPTS ? "failed" : "queued",
           attempts,

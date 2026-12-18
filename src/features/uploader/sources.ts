@@ -133,7 +133,11 @@ export async function requeueBlocked(sourceId: string): Promise<number> {
   return libraryDb()
     .queue.where("sourceId")
     .equals(sourceId)
-    .filter((q) => q.state === "failed" && (q.error === "permission" || q.error === "file-missing"))
+    .filter(
+      (q) =>
+        (q.state === "failed" && (q.error === "permission" || q.error === "file-missing")) ||
+        (q.state === "queued" && q.error === "permission"),
+    )
     .modify({ state: "queued", attempts: 0, error: null });
 }
 
@@ -145,12 +149,15 @@ async function resolveFile(dir: FileSystemDirectoryHandle, path: string): Promis
   try {
     for (const segment of segments) current = await current.getDirectoryHandle(segment);
     return await (await current.getFileHandle(name)).getFile();
-  } catch {
+  } catch (error) {
+    // The browser refused (no access now), as opposed to the file being gone.
+    if (error instanceof DOMException && (error.name === "NotAllowedError" || error.name === "SecurityError"))
+      throw new Error("permission");
     return null;
   }
 }
 
-/** Opens a file of a folder source again (uploads resume after a reload). */
+/** Opens a file of a folder source again (uploads resume after a reload). Throws "permission" without access. */
 export async function fileFromSource(sourceId: string, path: string): Promise<File | null> {
   const row = await libraryDb().handles.get(sourceId);
   if (!row) return null;

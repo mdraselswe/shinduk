@@ -4,7 +4,7 @@ import { CircleAlert, CircleCheck, Loader2, Plus, RotateCcw } from "lucide-react
 import type { Route } from "next";
 import { Button } from "@/components/ui/button";
 import { ButtonLink } from "@/components/ui/button-link";
-import { useLive, type Source } from "@/features/library";
+import { libraryDb, useLive, type Source } from "@/features/library";
 import { useRelativeTime } from "@/hooks/use-relative-time";
 import { useT } from "@/i18n/client";
 import { cn } from "@/lib/utils";
@@ -78,12 +78,18 @@ export function BackupStatus({
       for (const s of sources) {
         if (s.kind !== "folder") continue;
         const p = await folderPermission(s.id).catch(() => "missing" as const);
-        if (p === "prompt" || p === "denied") missing.add(s.label);
+        const waiting = await libraryDb()
+          .queue.where("sourceId")
+          .equals(s.id)
+          .filter((q) => q.state === "queued" && q.error === "permission")
+          .count()
+          .catch(() => 0);
+        if (p === "prompt" || p === "denied" || waiting > 0) missing.add(s.label);
       }
       return { missing, now: Date.now() };
     },
     { missing: new Set<string>(), now: 0 },
-    { tables: ["sources", "handles"], throttleMs: 2000 },
+    { tables: ["sources", "handles", "queue"], throttleMs: 2000 },
   );
   const { missing: needsPermission, now } = checked;
 

@@ -29,8 +29,9 @@ describe("folder access coming back", () => {
       queued("c", { error: "stalled" }),
       queued("d", { sourceId: "phone" }),
       queued("e", { state: "done", error: null }),
+      queued("f", { state: "queued", attempts: 0 }),
     ]);
-    expect(await requeueBlocked("camera")).toBe(2);
+    expect(await requeueBlocked("camera")).toBe(3);
     const byId = Object.fromEntries(
       (await db.queue.toArray()).map((q) => [q.id, [q.state, q.error, q.attempts]]),
     );
@@ -40,6 +41,7 @@ describe("folder access coming back", () => {
       c: ["failed", "stalled", 3],
       d: ["failed", "permission", 3],
       e: ["done", null, 3],
+      f: ["queued", null, 0],
     });
   });
 });

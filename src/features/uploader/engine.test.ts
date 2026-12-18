@@ -107,7 +107,7 @@ describe("upload engine", () => {
     );
   });
 
-  it("says a folder's file is waiting for access, not gone, when the browser forgot the folder", async () => {
+  it("lets a folder's files wait for access, not fail, when the browser forgot the folder", async () => {
     const db = await openLibrary();
     await db.sources.put({
       id: "camera",
@@ -124,7 +124,9 @@ describe("upload engine", () => {
     await db.queue.put(rest);
     uploadEngine.kick();
     await vi.waitFor(async () => expect((await db.queue.get("IMG_1.jpg"))?.error).toBe("permission"));
-    expect((await db.queue.get("IMG_1.jpg"))?.state).toBe("failed");
+    // It waits for access instead of failing, and isn't tried again and again meanwhile.
+    expect((await db.queue.get("IMG_1.jpg"))?.state).toBe("queued");
+    expect((await db.queue.get("IMG_1.jpg"))?.attempts).toBe(0);
   });
 
   it("cuts an upload that stops sending and tries it again", async () => {

@@ -452,7 +452,7 @@ function QueueSection({ queue, counts }: { queue: QueueItem[]; counts: Overview[
           {queue.map((q) => {
             const live = active.get(q.id);
             const working = q.state === "uploading" || q.state === "reading";
-            const problem = q.state === "failed" ? errorText(t, q.error) : null;
+            const problem = q.state === "failed" || q.error === "permission" ? errorText(t, q.error) : null;
             const skipped = q.state === "skipped" && q.skipReason ? t(`upload.skip.${q.skipReason}`) : null;
             return (
               <li

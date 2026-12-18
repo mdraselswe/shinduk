@@ -27,7 +27,7 @@ import {
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
-import { formatBytes, libraryDb, markDirty, type Source, sourceLabel } from "@/features/library";
+import { formatBytes, libraryDb, markDirty, type Source, sourceLabel, useLive } from "@/features/library";
 import { useRelativeTime } from "@/hooks/use-relative-time";
 import { useT } from "@/i18n/client";
 import { uploadEngine } from "../engine";
@@ -66,6 +66,17 @@ export function SourceCard({
   const [reconnecting, setReconnecting] = useState(false);
   const folder = source.kind === "folder";
   const name = sourceLabel(source, t);
+  const { data: waitingForAccess } = useLive(
+    `access-${source.id}`,
+    () =>
+      libraryDb()
+        .queue.where("sourceId")
+        .equals(source.id)
+        .filter((q) => q.state === "queued" && q.error === "permission")
+        .count(),
+    0,
+    { tables: ["queue"], throttleMs: 1500 },
+  );
 
   useEffect(() => {
     if (!folder) return;
@@ -102,7 +113,8 @@ export function SourceCard({
   };
 
   const scanAfterAccess = async () => {
-    if ((await requeueBlocked(source.id)) > 0) uploadEngine.kick();
+    await requeueBlocked(source.id);
+    uploadEngine.unblock(source.id);
     setScanning(0);
     try {
       const result = await scanFolderSource(source.id, { onProgress: (p) => setScanning(p.seen) });
@@ -128,7 +140,9 @@ export function SourceCard({
   };
 
   const Icon = source.kind === "device" ? Smartphone : folder ? HardDrive : FolderOpen;
-  const needsPermission = folder && (permission === "prompt" || permission === "denied");
+  // Files waiting for access also need the button, even when the browser says access is fine.
+  const needsPermission =
+    folder && (permission === "prompt" || permission === "denied" || waitingForAccess > 0);
 
   const checked = source.lastScanAt
     ? t("upload.source.lastScan", { when: ago(source.lastScanAt) })
