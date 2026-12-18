@@ -3,7 +3,7 @@
 import { useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { formatBytes, libraryDb, useLive, type FileEntry } from "@/features/library";
+import { formatBytes, libraryDb, useLive, type FileEntry, sourceLabel } from "@/features/library";
 import { ShareDialog, type ShareTarget } from "@/features/share";
 import { useFormatter, useT } from "@/i18n/client";
 import { saveFile, saveZip, zipItems } from "../file-io";
@@ -121,7 +121,10 @@ function InfoBody({ entry }: { entry: FileEntry }) {
   const path = useDisplayName({ name: entry.path, vault: entry.vault });
   const { data: source } = useLive(
     `source-${entry.sourceId}`,
-    async () => (await libraryDb().sources.get(entry.sourceId))?.label ?? null,
+    async () => {
+      const found = await libraryDb().sources.get(entry.sourceId);
+      return found ? sourceLabel(found, t) : null;
+    },
     null,
   );
   const rows: [string, string][] = [

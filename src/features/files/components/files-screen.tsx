@@ -43,6 +43,7 @@ import {
   type FileEntry,
   type FolderSummary,
   type Source,
+  sourceLabel,
 } from "@/features/library";
 import { usePhone } from "@/hooks/use-media";
 import { useNow } from "@/hooks/use-relative-time";
@@ -105,9 +106,16 @@ async function loadAll(): Promise<{ files: FileEntry[]; sources: Source[] }> {
 }
 
 /** Every source as a folder, counted in one pass. */
-function sourceFolders(sources: readonly Source[], files: readonly FileEntry[]): FolderSummary[] {
+function sourceFolders(
+  sources: readonly Source[],
+  files: readonly FileEntry[],
+  t: Parameters<typeof sourceLabel>[1],
+): FolderSummary[] {
   const totals = new Map(
-    sources.map((s) => [s.id, { path: s.id, name: s.label, fileCount: 0, totalSize: 0, latest: 0 }]),
+    sources.map((s) => [
+      s.id,
+      { path: s.id, name: sourceLabel(s, t), fileCount: 0, totalSize: 0, latest: 0 },
+    ]),
   );
   for (const f of files) {
     const own = totals.get(f.sourceId);
@@ -195,7 +203,7 @@ export function FilesScreen() {
     folders = listing.folders;
     found = listing.files;
   } else {
-    folders = sourceFolders(data.sources, data.files);
+    folders = sourceFolders(data.sources, data.files, t);
     found = [];
   }
   const files = atRoot
@@ -212,7 +220,7 @@ export function FilesScreen() {
   const bulk = useBulkActions(actions, selection);
 
   const crumbs = path ? path.split("/") : [];
-  const title = crumbs.at(-1) ?? source?.label ?? t("files.title");
+  const title = crumbs.at(-1) ?? (source ? sourceLabel(source, t) : t("files.title"));
   const up = source
     ? () => go(crumbs.length ? { source: source.id, path: crumbs.slice(0, -1).join("/") } : {})
     : undefined;
@@ -322,7 +330,7 @@ export function FilesScreen() {
 
           {source ? (
             <Breadcrumb
-              source={source.label}
+              source={sourceLabel(source, t)}
               crumbs={crumbs}
               onRoot={() => go({})}
               onSource={() => go({ source: source.id })}

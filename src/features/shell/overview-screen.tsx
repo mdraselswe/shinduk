@@ -31,7 +31,15 @@ import {
   useDisplayName,
   type StorageReport,
 } from "@/features/files";
-import { getMeta, libraryDb, META, useLive, type FileEntry, type Source } from "@/features/library";
+import {
+  getMeta,
+  libraryDb,
+  META,
+  useLive,
+  type FileEntry,
+  type Source,
+  sourceLabel,
+} from "@/features/library";
 import { BackupStatus, type BackupHealth } from "@/features/uploader";
 import { useNow, useRelativeTime } from "@/hooks/use-relative-time";
 import { useLocale, useT } from "@/i18n/client";
@@ -132,7 +140,7 @@ function SourceRow({ source }: { source: Source }) {
   return (
     <ListRow
       icon={source.kind === "device" ? Smartphone : HardDrive}
-      title={source.label}
+      title={sourceLabel(source, t)}
       {...(source.kind === "folder"
         ? {
             sub: source.lastScanAt

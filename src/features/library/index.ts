@@ -6,3 +6,4 @@ export * from "./library-service";
 export * from "./paths";
 export { useLive } from "./use-live";
 export type * from "./types";
+export { sourceLabel } from "./source-label";

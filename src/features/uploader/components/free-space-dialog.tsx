@@ -16,7 +16,7 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { formatBytes, type Source } from "@/features/library";
+import { formatBytes, type Source, sourceLabel } from "@/features/library";
 import { useT } from "@/i18n/client";
 import { deleteLocalFiles, findFreeable, type FreeableFile } from "../free-space";
 
@@ -79,7 +79,7 @@ function Body({ source, onClose }: { source: Source; onClose: () => void }) {
     <>
       <DialogHeader>
         <DialogTitle>{t("free.title")}</DialogTitle>
-        <DialogDescription>{source.label}</DialogDescription>
+        <DialogDescription>{sourceLabel(source, t)}</DialogDescription>
       </DialogHeader>
 
       <fieldset className="grid gap-2">
@@ -106,7 +106,7 @@ function Body({ source, onClose }: { source: Source; onClose: () => void }) {
       ) : (
         <div className="grid gap-4">
           <p className="text-sm">
-            {t("free.body", { count: result.length, size: formatBytes(bytes), name: source.label })}
+            {t("free.body", { count: result.length, size: formatBytes(bytes), name: sourceLabel(source, t) })}
           </p>
           <ul className="max-h-40 overflow-y-auto rounded-lg bg-muted p-3 font-mono text-xs">
             {result.slice(0, 200).map((f) => (

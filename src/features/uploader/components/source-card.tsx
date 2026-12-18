@@ -27,7 +27,7 @@ import {
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
-import { formatBytes, libraryDb, markDirty, type Source } from "@/features/library";
+import { formatBytes, libraryDb, markDirty, type Source, sourceLabel } from "@/features/library";
 import { useRelativeTime } from "@/hooks/use-relative-time";
 import { useT } from "@/i18n/client";
 import { uploadEngine } from "../engine";
@@ -65,6 +65,7 @@ export function SourceCard({
   const [open, setOpen] = useState(false);
   const [reconnecting, setReconnecting] = useState(false);
   const folder = source.kind === "folder";
+  const name = sourceLabel(source, t);
 
   useEffect(() => {
     if (!folder) return;
@@ -90,13 +91,13 @@ export function SourceCard({
   const reconnect = async () => {
     const result = await reconnectFolder(source.id).catch(() => "cancelled" as const);
     if (result === "different") {
-      toast.error(t("upload.reconnect.different", { name: source.label }));
+      toast.error(t("upload.reconnect.different", { name }));
       return;
     }
     if (result !== "granted") return;
     setReconnecting(false);
     setPermission("granted");
-    toast.success(t("upload.reconnect.done", { name: source.label }));
+    toast.success(t("upload.reconnect.done", { name }));
     await scanAfterAccess();
   };
 
@@ -150,7 +151,7 @@ export function SourceCard({
       size="icon"
       onClick={() => void rescan()}
       disabled={scanning !== null}
-      aria-label={`${t("upload.source.rescan")}: ${source.label}`}
+      aria-label={`${t("upload.source.rescan")}: ${name}`}
       title={t("upload.source.rescan")}
       className="text-muted-foreground"
     >
@@ -165,7 +166,7 @@ export function SourceCard({
     <>
       <Icon aria-hidden="true" className="size-5 shrink-0 text-muted-foreground" />
       <span className="grid min-w-0 flex-1 gap-0.5">
-        <span className="truncate text-[0.9375rem] font-medium md:text-sm">{source.label}</span>
+        <span className="truncate text-[0.9375rem] font-medium md:text-sm">{name}</span>
         <span className="text-[0.8125rem] text-muted-foreground nums md:text-xs">{summary}</span>
         {folder ? (
           <span className="text-[0.8125rem] text-muted-foreground nums md:text-xs">{state}</span>
@@ -194,7 +195,7 @@ export function SourceCard({
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle className="break-words">{source.label}</DialogTitle>
+            <DialogTitle className="break-words">{name}</DialogTitle>
             <DialogDescription className="nums">{summary}</DialogDescription>
           </DialogHeader>
           <div className="divide-y rounded-xl border">
@@ -243,7 +244,7 @@ export function SourceCard({
       <ConfirmDialog
         open={removing}
         onOpenChange={setRemoving}
-        title={t("upload.source.removeTitle", { name: source.label })}
+        title={t("upload.source.removeTitle", { name })}
         body={t("upload.source.removeBody")}
         confirmLabel={t("upload.source.remove")}
         cancelLabel={t("common.cancel")}
@@ -253,8 +254,8 @@ export function SourceCard({
       <ConfirmDialog
         open={reconnecting}
         onOpenChange={setReconnecting}
-        title={t("upload.reconnect.title", { name: source.label })}
-        body={t("upload.reconnect.body", { name: source.label })}
+        title={t("upload.reconnect.title", { name })}
+        body={t("upload.reconnect.body", { name })}
         confirmLabel={t("upload.reconnect.action")}
         cancelLabel={t("common.cancel")}
         onConfirm={reconnect}
