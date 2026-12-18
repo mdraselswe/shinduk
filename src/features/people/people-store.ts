@@ -2,7 +2,7 @@
 
 import { libraryDb, type FaceEntry, type FileEntry, type PersonEntry } from "@/features/library";
 import { readStorage, writeStorage } from "@/lib/storage";
-import { addToMean, closest, MAYBE_SAME, mergeMeans, similarity } from "./match";
+import { addToMean, CLEAR_WIDTH, closest, MAYBE_SAME, mergeMeans, similarity, thresholdFor } from "./match";
 import type { FoundFace } from "./faces.worker";
 
 /**
@@ -36,7 +36,11 @@ export function subscribePeoplePref(fn: () => void): () => void {
 
 const newId = () => crypto.randomUUID();
 
-/** Saves the faces found in one photo and puts each with the person it looks like (or a new one). */
+/**
+ * Saves the faces found in one photo and puts each with the person it looks like (or a new one).
+ * Biggest faces first, and one person at most once per photo, so a group photo never piles up
+ * on one name. Small faces need much more likeness and don't move a person's average face.
+ */
 export async function saveFaces(fileId: string, found: readonly FoundFace[]): Promise<void> {
   const db = libraryDb();
   await db.transaction("rw", [db.faces, db.people, db.faceScans], async () => {
@@ -45,42 +49,103 @@ export async function saveFaces(fileId: string, found: readonly FoundFace[]): Pr
     if (old.length) await removeFaces(old);
     const people = await db.people.toArray();
     const now = Date.now();
-    for (const face of found) {
-      const id = newId();
-      const match = closest(face.embedding, people);
-      let personId: string;
-      if (match) {
-        const p = match.person;
-        p.centroid = addToMean(p.centroid, p.faces, face.embedding);
-        p.faces += 1;
-        await db.people.put(p);
-        personId = p.id;
-      } else {
-        const person: PersonEntry = {
-          id: newId(),
-          name: null,
-          centroid: Float32Array.from(face.embedding),
-          faces: 1,
-          coverFaceId: id,
-          hidden: false,
-          createdAt: now,
-        };
-        people.push(person);
-        await db.people.add(person);
-        personId = person.id;
-      }
+    const faces = found.map((face) => ({ ...face, id: newId() }));
+    for (const { personId, face } of assign(faces, people, now)) {
       await db.faces.add({
-        id,
+        id: face.id,
         fileId,
         personId,
         box: face.box,
         score: face.score,
         embedding: face.embedding,
-        crop: face.crop,
         at: now,
       });
     }
+    await db.people.bulkPut(people);
     await db.faceScans.put({ fileId, version: FACE_MODEL_VERSION, faces: found.length, at: now });
+  });
+}
+
+/** Puts the faces of one photo with people (changing `people` in place: new people, averages). */
+function assign<F extends { id: string; box: [number, number, number, number]; embedding: Float32Array }>(
+  faces: readonly F[],
+  people: PersonEntry[],
+  now: number,
+  already: Iterable<string> = [],
+): { personId: string; face: F }[] {
+  const taken = new Set(already);
+  const out: { personId: string; face: F }[] = [];
+  for (const face of [...faces].sort((a, b) => b.box[2] - a.box[2])) {
+    const match = closest(face.embedding, people, thresholdFor(face.box[2]), taken);
+    let person = match?.person;
+    if (person) {
+      if (face.box[2] >= CLEAR_WIDTH) {
+        person.centroid = addToMean(person.centroid, person.faces, face.embedding);
+      }
+      person.faces += 1;
+    } else {
+      person = {
+        id: newId(),
+        name: null,
+        centroid: Float32Array.from(face.embedding),
+        faces: 1,
+        coverFaceId: face.id,
+        hidden: false,
+        createdAt: now,
+      };
+      people.push(person);
+    }
+    taken.add(person.id);
+    out.push({ personId: person.id, face });
+  }
+  return out;
+}
+
+/** Bumped when the grouping rules change: faces already found are grouped again once. */
+export const GROUPING_VERSION = 2;
+
+/**
+ * Groups every face again with today's rules, keeping named and hidden people by the face
+ * they were named by (their cover face). Other groups are made anew.
+ */
+export async function regroupFaces(): Promise<void> {
+  const db = libraryDb();
+  await db.transaction("rw", [db.faces, db.people], async () => {
+    const [faces, old] = await Promise.all([db.faces.toArray(), db.people.toArray()]);
+    const byId = new Map(faces.map((f) => [f.id, f]));
+    const now = Date.now();
+    const people: PersonEntry[] = [];
+    for (const p of old) {
+      const cover = byId.get(p.coverFaceId);
+      if (!cover || (!p.name && !p.hidden)) continue;
+      people.push({ ...p, centroid: Float32Array.from(cover.embedding), faces: 0 });
+    }
+    // A kept person's cover face stays theirs; everything else is placed again.
+    const covers = new Map(people.map((p) => [p.coverFaceId, p]));
+    const byPhoto = new Map<string, FaceEntry[]>();
+    for (const f of faces) {
+      const owner = covers.get(f.id);
+      if (owner) {
+        owner.faces += 1;
+        f.personId = owner.id;
+        continue;
+      }
+      byPhoto.set(f.fileId, [...(byPhoto.get(f.fileId) ?? []), f]);
+    }
+    // Photos with the biggest faces first: clear faces set each person's look before small ones.
+    const photos = [...byPhoto.values()].sort(
+      (a, b) => Math.max(...b.map((f) => f.box[2])) - Math.max(...a.map((f) => f.box[2])),
+    );
+    for (const list of photos) {
+      const fileId = list[0]?.fileId;
+      // Someone kept by their cover face in this photo is not in it a second time.
+      const kept = faces.filter((f) => f.fileId === fileId && covers.has(f.id)).map((f) => f.personId);
+      for (const { personId, face } of assign(list, people, now, kept)) face.personId = personId;
+    }
+    await db.people.clear();
+    await db.people.bulkPut(people);
+    await db.faces.bulkPut(faces);
+    for (const p of people) await recount(p.id);
   });
 }
 
@@ -101,8 +166,9 @@ async function recount(personId: string) {
     await db.people.delete(personId);
     return;
   }
+  const clear = faces.filter((f) => f.box[2] >= CLEAR_WIDTH);
   let mean: Float32Array<ArrayBuffer> = new Float32Array(faces[0]?.embedding.length ?? 0);
-  faces.forEach((f, i) => {
+  (clear.length ? clear : faces).forEach((f, i) => {
     mean = addToMean(mean, i, f.embedding);
   });
   const cover = faces.some((f) => f.id === person.coverFaceId) ? person.coverFaceId : bestFace(faces).id;
@@ -122,13 +188,21 @@ export async function setPersonHidden(personId: string, hidden: boolean): Promis
   await libraryDb().people.update(personId, { hidden });
 }
 
-/** "Same person": moves every face of `from` into `into`. */
-export async function mergePeople(into: string, from: string): Promise<void> {
-  if (into === from) return;
+/** What a merge changed, to undo it. */
+export interface MergeUndo {
+  into: PersonEntry;
+  from: PersonEntry;
+  faceIds: string[];
+}
+
+/** "Same person": moves every face of `from` into `into`. Returns what's needed to undo it. */
+export async function mergePeople(into: string, from: string): Promise<MergeUndo | null> {
+  if (into === from) return null;
   const db = libraryDb();
-  await db.transaction("rw", [db.faces, db.people], async () => {
+  return db.transaction("rw", [db.faces, db.people], async () => {
     const [a, b] = await Promise.all([db.people.get(into), db.people.get(from)]);
-    if (!a || !b) return;
+    if (!a || !b) return null;
+    const moved = await db.faces.where("personId").equals(from).primaryKeys();
     await db.faces.where("personId").equals(from).modify({ personId: into });
     await db.people.update(into, {
       centroid: mergeMeans(a.centroid, a.faces, b.centroid, b.faces),
@@ -137,6 +211,39 @@ export async function mergePeople(into: string, from: string): Promise<void> {
       hidden: a.hidden && b.hidden,
     });
     await db.people.delete(from);
+    return { into: a, from: b, faceIds: moved };
+  });
+}
+
+/** Takes a merge back: both people as they were. */
+export async function undoMerge(undo: MergeUndo): Promise<void> {
+  const db = libraryDb();
+  await db.transaction("rw", [db.faces, db.people], async () => {
+    await db.people.bulkPut([undo.into, undo.from]);
+    await db.faces.where("id").anyOf(undo.faceIds).modify({ personId: undo.from.id });
+    await recount(undo.into.id);
+    await recount(undo.from.id);
+  });
+}
+
+/** "Not this person" for one face: it becomes someone of its own. */
+export async function removeFace(faceId: string): Promise<void> {
+  const db = libraryDb();
+  await db.transaction("rw", [db.faces, db.people], async () => {
+    const face = await db.faces.get(faceId);
+    if (!face) return;
+    const person: PersonEntry = {
+      id: newId(),
+      name: null,
+      centroid: face.embedding,
+      faces: 1,
+      coverFaceId: face.id,
+      hidden: false,
+      createdAt: Date.now(),
+    };
+    await db.people.add(person);
+    await db.faces.update(face.id, { personId: person.id });
+    await recount(face.personId);
   });
 }
 
@@ -181,6 +288,8 @@ export interface PersonSummary {
   cover: FaceEntry | null;
   /** Photos of this person, newest first (only kept, non-vault files). */
   files: FileEntry[];
+  /** Their faces in those photos, biggest first. */
+  faces: FaceEntry[];
 }
 
 /** Faces narrower than this share of the photo are too small to show on their own. */
@@ -225,7 +334,7 @@ export async function listPeople(
       return f ? [f] : [];
     });
     list.sort((a, b) => b.date - a.date);
-    out.push({ person, cover, files: list });
+    out.push({ person, cover, files: list, faces: [...own].sort((a, b) => b.box[2] - a.box[2]) });
   }
   if (options.singles) {
     const size = (p: PersonSummary) => p.cover?.box[2] ?? 0;

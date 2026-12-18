@@ -666,6 +666,12 @@ export const en = {
   "people.sameYes": "Same",
   "people.notThem": "Not this person",
   "people.removed": "Taken out of this person",
+  "people.undo": "Undo",
+  "people.unmerged": "Taken apart again",
+  "people.fixFaces": "Fix faces",
+  "people.fixFacesTitle": "Faces of {name}",
+  "people.fixFacesBody": "Take out any face that isn't them. It becomes someone of its own.",
+  "people.notThemShort": "Not them",
   "people.gone": "This person isn't here any more.",
   "settings.people": "People",
   "settings.peopleNote":

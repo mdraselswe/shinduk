@@ -7,11 +7,14 @@ import {
   forgetPeople,
   listPeople,
   mergePeople,
+  regroupFaces,
+  removeFace,
   removeFromPerson,
   renamePerson,
   saveFaces,
   scanProgress,
   setPersonHidden,
+  undoMerge,
 } from "./people-store";
 
 let user = 900;
@@ -30,11 +33,10 @@ function descriptor(person: number, noise = 0): Float32Array {
   return Float32Array.from({ length: 1024 }, (_, i) => next() * 0.8 + Math.cos(i * 7) * noise);
 }
 
-const face = (person: number, noise = 0): FoundFace => ({
-  box: [0.2, 0.2, 0.3, 0.3],
+const face = (person: number, noise = 0, width = 0.3): FoundFace => ({
+  box: [0.2, 0.2, width, width],
   score: 0.9,
   embedding: descriptor(person, noise),
-  crop: new Blob(["x"], { type: "image/jpeg" }),
 });
 
 function photo(id: string, patch: Partial<FileEntry> = {}): FileEntry {
@@ -132,5 +134,80 @@ describe("people", () => {
     expect(await db.faces.count()).toBe(0);
     expect(await db.people.count()).toBe(0);
     expect((await scanProgress()).done).toBe(0);
+  });
+
+  it("never puts two faces of one photo on the same person", async () => {
+    const db = library();
+    await db.files.bulkPut([photo("p1"), photo("p2")]);
+    await saveFaces("p1", [face(1)]);
+    // A group photo: two faces both a bit like person 1.
+    await saveFaces("p2", [face(1, 0.001), face(1, 0.002)]);
+    const faces = await db.faces.where("fileId").equals("p2").toArray();
+    expect(new Set(faces.map((f) => f.personId)).size).toBe(2);
+  });
+
+  it("asks more likeness of small faces before they join someone", async () => {
+    // About 0.77 alike: enough for a clear face, not for a small one.
+    for (const [width, joins] of [
+      [0.3, true],
+      [0.05, false],
+    ] as const) {
+      const db = library();
+      await db.files.bulkPut([photo("p1"), photo("p2")]);
+      await saveFaces("p1", [face(1)]);
+      await saveFaces("p2", [face(1, 0.3, width)]);
+      const [p1, p2] = await Promise.all(
+        ["p1", "p2"].map(async (id) => (await db.faces.where("fileId").equals(id).first())?.personId),
+      );
+      expect(p2 === p1).toBe(joins);
+    }
+  });
+
+  it("takes back a wrong merge, and takes one face out of a person", async () => {
+    const db = library();
+    await db.files.bulkPut([photo("p1"), photo("p2"), photo("p3"), photo("p4")]);
+    await saveFaces("p1", [face(1)]);
+    await saveFaces("p2", [face(1, 0.001)]);
+    await saveFaces("p3", [face(2)]);
+    await saveFaces("p4", [face(2, 0.001)]);
+    const [a, b] = await listPeople();
+    if (!a || !b) throw new Error("two people expected");
+    await renamePerson(a.person.id, "Rasel");
+
+    const undo = await mergePeople(a.person.id, b.person.id);
+    expect(await listPeople()).toHaveLength(1);
+    if (!undo) throw new Error("undo expected");
+    await undoMerge(undo);
+    const back = await listPeople();
+    expect(back.map((p) => [p.person.name, p.files.length])).toEqual([
+      ["Rasel", 2],
+      [null, 2],
+    ]);
+
+    const wrong = back[0]?.faces[1];
+    if (!wrong) throw new Error("face expected");
+    await removeFace(wrong.id);
+    expect((await listPeople())[0]?.files).toHaveLength(1);
+  });
+
+  it("groups faces again with the new rules, keeping named people", async () => {
+    const db = library();
+    await db.files.bulkPut([photo("p1"), photo("p2"), photo("p3")]);
+    await saveFaces("p1", [face(1)]);
+    await saveFaces("p2", [face(1, 0.001)]);
+    await saveFaces("p3", [face(2)]);
+    const [rasel] = await listPeople();
+    if (!rasel) throw new Error("person expected");
+    await renamePerson(rasel.person.id, "Rasel");
+    // An old, wrong grouping: person 2's face filed under Rasel.
+    const stray = await db.faces.where("fileId").equals("p3").first();
+    if (!stray) throw new Error("face expected");
+    await db.faces.update(stray.id, { personId: rasel.person.id });
+
+    await regroupFaces();
+    const after = await db.people.get(rasel.person.id);
+    expect(after?.name).toBe("Rasel");
+    expect(after?.faces).toBe(2);
+    expect((await db.faces.get(stray.id))?.personId).not.toBe(rasel.person.id);
   });
 });

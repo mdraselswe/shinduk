@@ -651,6 +651,12 @@ export const bn = {
   "people.sameYes": "একই",
   "people.notThem": "এই মানুষ নয়",
   "people.removed": "এই মানুষ থেকে সরানো হয়েছে",
+  "people.undo": "ফিরিয়ে নিন",
+  "people.unmerged": "আবার আলাদা করা হয়েছে",
+  "people.fixFaces": "মুখ ঠিক করুন",
+  "people.fixFacesTitle": "{name}-এর মুখগুলো",
+  "people.fixFacesBody": "যে মুখ এই মানুষের নয় সেটা সরিয়ে দিন। সেটা আলাদা একজন হয়ে যাবে।",
+  "people.notThemShort": "ইনি নন",
   "people.gone": "এই মানুষটি আর নেই।",
   "settings.people": "মানুষ",
   "settings.peopleNote":

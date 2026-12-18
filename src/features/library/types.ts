@@ -144,8 +144,8 @@ export interface FaceEntry {
   score: number;
   /** The face's descriptor (1024 numbers): close descriptors, same person. */
   embedding: Float32Array;
-  /** A small square picture of the face. */
-  crop: Blob;
+  /** Not made any more (it came out black on iPhones): the face is shown from the thumbnail. */
+  crop?: Blob;
   at: number;
 }
 

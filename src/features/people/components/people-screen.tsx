@@ -1,6 +1,6 @@
 "use client";
 
-import { EyeOff, Loader2, MoreHorizontal, Pencil, UserRoundX, UsersRound } from "lucide-react";
+import { EyeOff, Loader2, MoreHorizontal, Pencil, UserRoundX, UsersRound, X } from "lucide-react";
 import type { Route } from "next";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -10,7 +10,14 @@ import { EmptyState } from "@/components/app/empty-state";
 import { Screen } from "@/components/app/screen";
 import { ActionMenu, type Action, type MenuAnchor } from "@/components/ui/action-menu";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { site } from "@/config";
@@ -30,7 +37,9 @@ import { localeHref } from "@/lib/locale-href";
 import {
   lookAlikes,
   mergePeople,
+  removeFace,
   removeFromPerson,
+  undoMerge,
   renamePerson,
   setPeopleEnabled,
   setPersonHidden,
@@ -198,6 +207,24 @@ function PersonView({ id }: { id: string }) {
   const [viewing, setViewing] = useState<string | null>(null);
   const [naming, setNaming] = useState(false);
   const [merging, setMerging] = useState(false);
+  const [fixing, setFixing] = useState(false);
+  /** Same person, with a way back: a wrong tap can be taken back from the toast. */
+  const mergeWithUndo = async (into: string, from: string) => {
+    const undo = await mergePeople(into, from);
+    if (!undo) return;
+    toast.success(t("people.merged"), {
+      duration: 8000,
+      action: {
+        label: t("people.undo"),
+        onClick: () => {
+          void undoMerge(undo).then(() => {
+            toast(t("people.unmerged"));
+            router.replace(href(undo.into.id));
+          });
+        },
+      },
+    });
+  };
   const [menuAt, setMenuAt] = useState<MenuAnchor | null>(null);
   const moreRef = useRef<HTMLButtonElement>(null);
   const actions = useFileActions();
@@ -222,6 +249,7 @@ function PersonView({ id }: { id: string }) {
   const more: Action[] = [
     { key: "name", label: t("people.name"), icon: Pencil, onSelect: () => setNaming(true) },
     { key: "merge", label: t("people.merge"), icon: UsersRound, onSelect: () => setMerging(true) },
+    { key: "faces", label: t("people.fixFaces"), icon: UserRoundX, onSelect: () => setFixing(true) },
     {
       key: "hide",
       label: person.hidden ? t("people.unhide") : t("people.hide"),
@@ -298,9 +326,7 @@ function PersonView({ id }: { id: string }) {
                   size="sm"
                   variant="secondary"
                   className="rounded-full"
-                  onClick={() =>
-                    void mergePeople(person.id, o.person.id).then(() => toast.success(t("people.merged")))
-                  }
+                  onClick={() => void mergeWithUndo(person.id, o.person.id)}
                 >
                   {t("people.sameYes")}
                 </Button>
@@ -345,6 +371,12 @@ function PersonView({ id }: { id: string }) {
         current={person.name ?? ""}
         onSave={(name) => renamePerson(person.id, name)}
       />
+      <FacesDialog
+        open={fixing}
+        onOpenChange={setFixing}
+        me={me}
+        title={t("people.fixFacesTitle", { name: person.name ?? t("people.unnamedTitle") })}
+      />
       <MergeDialog
         open={merging}
         onOpenChange={setMerging}
@@ -354,9 +386,8 @@ function PersonView({ id }: { id: string }) {
           void (async () => {
             const keep = other.person.name && !person.name ? other.person.id : person.id;
             const drop = keep === person.id ? other.person.id : person.id;
-            await mergePeople(keep, drop);
             setMerging(false);
-            toast.success(t("people.merged"));
+            await mergeWithUndo(keep, drop);
             if (keep !== person.id) router.replace(href(keep));
           })()
         }
@@ -457,6 +488,48 @@ function MergeDialog({
         ) : (
           <p className="text-sm text-muted-foreground">{t("people.empty")}</p>
         )}
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+/** Every face of one person: take out the ones that aren't them. */
+function FacesDialog({
+  open,
+  onOpenChange,
+  me,
+  title,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  me: PersonSummary;
+  title: string;
+}) {
+  const t = useT();
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>{title}</DialogTitle>
+          <DialogDescription>{t("people.fixFacesBody")}</DialogDescription>
+        </DialogHeader>
+        <ul className="-mx-2 grid max-h-[60dvh] grid-cols-3 gap-x-2 gap-y-4 overflow-y-auto px-2 py-1 sm:grid-cols-4">
+          {me.faces.map((face) => (
+            <li key={face.id} className="grid justify-items-center gap-1.5">
+              <FaceAvatar face={face} className="size-18" />
+              <Button
+                size="sm"
+                variant="outline"
+                className="h-8 px-2.5 text-xs"
+                disabled={me.faces.length <= 1}
+                onClick={() => void removeFace(face.id).then(() => toast.success(t("people.removed")))}
+              >
+                <X aria-hidden="true" />
+                {t("people.notThemShort")}
+              </Button>
+            </li>
+          ))}
+        </ul>
       </DialogContent>
     </Dialog>
   );

@@ -13,7 +13,6 @@ export interface FoundFace {
   box: [number, number, number, number];
   score: number;
   embedding: Float32Array;
-  crop: Blob;
 }
 
 export type FacesResponse =
@@ -25,7 +24,6 @@ const scope = self as unknown as {
   addEventListener: (type: "message", listener: (event: MessageEvent<FacesRequest>) => void) => void;
 };
 
-const CROP = 112;
 /** Faces smaller than this share of the thumbnail are too blurry to tell apart. */
 const MIN_FACE = 0.06;
 
@@ -82,18 +80,6 @@ async function start(): Promise<Human> {
   }
 }
 
-async function crop(image: ImageBitmap, box: [number, number, number, number]): Promise<Blob> {
-  const [x, y, w, h] = box;
-  // A little room around the face, kept square.
-  const side = Math.max(w * image.width, h * image.height) * 1.35;
-  const cx = (x + w / 2) * image.width;
-  const cy = (y + h / 2) * image.height;
-  const canvas = new OffscreenCanvas(CROP, CROP);
-  const ctx = canvas.getContext("2d");
-  if (ctx) ctx.drawImage(image, cx - side / 2, cy - side / 2, side, side, 0, 0, CROP, CROP);
-  return canvas.convertToBlob({ type: "image/jpeg", quality: 0.82 });
-}
-
 async function faces(blob: Blob): Promise<FoundFace[]> {
   const h = await (human ??= start().catch((error: unknown) => {
     human = null;
@@ -111,7 +97,6 @@ async function faces(blob: Blob): Promise<FoundFace[]> {
         box,
         score: face.score,
         embedding: Float32Array.from(face.embedding),
-        crop: await crop(image, box),
       });
     }
     return found;

@@ -2,9 +2,9 @@
 
 import { features } from "@/config";
 import { thumbnailBlob } from "@/features/files";
-import { libraryDb } from "@/features/library";
+import { getMeta, libraryDb, META, setMeta } from "@/features/library";
 import type { FacesRequest, FacesResponse, FoundFace } from "./faces.worker";
-import { FACE_MODEL_VERSION, peopleEnabled, saveFaces } from "./people-store";
+import { FACE_MODEL_VERSION, GROUPING_VERSION, peopleEnabled, regroupFaces, saveFaces } from "./people-store";
 
 /**
  * Looks through photo thumbnails for faces, newest photos first, a few at a
@@ -135,6 +135,14 @@ export function startPeopleIndexer(busy: () => boolean): () => void {
   const loop = async () => {
     // Let the app open and settle first: loading the face models is the heaviest moment.
     await sleep(START_DELAY_MS);
+    // New grouping rules: put the faces already found in their groups again, once.
+    if (
+      peopleEnabled() &&
+      ((await getMeta<number>(META.peopleGrouping).catch(() => null)) ?? 0) < GROUPING_VERSION
+    ) {
+      await regroupFaces().catch((error: unknown) => console.warn("People regroup failed:", error));
+      await setMeta(META.peopleGrouping, GROUPING_VERSION).catch(() => undefined);
+    }
     while (!stopped) {
       if (!mayRun(busy)) {
         set({ running: false });

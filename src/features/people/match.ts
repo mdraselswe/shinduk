@@ -23,14 +23,24 @@ export function similarity(a: ArrayLike<number>, b: ArrayLike<number>): number {
   return Math.round(100 * Math.max(0, Math.min(1, norm))) / 100;
 }
 
-/** The person whose average face is most like this one, if alike enough. */
-export function closest<T extends { centroid: ArrayLike<number> }>(
+/** Faces at least this wide (a share of the photo) describe a person well. */
+export const CLEAR_WIDTH = 0.12;
+/** Small faces (people far away in a group photo) look alike: they need much more likeness. */
+export const SAME_PERSON_SMALL = 0.82;
+
+/** How alike a face must be to join someone, by how big it is in the photo. */
+export const thresholdFor = (width: number) => (width >= CLEAR_WIDTH ? SAME_PERSON : SAME_PERSON_SMALL);
+
+/** The person whose average face is most like this one, if alike enough (skipping `taken`). */
+export function closest<T extends { id?: string; centroid: ArrayLike<number> }>(
   embedding: ArrayLike<number>,
   people: readonly T[],
   threshold = SAME_PERSON,
+  taken: ReadonlySet<string> = new Set(),
 ): { person: T; score: number } | null {
   let best: { person: T; score: number } | null = null;
   for (const person of people) {
+    if (person.id !== undefined && taken.has(person.id)) continue;
     const score = similarity(embedding, person.centroid);
     if (score >= threshold && (!best || score > best.score)) best = { person, score };
   }
