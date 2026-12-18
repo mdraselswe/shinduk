@@ -29,6 +29,7 @@ const axe = async (page: Page) => {
 const SCREENS = [
   ["/app", m["app.home"]],
   ["/app/photos", m["photos.title"]],
+  ["/app/albums", m["albums.title"]],
   ["/app/people", m["people.title"]],
   ["/app/files", m["files.title"]],
   ["/app/upload", m["upload.title"]],

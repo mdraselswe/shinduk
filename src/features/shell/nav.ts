@@ -1,4 +1,5 @@
 import {
+  BookImage,
   CloudUpload,
   Folder,
   House,
@@ -24,6 +25,7 @@ export interface NavItem {
 
 const home: NavItem = { href: ROUTES.app, label: "app.home", icon: House };
 const photos: NavItem = { href: ROUTES.photos, label: "app.photos", icon: Images };
+const albums: NavItem = { href: ROUTES.albums, label: "app.albums", icon: BookImage };
 const people: NavItem = { href: ROUTES.people, label: "app.people", icon: UsersRound };
 const files: NavItem = { href: ROUTES.files, label: "app.files", icon: Folder };
 const upload: NavItem = { href: ROUTES.upload, label: "app.upload", icon: CloudUpload };
@@ -34,12 +36,12 @@ const settings: NavItem = { href: ROUTES.settings, label: "app.settings", icon: 
 
 /** Desktop sidebar: what you browse, then what you keep apart. Settings sits at the bottom. */
 export const SIDEBAR: readonly (readonly NavItem[])[] = [
-  [home, photos, people, files, upload],
+  [home, photos, albums, people, files, upload],
   [vault, shares, trash],
 ];
 /** Phone: four tabs, the rest behind "More". */
 export const TABS: readonly NavItem[] = [home, photos, upload, files];
-export const MORE: readonly NavItem[] = [people, vault, shares, trash, settings];
+export const MORE: readonly NavItem[] = [albums, people, vault, shares, trash, settings];
 export const ALL_NAV: readonly NavItem[] = [...SIDEBAR.flat(), settings];
 export const SETTINGS_NAV = settings;
 

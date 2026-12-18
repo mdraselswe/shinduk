@@ -15,6 +15,8 @@ export const ROUTES = {
   photos: "/app/photos",
   /** People found in photos; `?id=` shows one person. */
   people: "/app/people",
+  /** Custom albums; `?id=` shows one album. */
+  albums: "/app/albums",
   upload: "/app/upload",
   vault: "/app/vault",
   shares: "/app/shares",

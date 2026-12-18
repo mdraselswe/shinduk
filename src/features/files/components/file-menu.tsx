@@ -6,6 +6,7 @@ import { ActionMenu, type Action, type MenuAnchor } from "@/components/ui/action
 import { formatBytes, type FileEntry } from "@/features/library";
 import { useFormatter, useT } from "@/i18n/client";
 import { setFavorite } from "../library-actions";
+import { useSelectionTools } from "../selection-tools";
 import type { useFileActions } from "./file-actions";
 import { FileThumb, useDisplayName } from "./file-thumb";
 
@@ -47,6 +48,7 @@ export function useBulkActions(
   selection: { entries: readonly FileEntry[]; clear: () => void },
 ): Action[] {
   const t = useT();
+  const tools = useSelectionTools();
   const all = selection.entries;
   const starred = all.length > 0 && all.every((f) => f.favorite);
   return [
@@ -62,6 +64,7 @@ export function useBulkActions(
           !starred,
         ).then(selection.clear),
     },
+    ...(tools?.(all, selection.clear) ?? []),
     {
       key: "trash",
       label: t("files.trashShort"),

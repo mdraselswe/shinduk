@@ -12,6 +12,8 @@ People want their own albums ("Cox's Bazar 2026") and to tidy files into folders
 
 **Albums are lists.** Dexie version 4 adds `albums` (id, name, coverFileId?, createdAt, updatedAt) and `albumItems` (`[albumId+fileId]`, addedAt). Logic lives in `src/features/albums`. Deleting an album or removing a file from it never touches the file. A file deleted for good leaves every album. Trashed files are hidden from albums and come back on restore.
 
+**Albums screen.** `/app/albums` lists albums with covers; `?id=` opens one (rename, delete, remove with Undo, set cover). "Add to album" reaches the selection bars of Photos and Files through `SelectionToolsContext` (the files feature never imports albums; the page wraps the screen in `AlbumTools`).
+
 **No vault files in albums.** Albums are shown without the vault being unlocked, so a vault file in an album would show what the vault hides. Adding a vault file is refused (silently skipped), whether the vault is unlocked or not.
 
 **Snapshot stays version 1.** The snapshot gets an optional `albums` field (`{ albums, items }`). Older app versions check `version === 1` and ignore the unknown field, so they still restore files.
