@@ -12,6 +12,7 @@ const SERVER: EngineSnapshot = {
   sessionDone: 0,
   lastFinishedAt: null,
   holding: null,
+  resumeAt: null,
 };
 
 export function useUploadEngine(): EngineSnapshot {

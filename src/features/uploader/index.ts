@@ -1,4 +1,4 @@
-export { uploadEngine, type ActiveUpload, type EngineSnapshot } from "./engine";
+export { uploadEngine, type ActiveUpload, type EngineSnapshot, type QueueHold, resumeText } from "./engine";
 export { compileExcludes, DEFAULT_EXCLUDES, parseExcludeText } from "./exclude";
 export { maxPartSize, PART_LIMIT_FREE, PART_LIMIT_PREMIUM } from "./parts";
 export * from "./sources";

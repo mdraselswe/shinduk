@@ -6,9 +6,9 @@ import { Button } from "@/components/ui/button";
 import { ButtonLink } from "@/components/ui/button-link";
 import { libraryDb, useLive, type Source } from "@/features/library";
 import { useRelativeTime } from "@/hooks/use-relative-time";
-import { useT } from "@/i18n/client";
+import { useFormatter, useT } from "@/i18n/client";
 import { cn } from "@/lib/utils";
-import { uploadEngine } from "../engine";
+import { resumeText, uploadEngine, type QueueHold } from "../engine";
 import { folderPermission } from "../sources";
 import { useUploadEngine } from "../use-upload-engine";
 
@@ -25,7 +25,7 @@ export type StatusIssue =
   | { kind: "permission"; label: string }
   | { kind: "stale"; label: string; since: number }
   | { kind: "failed"; count: number }
-  | { kind: "holding"; reason: "wifi" | "battery" }
+  | { kind: "holding"; reason: QueueHold }
   | { kind: "paused" };
 
 /** What needs the user's attention, most important first. Pure, for tests. */
@@ -33,7 +33,7 @@ export function statusIssues(input: {
   sources: readonly Pick<Source, "label" | "kind" | "autoSync" | "lastScanAt">[];
   needsPermission: ReadonlySet<string>;
   failed: number;
-  holding: "wifi" | "battery" | null;
+  holding: QueueHold | null;
   paused: boolean;
   now: number;
 }): StatusIssue[] {
@@ -64,6 +64,7 @@ export function BackupStatus({
   href?: string;
 }) {
   const t = useT();
+  const fmt = useFormatter();
   const ago = useRelativeTime();
   const engine = useUploadEngine();
   const folderIds = sources
@@ -115,7 +116,9 @@ export function BackupStatus({
           ? t("status.failed", { count: issue.count })
           : issue.kind === "paused"
             ? t("status.paused")
-            : t(issue.reason === "wifi" ? "dock.waitWifi" : "dock.waitBattery");
+            : issue.reason === "telegram"
+              ? t("dock.waitTelegram", { time: resumeText(engine.resumeAt, fmt) })
+              : t(issue.reason === "wifi" ? "dock.waitWifi" : "dock.waitBattery");
   const fixFor = (issue: StatusIssue) =>
     issue.kind === "failed" ? (
       <Button size="sm" variant="outline" onClick={() => void uploadEngine.retryFailed()}>

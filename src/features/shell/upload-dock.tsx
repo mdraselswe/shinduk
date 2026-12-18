@@ -10,10 +10,10 @@ import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { intlLocale } from "@/config/locale";
 import { ROUTES } from "@/config/routes";
 import { formatBytes, libraryDb, useLive } from "@/features/library";
-import { uploadEngine, useUploadEngine } from "@/features/uploader";
+import { resumeText, uploadEngine, useUploadEngine } from "@/features/uploader";
 import { usePhone } from "@/hooks/use-media";
 import { useRootFlag } from "@/hooks/use-root-flag";
-import { useLocale, useT } from "@/i18n/client";
+import { useFormatter, useLocale, useT } from "@/i18n/client";
 import { localeHref } from "@/lib/locale-href";
 import { cn } from "@/lib/utils";
 import { useActive } from "./nav";
@@ -58,6 +58,7 @@ function duration(seconds: number, locale: string): string {
  */
 export function UploadDock() {
   const t = useT();
+  const fmt = useFormatter();
   const locale = useLocale();
   const phone = usePhone();
   const onBackup = useActive()(ROUTES.upload);
@@ -92,9 +93,11 @@ export function UploadDock() {
       ? t("status.failed", { count: q.failed })
       : engine.paused
         ? t("dock.paused")
-        : engine.holding
-          ? t(engine.holding === "wifi" ? "dock.waitWifi" : "dock.waitBattery")
-          : t("dock.summary", { done: q.finished, total: q.total });
+        : engine.holding === "telegram"
+          ? t("dock.waitTelegram", { time: resumeText(engine.resumeAt, fmt) })
+          : engine.holding
+            ? t(engine.holding === "wifi" ? "dock.waitWifi" : "dock.waitBattery")
+            : t("dock.summary", { done: q.finished, total: q.total });
   const sub =
     q.pending === 0
       ? null

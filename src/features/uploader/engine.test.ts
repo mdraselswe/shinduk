@@ -3,7 +3,7 @@ import "fake-indexeddb/auto";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type * as library from "@/features/library";
 import { libraryDb, META, setMeta, type QueueItem } from "@/features/library";
-import { READ_PHASE_MS, sameMedia, STALL_MS, uploadEngine } from "./engine";
+import { READ_PHASE_MS, resumeText, sameMedia, STALL_MS, uploadEngine } from "./engine";
 import { holdFile } from "./picked";
 
 const sendDocument = vi.fn<(input: { signal?: AbortSignal }) => Promise<{ messageId: number }>>();
@@ -236,6 +236,76 @@ describe("upload engine", () => {
     ]);
     uploadEngine.kick();
     await vi.waitFor(async () => expect(await states()).toEqual({ "bad.bin": "failed", "good.jpg": "done" }));
+  });
+
+  it("sends a picture once when two copies of it are in work at the same time", async () => {
+    const db = await openLibrary();
+    let release = () => undefined as void;
+    sendDocument.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          release = () => resolve({ messageId: 1 });
+        }),
+    );
+    sendDocument.mockImplementation(uploaded);
+    const copy = (name: string) => new File(["the same picture"], name, { lastModified: 1 });
+    // The same picture in two folders, both picked up by the two workers at once.
+    await db.queue.bulkPut([
+      item("a/IMG_1.jpg", { blob: copy("IMG_1.jpg"), size: copy("x").size }),
+      item("b/IMG_1 copy.jpg", { blob: copy("IMG_1 copy.jpg"), size: copy("x").size }),
+    ]);
+    uploadEngine.kick();
+    await vi.waitFor(() => expect(sendDocument).toHaveBeenCalledTimes(1));
+    await vi.waitFor(async () =>
+      expect(Object.values(await states()).filter((state) => state === "reading")).toHaveLength(1),
+    );
+    release();
+
+    await vi.waitFor(async () =>
+      expect(await states()).toEqual({ "a/IMG_1.jpg": "done", "b/IMG_1 copy.jpg": "skipped" }),
+    );
+    expect(sendDocument).toHaveBeenCalledTimes(1);
+    const files = await db.files.toArray();
+    expect(files).toHaveLength(2);
+    expect(files[0]?.parts).toEqual(files[1]?.parts);
+  });
+
+  it("holds the whole queue, without failing files, while Telegram asks for a long wait", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "Date"] });
+    // An hour behind the real clock, so the hold is long over when the other tests run.
+    vi.setSystemTime(Date.now() - 60 * 60_000);
+    const db = await openLibrary();
+    sendDocument.mockRejectedValue(new Error("FLOOD_WAIT_900"));
+    await db.queue.bulkPut([item("a.jpg"), item("b.jpg", { createdAt: Date.now() + 1 })]);
+    uploadEngine.kick();
+
+    await vi.waitFor(() => expect(uploadEngine.getSnapshot().running).toBe(false));
+    expect(uploadEngine.getSnapshot().holding).toBe("telegram");
+    expect(await states()).toEqual({ "a.jpg": "queued", "b.jpg": "queued" });
+    expect((await db.queue.toArray()).map((q) => q.attempts)).toEqual([0, 0]);
+    const calls = sendDocument.mock.calls.length;
+    expect(calls).toBeLessThanOrEqual(2);
+
+    // Nothing is sent during the wait; afterwards the queue carries on by itself.
+    sendDocument.mockReset();
+    sendDocument.mockImplementation(uploaded);
+    await vi.advanceTimersByTimeAsync(800_000);
+    expect(sendDocument).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(110_000);
+    await vi.waitFor(async () => expect(await states()).toEqual({ "a.jpg": "done", "b.jpg": "done" }));
+    expect(uploadEngine.getSnapshot().holding).toBeNull();
+  });
+});
+
+describe("resumeText", () => {
+  const fmt = {
+    date: (at: number | Date) => `time ${String(at)}`,
+    dateTime: (at: number | Date) => `date ${String(at)}`,
+  };
+  it("gives a time for a wait of a few hours, and the date for a longer one", () => {
+    expect(resumeText(3_600_000, fmt, 0)).toBe("time 3600000");
+    expect(resumeText(86_400_000, fmt, 0)).toBe("date 86400000");
+    expect(resumeText(null, fmt, 0)).toBe("…");
   });
 });
 

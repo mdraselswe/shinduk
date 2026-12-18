@@ -61,9 +61,14 @@ export interface EngineSnapshot {
   /** files uploaded in this session */
   sessionDone: number;
   lastFinishedAt: number | null;
-  /** Uploads wait for Wi-Fi or a charger (Settings → Backup), or null. */
-  holding: HoldReason | null;
+  /** Uploads wait for Wi-Fi or a charger (Settings → Backup), or for Telegram; null when they don't. */
+  holding: QueueHold | null;
+  /** While Telegram holds the queue: when it carries on by itself. */
+  resumeAt: number | null;
 }
+
+/** Why the whole queue waits: Wi-Fi or a charger (Settings → Backup), or a long pause Telegram asked for. */
+export type QueueHold = HoldReason | "telegram";
 
 type Listener = () => void;
 
@@ -71,8 +76,27 @@ type Listener = () => void;
 const CONCURRENCY = 2;
 const CONCURRENCY_PREMIUM = 3;
 const FLOOD_CALM_MS = 10 * 60_000;
+/**
+ * A wait Telegram asks for of this many seconds or more holds the whole queue:
+ * no file fails for it and nothing calls Telegram until it is over. Shorter
+ * waits are slept through by the file that got them.
+ */
+export const LONG_FLOOD_SECONDS = 600;
 /** Photos and small files go first, so progress moves quickly; big videos follow. */
 export const SMALL_FIRST_BYTES = 20 * 1024 * 1024;
+
+/**
+ * When Telegram's hold ends, for the screen: a time, with the date when it is
+ * most of a day away. Pure, for tests.
+ */
+export function resumeText(
+  at: number | null,
+  fmt: Pick<ReturnType<typeof formatter>, "date" | "dateTime">,
+  now = Date.now(),
+): string {
+  if (at === null) return "…";
+  return at - now > 20 * 60 * 60_000 ? fmt.dateTime(at) : fmt.date(at, { timeStyle: "short" });
+}
 
 /** The next item to upload: the oldest small one, else the oldest. Pure, for tests. */
 export function pickNext<T extends Pick<QueueItem, "size" | "createdAt">>(
@@ -135,9 +159,15 @@ class UploadEngine {
     sessionDone: 0,
     lastFinishedAt: null,
     holding: null,
+    resumeAt: null,
   };
   private premium = false;
   private floodUntil = 0;
+  /** Telegram asked for a long wait: nothing is sent until then. */
+  private floodHoldUntil = 0;
+  private floodTimer: ReturnType<typeof setTimeout> | undefined;
+  /** Content (SHA-256) being uploaded right now; another file with it waits, then reuses that copy. */
+  private sending = new Map<string, Promise<void>>();
   private watching = false;
   private power: BatteryInfo | null = null;
   private controllers = new Map<string, AbortController>();
@@ -271,9 +301,48 @@ class UploadEngine {
     return this.premium ? CONCURRENCY_PREMIUM : CONCURRENCY;
   }
 
-  /** Wi-Fi only / low battery (Settings → Backup): why to wait now, if at all. */
-  private currentHold(): HoldReason | null {
+  /** Telegram's long wait, Wi-Fi only, low battery (Settings → Backup): why to wait now, if at all. */
+  private currentHold(): QueueHold | null {
+    if (Date.now() < this.floodHoldUntil) return "telegram";
     return holdReason(uploadPrefs(), connectionType(), this.power);
+  }
+
+  /**
+   * Telegram asked for a long wait: every file waits in the queue (none fails),
+   * nothing calls Telegram, and the queue carries on by itself afterwards, one
+   * file at a time for a while.
+   */
+  private holdForFlood(until: number) {
+    if (until <= this.floodHoldUntil) return;
+    this.floodHoldUntil = until;
+    this.floodUntil = until + FLOOD_CALM_MS;
+    this.set({ holding: "telegram", resumeAt: until, lastError: null });
+    clearTimeout(this.floodTimer);
+    this.floodTimer = setTimeout(() => this.kick(), Math.max(0, until - Date.now()));
+  }
+
+  /**
+   * One upload per content at a time. A copy of a file that is being sent right
+   * now (the same picture in two folders) waits for it, then finds it in the
+   * library and reuses its Telegram copy instead of sending it again.
+   */
+  private async claimContent(hash: string, signal: AbortSignal): Promise<() => void> {
+    for (let busy = this.sending.get(hash); busy; busy = this.sending.get(hash))
+      await raceAbort(busy, signal);
+    let done = () => undefined as void;
+    const promise = new Promise<void>((resolve) => {
+      done = resolve;
+    });
+    this.sending.set(hash, promise);
+    return () => {
+      if (this.sending.get(hash) === promise) this.sending.delete(hash);
+      done();
+    };
+  }
+
+  /** Throws while Telegram holds the queue, so no call is made during the wait. */
+  private checkFloodHold() {
+    if (Date.now() < this.floodHoldUntil) throw new FloodHoldError(this.floodHoldUntil);
   }
 
   /** Starts the queue again when the phone joins Wi-Fi or is plugged in. */
@@ -311,7 +380,8 @@ class UploadEngine {
     for (;;) {
       if (this.snapshot.paused || slot >= this.allowed()) return;
       const hold = this.currentHold();
-      if (hold !== this.snapshot.holding) this.set({ holding: hold });
+      if (hold !== this.snapshot.holding)
+        this.set({ holding: hold, resumeAt: hold === "telegram" ? this.floodHoldUntil : null });
       if (hold) return;
       const next = await db.transaction("rw", db.queue, async () => {
         // Left in work by a page that froze or closed while this one was running (its heartbeat stopped).
@@ -369,8 +439,9 @@ class UploadEngine {
       void db.queue.update(item.id, { updatedAt: Date.now() }).catch(() => undefined);
     }, HEARTBEAT_MS);
     // A read that never answers (a phone's stored copy, a frozen worker) must not hold the item forever.
-    const readTimer = setTimeout(() => controller.abort(new ReadStallError()), READ_PHASE_MS);
+    let readTimer = setTimeout(() => controller.abort(new ReadStallError()), READ_PHASE_MS);
     const step = <T>(promise: Promise<T>) => raceAbort(promise, signal);
+    let releaseContent: (() => void) | undefined;
     try {
       const source = await db.sources.get(item.sourceId);
       if (!source) throw new Error("source-missing");
@@ -387,6 +458,13 @@ class UploadEngine {
       const quick = await step(quickFingerprint(file));
       const hash = await step(hashOffThread(file, { signal }));
       signal.throwIfAborted();
+      if (source.kind !== "vault") {
+        // Waiting for another copy to finish uploading is not a stuck read.
+        clearTimeout(readTimer);
+        releaseContent = await this.claimContent(hash, signal);
+        readTimer = setTimeout(() => controller.abort(new ReadStallError()), READ_PHASE_MS);
+      }
+      this.checkFloodHold();
 
       // Same path, same content: nothing to do.
       const atPath = (path: string) =>
@@ -598,7 +676,18 @@ class UploadEngine {
       // Stuck while reading counts as a failed try, not a pause: it is retried, then fails for good.
       const aborted = signal.aborted && !(signal.reason instanceof ReadStallError);
       const message = signal.reason instanceof ReadStallError ? "stalled" : errorText(error);
-      if (message === "permission") {
+      const floodWait = signal.aborted ? null : floodSeconds(error);
+      const holdUntil =
+        error instanceof FloodHoldError
+          ? error.until
+          : floodWait === null
+            ? null
+            : Date.now() + floodWait * 1000 + 1000;
+      if (holdUntil !== null) {
+        // Telegram asked everyone to wait (also outside an upload, e.g. making the folder topic): not this file's fault.
+        this.holdForFlood(holdUntil);
+        await db.queue.update(item.id, { state: "queued", updatedAt: Date.now() });
+      } else if (message === "permission") {
         // No folder access now (Android forgets it when the app closes): wait for it, don't fail.
         this.blocked.add(item.sourceId);
         await db.queue.update(item.id, { state: "queued", error: "permission", updatedAt: Date.now() });
@@ -627,6 +716,7 @@ class UploadEngine {
         if (message === "auth") this.pause();
       }
     } finally {
+      releaseContent?.();
       clearTimeout(readTimer);
       clearInterval(heartbeat);
       this.controllers.delete(item.id);
@@ -644,6 +734,7 @@ class UploadEngine {
     signal: AbortSignal,
   ): Promise<T> {
     for (let attempt = 0; ; attempt += 1) {
+      this.checkFloodHold();
       const attemptController = new AbortController();
       const forward = () => attemptController.abort(signal.reason);
       signal.addEventListener("abort", forward, { once: true });
@@ -659,7 +750,9 @@ class UploadEngine {
         if (signal.aborted) throw error;
         const stalled = attemptController.signal.reason instanceof StalledError;
         const wait = stalled ? null : floodSeconds(error);
-        if (wait !== null && wait < 600) {
+        if (wait !== null && wait >= LONG_FLOOD_SECONDS)
+          throw new FloodHoldError(Date.now() + wait * 1000 + 1000);
+        if (wait !== null) {
           this.floodUntil = Date.now() + FLOOD_CALM_MS;
           this.set({ lastError: `flood:${String(wait)}` });
           clearTimeout(timer);
@@ -690,6 +783,14 @@ class UploadEngine {
   private async releaseWakeLock() {
     await this.wakeLock?.release().catch(() => undefined);
     this.wakeLock = null;
+  }
+}
+
+/** Telegram holds the whole queue until `until` (ms). */
+class FloodHoldError extends Error {
+  constructor(readonly until: number) {
+    super("flood-hold");
+    this.name = "FloodHoldError";
   }
 }
 

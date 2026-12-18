@@ -595,6 +595,7 @@ export const en = {
     "This browser can't show notifications. On iPhone, install Shinduk to the Home Screen first.",
   "dock.waitWifi": "Waiting for Wi-Fi",
   "dock.waitBattery": "Battery low: plug in to carry on",
+  "dock.waitTelegram": "Telegram asked for a pause. Uploads carry on by themselves at {time}",
   "upload.notifyDone": "{count} {count|file|files} backed up",
   "pcStartup.title": "Start backups when this PC starts",
   "pcStartup.install": "Install Shinduk as an app first:",
