@@ -1,7 +1,8 @@
 import { kindOf, libraryDb, logActivity, type QueueItem, type Source } from "@/features/library";
 import { compileExcludes, DEFAULT_EXCLUDES } from "./exclude";
 import { quickFingerprint } from "./hashing";
-import { holdFile, KEEP_COPY_LIMIT } from "./picked";
+import { mapLimit, yieldToMain } from "@/lib/concurrency";
+import { heldFile, holdFile, KEEP_COPY_LIMIT } from "./picked";
 
 /**
  * Backup sources: PC folders (File System Access handles, remembered in
@@ -340,10 +341,17 @@ export async function queuePicked(
   const total = picked.length;
   const keepCopy = picked.reduce((n, p) => n + p.file.size, 0) <= KEEP_COPY_LIMIT;
 
-  for (const [i, p] of picked.entries()) {
-    p.quick = await quickFingerprint(p.file);
-    if (i % 25 === 24) options.onProgress?.(i + 1, total);
-  }
+  // A few at once: each read is small (128 KiB) but waits on the phone's storage.
+  await mapLimit(
+    picked,
+    FINGERPRINTS_AT_ONCE,
+    async (p) => {
+      p.quick = await quickFingerprint(p.file);
+    },
+    (done) => {
+      if (done % 25 === 0) options.onProgress?.(done, total);
+    },
+  );
   options.onProgress?.(total, total);
 
   // Vault files are never matched with plain ones (their copies are encrypted).
@@ -423,12 +431,55 @@ export async function queuePicked(
       createdAt: now,
       updatedAt: now,
       quick,
-      ...(keepCopy ? { blob: file } : {}),
     });
   }
-  for (let i = 0; i < items.length; i += 200) await db.queue.bulkPut(items.slice(i, i + 200));
+  for (let i = 0; i < items.length; i += 200) {
+    await db.queue.bulkPut(items.slice(i, i + 200));
+    await yieldToMain();
+  }
   result.queued += items.length;
+  // The copies are written after the queue is ready, so uploads start at once.
+  if (keepCopy && items.length) keepCopies(items.map((item) => ({ id: item.id, file: heldOrNot(item.id) })));
   return result;
+}
+
+const FINGERPRINTS_AT_ONCE = 4;
+
+let copying: Promise<void> = Promise.resolve();
+
+/** Resolves once every copy queued so far is written (or given up). */
+export function copiesWritten(): Promise<void> {
+  return copying;
+}
+
+const heldOrNot = (id: string) => heldFile(id) ?? null;
+
+/**
+ * Keeps a copy of each small pick in browser storage, so it can still be
+ * uploaded after the app closes. One file at a time in the background, the
+ * last picked first (those wait longest); a file already uploaded needs none.
+ * Until its copy is written a file is read from the pick itself, as big picks
+ * always are.
+ */
+export function keepCopies(list: { id: string; file: File | null }[]): void {
+  const db = libraryDb();
+  copying = copying.then(async () => {
+    for (const { id, file } of [...list].reverse()) {
+      if (!file) continue;
+      try {
+        await db.transaction("rw", db.queue, async () => {
+          const item = await db.queue.get(id);
+          if (!item || item.blob || item.state === "done" || item.state === "skipped") return;
+          await db.queue.update(id, { blob: file });
+        });
+      } catch (error) {
+        // Usually storage is full: the rest stay in memory only, as a big pick does.
+        console.warn("Could not keep copies of picked files:", error);
+        return;
+      }
+      await yieldToMain();
+    }
+  });
 }
 
 /** Queues picked files into one folder; returns how many were queued. */

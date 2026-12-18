@@ -5,7 +5,7 @@ import { libraryDb, type FileEntry } from "@/features/library";
 import { quickFingerprint } from "./hashing";
 import type * as pickedModule from "./picked";
 import { heldFile, numberedPath } from "./picked";
-import { isMediaFile, queuePicked } from "./sources";
+import { copiesWritten, isMediaFile, keepCopies, queuePicked } from "./sources";
 
 vi.mock("@/infrastructure/telegram", () => ({
   telegram: () => ({}),
@@ -91,7 +91,12 @@ describe("queuePicked", () => {
 
   it("keeps a small pick in storage but a big one only in memory", async () => {
     const db = await phone();
-    await queuePicked("phone", [{ folder: "", files: [photo("a")] }]);
+    expect(await queuePicked("phone", [{ folder: "", files: [photo("a")] }])).toEqual({
+      queued: 1,
+      already: 0,
+    });
+    // The copy is written right after, in the background.
+    await copiesWritten();
     expect((await db.queue.toArray())[0]?.blob).toBeDefined();
 
     const db2 = await phone();
@@ -99,6 +104,22 @@ describe("queuePicked", () => {
     const items = await db2.queue.toArray();
     expect(items.every((q) => q.blob === undefined)).toBe(true);
     expect(items.every((q) => heldFile(q.id)?.name.startsWith("big-"))).toBe(true);
+  });
+
+  it("writes no copy for a file that finished uploading first", async () => {
+    const db = await phone();
+    await queuePicked("phone", [{ folder: "", files: [photo("big-3.jpg"), photo("big-4.jpg")] }]);
+    await copiesWritten();
+    const [first, second] = await db.queue.toArray();
+    if (!first || !second) throw new Error("not queued");
+    await db.queue.update(first.id, { state: "done" });
+    keepCopies([
+      { id: first.id, file: photo("big-3.jpg") },
+      { id: second.id, file: photo("big-4.jpg") },
+    ]);
+    await copiesWritten();
+    expect((await db.queue.get(first.id))?.blob).toBeUndefined();
+    expect((await db.queue.get(second.id))?.blob).toBeDefined();
   });
 
   it("gives a waiting item its file back when it is picked again after a restart", async () => {

@@ -26,7 +26,7 @@ import { Screen } from "@/components/app/screen";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { site } from "@/config";
-import { formatBytes, libraryDb, useLive, type QueueItem, type Source } from "@/features/library";
+import { formatBytes, useLive, type QueueItem, type Source } from "@/features/library";
 import { useT } from "@/i18n/client";
 import { cn } from "@/lib/utils";
 import { uploadEngine } from "../engine";
@@ -43,59 +43,12 @@ import {
 } from "../sources";
 import { phonePlatform } from "../platform";
 import { useUploadEngine } from "../use-upload-engine";
+import { loadLibraryStats, loadQueueOverview, type QueueOverview } from "../overview";
 import { BackupStatus } from "./backup-status";
 import { FreeSpaceDialog } from "./free-space-dialog";
 import { PcStartup } from "./pc-startup";
 import { PhoneGuide } from "./phone-guide";
-import { SourceCard, type SourceStats } from "./source-card";
-
-interface Overview {
-  sources: Source[];
-  stats: Record<string, SourceStats>;
-  queue: QueueItem[];
-  counts: { waiting: number; failed: number; finished: number };
-  lastUploadAt: number | null;
-}
-
-async function loadOverview(): Promise<Overview> {
-  const db = libraryDb();
-  const [sources, queue] = await Promise.all([
-    db.sources.filter((s) => s.kind !== "vault").toArray(),
-    db.queue.toArray(),
-  ]);
-  const stats: Record<string, SourceStats> = {};
-  let lastUploadAt: number | null = null;
-  await db.files.each((f) => {
-    if (f.trashedAt) return;
-    if (!f.vault && (lastUploadAt === null || f.uploadedAt > lastUploadAt)) lastUploadAt = f.uploadedAt;
-    const s = (stats[f.sourceId] ??= { files: 0, bytes: 0 });
-    s.files += 1;
-    s.bytes += f.size;
-  });
-  const order: Record<QueueItem["state"], number> = {
-    uploading: 0,
-    reading: 0,
-    queued: 1,
-    paused: 1,
-    failed: 2,
-    done: 3,
-    skipped: 3,
-  };
-  queue.sort((a, b) => order[a.state] - order[b.state] || b.updatedAt - a.updatedAt);
-  const counts = { waiting: 0, failed: 0, finished: 0 };
-  for (const q of queue) {
-    if (q.state === "failed") counts.failed += 1;
-    else if (q.state === "done" || q.state === "skipped") counts.finished += 1;
-    else counts.waiting += 1;
-  }
-  return {
-    sources: sources.sort((a, b) => a.createdAt - b.createdAt),
-    stats,
-    queue: queue.slice(0, 150),
-    counts,
-    lastUploadAt,
-  };
-}
+import { SourceCard } from "./source-card";
 
 async function queueDevice(
   files: File[],
@@ -107,7 +60,9 @@ async function queueDevice(
   const groups = new Map<string, File[]>();
   for (const f of files) {
     const key = byMonth ? monthFolder(f.lastModified || Date.now(), site.i18n.timeZone) : "";
-    groups.set(key, [...(groups.get(key) ?? []), f]);
+    const group = groups.get(key);
+    if (group) group.push(f);
+    else groups.set(key, [f]);
   }
   const result = await queuePicked(
     source.id,
@@ -122,16 +77,17 @@ export function UploadScreen() {
   const t = useT();
   const params = useSearchParams();
   const { data, loading } = useLive(
-    "upload-screen",
-    loadOverview,
-    {
-      sources: [],
-      stats: {},
-      queue: [],
-      counts: { waiting: 0, failed: 0, finished: 0 },
-      lastUploadAt: null,
-    },
-    { tables: ["files", "sources", "queue"], throttleMs: 1000 },
+    "upload-queue",
+    loadQueueOverview,
+    { sources: [], queue: [], counts: { waiting: 0, failed: 0, finished: 0 }, lost: 0 },
+    { tables: ["queue", "sources"], throttleMs: 1000 },
+  );
+  // Walks every file in the library: during uploads it refreshes every few seconds, not every second.
+  const { data: library, loading: libraryLoading } = useLive(
+    "upload-library",
+    loadLibraryStats,
+    { stats: {}, lastUploadAt: null },
+    { tables: ["files"], throttleMs: 8000 },
   );
   const [dragging, setDragging] = useState(false);
   const [freeing, setFreeing] = useState<Source | null>(null);
@@ -265,7 +221,7 @@ export function UploadScreen() {
       >
         <div className="max-lg:contents lg:grid lg:gap-8">
           <div className="empty:hidden max-lg:order-1">
-            {loading ? (
+            {loading || libraryLoading ? (
               <Skeleton className="h-19 w-full rounded-xl" />
             ) : (
               <BackupStatus
@@ -273,7 +229,7 @@ export function UploadScreen() {
                 health={{
                   waiting: data.counts.waiting,
                   failed: data.counts.failed,
-                  lastFinishedAt: data.lastUploadAt,
+                  lastFinishedAt: library.lastUploadAt,
                 }}
               />
             )}
@@ -285,7 +241,7 @@ export function UploadScreen() {
                   <SourceCard
                     key={s.id}
                     source={s}
-                    stats={data.stats[s.id] ?? { files: 0, bytes: 0 }}
+                    stats={library.stats[s.id] ?? { files: 0, bytes: 0 }}
                     onFreeSpace={setFreeing}
                   />
                 ))}
@@ -293,7 +249,12 @@ export function UploadScreen() {
             </div>
           ) : null}
           <div className="max-lg:order-4">
-            <QueueSection queue={data.queue} counts={data.counts} onRepick={() => photos.current?.click()} />
+            <QueueSection
+              queue={data.queue}
+              counts={data.counts}
+              lost={data.lost}
+              onRepick={() => photos.current?.click()}
+            />
           </div>
         </div>
 
@@ -322,7 +283,7 @@ export function UploadScreen() {
             <PickRow
               icon={Images}
               title={t("upload.pickPhotos")}
-              {...(folderApi ? {} : { sub: t("upload.pickSub") })}
+              {...(folderApi ? {} : { sub: t(platform === "ios" ? "upload.pickSubIos" : "upload.pickSub") })}
               onClick={() => photos.current?.click()}
             />
             {!folderApi ? (
@@ -415,19 +376,18 @@ function errorText(t: ReturnType<typeof useT>, error: string | null): string | n
 function QueueSection({
   queue,
   counts,
+  lost,
   onRepick,
 }: {
   queue: QueueItem[];
-  counts: Overview["counts"];
+  counts: QueueOverview["counts"];
+  lost: number;
   onRepick: () => void;
 }) {
   const t = useT();
   const engine = useUploadEngine();
   const active = new Map(engine.active.map((a) => [a.id, a]));
   const [clearing, setClearing] = useState(false);
-  const lost = queue.filter(
-    (q) => q.state === "failed" && (q.error === "repick" || q.error === "unreadable"),
-  ).length;
   return (
     <>
       {lost ? (
@@ -473,7 +433,7 @@ function QueueSection({
               open={clearing}
               onOpenChange={setClearing}
               title={t("upload.clearAllTitle")}
-              body={t("upload.clearAllBody", { count: queue.length })}
+              body={t("upload.clearAllBody", { count: counts.waiting + counts.failed + counts.finished })}
               confirmLabel={t("upload.clearAll")}
               cancelLabel={t("common.cancel")}
               destructive

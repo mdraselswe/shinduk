@@ -176,6 +176,8 @@ export const en = {
   "upload.pickPhotos": "Choose photos and videos",
   "upload.pickFolder": "Choose a whole folder",
   "upload.pickSub": "Pick again any time: duplicates are skipped.",
+  "upload.pickSubIos":
+    "Picking hundreds? iPhone gets them ready first, so its Add button stays grey for a while: wait, don't tap again. 200–300 at a time is quicker. Duplicates are skipped.",
   "upload.drop": "Or drop files and folders anywhere on this page.",
   "upload.dropActive": "Drop to back up",
   "upload.noFolderApi": "This browser can't watch folders. Chrome or Edge on a PC can.",
