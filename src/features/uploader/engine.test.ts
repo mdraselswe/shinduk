@@ -3,7 +3,7 @@ import "fake-indexeddb/auto";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type * as library from "@/features/library";
 import { libraryDb, META, setMeta, type QueueItem } from "@/features/library";
-import { STALL_MS, uploadEngine } from "./engine";
+import { READ_PHASE_MS, STALL_MS, uploadEngine } from "./engine";
 import { holdFile } from "./picked";
 
 const sendDocument = vi.fn<(input: { signal?: AbortSignal }) => Promise<{ messageId: number }>>();
@@ -20,7 +20,10 @@ vi.mock("@/features/library", async (importOriginal) => ({
   markDirty: () => Promise.resolve(),
   logActivity: () => Promise.resolve(),
 }));
-vi.mock("./media-info", () => ({ readMediaInfo: () => Promise.resolve({}) }));
+const { readMediaInfo } = vi.hoisted(() => ({
+  readMediaInfo: vi.fn<() => Promise<object>>(() => Promise.resolve({})),
+}));
+vi.mock("./media-info", () => ({ readMediaInfo }));
 vi.mock("./sources", () => ({ fileFromSource: () => Promise.resolve(null) }));
 
 let user = 1;
@@ -115,6 +118,20 @@ describe("upload engine", () => {
     await vi.waitFor(async () => expect((await states())["video.mp4"]).toBe("done"));
     expect(sendDocument).toHaveBeenCalledTimes(2);
     expect(sendDocument.mock.calls[0]?.[0].signal?.aborted).toBe(true);
+  });
+
+  it("tries a file again when reading it never finishes", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"] });
+    const db = await openLibrary();
+    sendDocument.mockImplementation(uploaded);
+    readMediaInfo.mockImplementationOnce(() => new Promise(() => undefined));
+    await db.queue.put(item("stuck.jpg"));
+    uploadEngine.kick();
+    await vi.waitFor(() => expect(readMediaInfo).toHaveBeenCalledTimes(1));
+
+    await vi.advanceTimersByTimeAsync(READ_PHASE_MS + 1000);
+    await vi.waitFor(async () => expect((await states())["stuck.jpg"]).toBe("done"));
+    expect(readMediaInfo).toHaveBeenCalledTimes(2);
   });
 
   it("leaves an item another open tab is uploading, but takes one a closed tab left", async () => {

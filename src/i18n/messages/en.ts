@@ -108,6 +108,7 @@ export const en = {
   "signin.codeSentOther": "We sent a code to {phone}.",
   "signin.verify": "Sign in",
   "signin.resend": "Send the code again",
+  "signin.codeResent": "A new code is on its way. Use only the newest one.",
   "signin.resendIn": "Send again in {seconds}s",
   "signin.changePhone": "Use another number",
   "signin.password": "Two-step verification password",
@@ -124,7 +125,8 @@ export const en = {
   "signin.privacy": "Your login stays in this browser, like Telegram Web. Shinduk never sees it.",
   "signin.err.PHONE_INVALID": "That phone number doesn't look right. Include the country code.",
   "signin.err.CODE_INVALID": "That code is not right. Check it and try again.",
-  "signin.err.CODE_EXPIRED": "That code has expired. Ask for a new one.",
+  "signin.err.CODE_EXPIRED":
+    "That code has expired. Tap Send the code again. Don't screenshot or forward the code message: Telegram cancels the code. Or sign in with the QR code.",
   "signin.err.PASSWORD_INVALID": "Wrong password. Try again.",
   "signin.err.FLOOD": "Too many tries. Wait {seconds} seconds and try again.",
   "signin.err.BANNED": "Telegram has blocked this number.",

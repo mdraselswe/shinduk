@@ -103,6 +103,7 @@ export const bn = {
   "signin.codeSentOther": "{phone} নম্বরে কোড পাঠানো হয়েছে।",
   "signin.verify": "সাইন ইন",
   "signin.resend": "আবার কোড পাঠান",
+  "signin.codeResent": "নতুন কোড আসছে। শুধু সবচেয়ে নতুনটি দিন।",
   "signin.resendIn": "{seconds} সেকেন্ড পর আবার পাঠানো যাবে",
   "signin.changePhone": "অন্য নম্বর ব্যবহার করুন",
   "signin.password": "টু-স্টেপ ভেরিফিকেশন পাসওয়ার্ড",
@@ -119,7 +120,8 @@ export const bn = {
   "signin.privacy": "আপনার লগইন থাকে এই ব্রাউজারেই, টেলিগ্রাম ওয়েবের মতো। শিন্দুক এটা দেখে না।",
   "signin.err.PHONE_INVALID": "ফোন নম্বরটা ঠিক মনে হচ্ছে না। দেশের কোডসহ লিখুন।",
   "signin.err.CODE_INVALID": "কোডটা ঠিক নয়। দেখে আবার চেষ্টা করুন।",
-  "signin.err.CODE_EXPIRED": "কোডের মেয়াদ শেষ। নতুন কোড চান।",
+  "signin.err.CODE_EXPIRED":
+    "কোডের মেয়াদ শেষ। আবার কোড পাঠান চাপুন। কোডের মেসেজের স্ক্রিনশট নেবেন না বা ফরোয়ার্ড করবেন না: তাতে টেলিগ্রাম কোডটি বাতিল করে। অথবা QR কোড দিয়ে ঢুকুন।",
   "signin.err.PASSWORD_INVALID": "পাসওয়ার্ড ভুল। আবার চেষ্টা করুন।",
   "signin.err.FLOOD": "অনেকবার চেষ্টা হয়েছে। {seconds} সেকেন্ড পর আবার চেষ্টা করুন।",
   "signin.err.BANNED": "টেলিগ্রাম এই নম্বরটি ব্লক করেছে।",

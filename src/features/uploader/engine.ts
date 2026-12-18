@@ -96,6 +96,8 @@ export const STALL_MS = 120_000;
 /** An item in work is touched this often; one untouched for STALE_MS was left by a closed or frozen tab. */
 const HEARTBEAT_MS = 20_000;
 const STALE_MS = 90_000;
+/** Reading a file (fingerprint, details, folder topic) gets this long before it counts as stuck and is tried again. */
+export const READ_PHASE_MS = 3 * 60_000;
 /** Telegram calls outside the upload itself (making the folder topic) get this long. */
 const CALL_TIMEOUT_MS = 60_000;
 
@@ -265,6 +267,13 @@ class UploadEngine {
       if (hold !== this.snapshot.holding) this.set({ holding: hold });
       if (hold) return;
       const next = await db.transaction("rw", db.queue, async () => {
+        // Left in work by a page that froze or closed while this one was running (its heartbeat stopped).
+        const now = Date.now();
+        await db.queue
+          .where("state")
+          .anyOf("reading", "uploading")
+          .filter((q) => !this.controllers.has(q.id) && now - q.updatedAt > STALE_MS)
+          .modify({ state: "queued" });
         const item = pickNext(await db.queue.where("state").equals("queued").toArray());
         if (item) await db.queue.update(item.id, { state: "reading", updatedAt: Date.now() });
         return item;
@@ -308,6 +317,9 @@ class UploadEngine {
     const heartbeat = setInterval(() => {
       void db.queue.update(item.id, { updatedAt: Date.now() }).catch(() => undefined);
     }, HEARTBEAT_MS);
+    // A read that never answers (a phone's stored copy, a frozen worker) must not hold the item forever.
+    const readTimer = setTimeout(() => controller.abort(new ReadStallError()), READ_PHASE_MS);
+    const step = <T>(promise: Promise<T>) => raceAbort(promise, signal);
     try {
       const source = await db.sources.get(item.sourceId);
       if (!source) throw new Error("source-missing");
@@ -319,8 +331,8 @@ class UploadEngine {
       // A big phone pick lives in memory only: after the app closed it must be picked again.
       if (!file) throw new Error(source.kind === "folder" ? "file-missing" : "repick");
 
-      const quick = await quickFingerprint(file);
-      const hash = await hashOffThread(file, { signal });
+      const quick = await step(quickFingerprint(file));
+      const hash = await step(hashOffThread(file, { signal }));
       signal.throwIfAborted();
 
       // Same path, same content: nothing to do.
@@ -396,11 +408,11 @@ class UploadEngine {
         return;
       }
 
-      const info = await readMediaInfo(file, item.name, kind);
+      const info = await step(readMediaInfo(file, item.name, kind));
       signal.throwIfAborted();
       const chatId = (await getMeta<number>(META.libraryChatId)) ?? null;
       if (!chatId) throw new Error("library-missing");
-      const topicId = await withTimeout(ensureSourceTopic(source), CALL_TIMEOUT_MS);
+      const topicId = await step(withTimeout(ensureSourceTopic(source), CALL_TIMEOUT_MS));
       const premium = (await getMeta<boolean>(META.premium)) ?? false;
 
       const vault = source.kind === "vault" ? this.vault() : null;
@@ -409,6 +421,7 @@ class UploadEngine {
       const plain = planParts(file.size, vault ? maxPartSize(premium) - 64 * 1024 : maxPartSize(premium));
       const parts: RemotePart[] = [];
       let uploadedBefore = 0;
+      clearTimeout(readTimer);
       await db.queue.update(item.id, { state: "uploading", updatedAt: Date.now() });
       this.trackActive(item.id, { phase: "uploading" });
 
@@ -508,8 +521,9 @@ class UploadEngine {
       if (source.kind === "device") await setMeta(META.lastPhoneBackupAt, Date.now());
       this.set({ sessionDone: this.snapshot.sessionDone + 1, lastFinishedAt: Date.now() });
     } catch (error) {
-      const aborted = signal.aborted;
-      const message = errorText(error);
+      // Stuck while reading counts as a failed try, not a pause: it is retried, then fails for good.
+      const aborted = signal.aborted && !(signal.reason instanceof ReadStallError);
+      const message = signal.reason instanceof ReadStallError ? "stalled" : errorText(error);
       if (aborted) {
         const exists = await db.queue.get(item.id);
         if (exists)
@@ -534,6 +548,7 @@ class UploadEngine {
         if (message === "auth") this.pause();
       }
     } finally {
+      clearTimeout(readTimer);
       clearInterval(heartbeat);
       this.controllers.delete(item.id);
       this.trackActive(item.id, null);
@@ -596,6 +611,13 @@ class UploadEngine {
   private async releaseWakeLock() {
     await this.wakeLock?.release().catch(() => undefined);
     this.wakeLock = null;
+  }
+}
+
+class ReadStallError extends Error {
+  constructor() {
+    super("stalled");
+    this.name = "ReadStallError";
   }
 }
 

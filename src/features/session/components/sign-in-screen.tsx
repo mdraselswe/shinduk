@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useEffectEvent, useRef, useState, type FormEvent } from "react";
+import { toast } from "sonner";
 import { encode } from "uqr";
 import { Logo } from "@/components/brand/logo";
 import { ChestScene } from "@/components/illustrations/chest-scene";
@@ -176,9 +177,19 @@ function PhoneFlow() {
   const resend = () => {
     if (step.kind !== "code") return;
     void run(async () => {
-      const sent = await telegram().resendCode(step.sent);
+      // A code sent to the Telegram app often has no other way to send it again, and an
+      // expired one can't be resent: then ask for a brand-new code instead.
+      const sent = await telegram()
+        .resendCode(step.sent)
+        .catch((error: unknown) => {
+          if (error instanceof TgAuthError && (error.code === "FLOOD" || error.code === "NETWORK"))
+            throw error;
+          return telegram().sendCode(step.sent.phone);
+        });
       setStep({ kind: "code", sent });
+      setCode("");
       setWait(sent.timeout ?? 30);
+      toast.success(t("signin.codeResent"));
     });
   };
 

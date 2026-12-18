@@ -478,9 +478,9 @@ function QueueSection({ queue, counts }: { queue: QueueItem[]; counts: Overview[
                     value={q.size ? (live?.done ?? q.uploaded) / q.size : null}
                     size={22}
                     label={q.name}
-                    className="mr-2.5"
                   />
-                ) : q.state === "done" || q.state === "skipped" ? (
+                ) : null}
+                {q.state === "done" || q.state === "skipped" ? (
                   <Check aria-hidden="true" className="mr-3 size-4.5 text-success" />
                 ) : (
                   <Button
