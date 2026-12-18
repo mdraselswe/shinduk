@@ -41,6 +41,7 @@ import {
   scanFolderSource,
   type PickResult,
 } from "../sources";
+import { markPicking, pickEnded, takeLostPick } from "../pick-guard";
 import { phonePlatform } from "../platform";
 import { useUploadEngine } from "../use-upload-engine";
 import { loadLibraryStats, loadQueueOverview, type QueueOverview } from "../overview";
@@ -100,10 +101,28 @@ export function UploadScreen() {
 
   const announce = (count: number) =>
     count ? toast.success(t("upload.queued", { count })) : toast(t("upload.nothingNew"));
-  const announcePick = ({ queued, already }: PickResult) => {
+  const announcePick = ({ queued, already, unreadable }: PickResult) => {
     if (queued && already) toast.success(t("upload.pickSummary", { queued, already }));
     else if (already) toast(t("upload.allBackedUp", { count: already }));
-    else announce(queued);
+    else if (queued || !unreadable) announce(queued);
+    if (unreadable) toast.warning(t("upload.unreadable", { count: unreadable }), { duration: 15_000 });
+  };
+
+  // The phone closed Shinduk while getting a big pick ready: say so instead of showing nothing.
+  const lostPick = useEffectEvent(() => {
+    if (takeLostPick()) toast.warning(t("upload.pickLost"), { duration: 30_000 });
+  });
+  useEffect(() => lostPick(), []);
+
+  /** Opens a picker; on a phone, leaves a note in case the phone closes Shinduk meanwhile. */
+  const openPicker = (input: HTMLInputElement | null) => {
+    if (!input) return;
+    if (platform !== "other") {
+      markPicking();
+      // A closed picker without files ends the pick too (React has no onCancel for inputs).
+      input.addEventListener("cancel", () => pickEnded(), { once: true });
+    }
+    input.click();
   };
 
   const takeInbox = useEffectEvent(async () => {
@@ -150,6 +169,7 @@ export function UploadScreen() {
   };
 
   const onPick = (byMonth: boolean) => async (e: ChangeEvent<HTMLInputElement>) => {
+    pickEnded();
     const list = [...(e.target.files ?? [])];
     e.target.value = "";
     if (!list.length) return;
@@ -253,7 +273,7 @@ export function UploadScreen() {
               queue={data.queue}
               counts={data.counts}
               lost={data.lost}
-              onRepick={() => photos.current?.click()}
+              onRepick={() => openPicker(photos.current)}
             />
           </div>
         </div>
@@ -284,16 +304,16 @@ export function UploadScreen() {
               icon={Images}
               title={t("upload.pickPhotos")}
               {...(folderApi ? {} : { sub: t(platform === "ios" ? "upload.pickSubIos" : "upload.pickSub") })}
-              onClick={() => photos.current?.click()}
+              onClick={() => openPicker(photos.current)}
             />
             {!folderApi ? (
               <PickRow
                 icon={FolderUp}
                 title={t("upload.pickFolder")}
-                onClick={() => folder.current?.click()}
+                onClick={() => openPicker(folder.current)}
               />
             ) : null}
-            <PickRow icon={FileUp} title={t("upload.pickFiles")} onClick={() => files.current?.click()} />
+            <PickRow icon={FileUp} title={t("upload.pickFiles")} onClick={() => openPicker(files.current)} />
           </ListGroup>
           <div className="empty:hidden max-lg:order-5">
             {platform !== "other" ? <PhoneGuide platform={platform} /> : <PcStartup />}

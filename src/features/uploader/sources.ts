@@ -319,6 +319,8 @@ export interface PickResult {
   queued: number;
   /** Already in the library (or picked twice): skipped without reading them in full. */
   already: number;
+  /** Would not open (a phone sometimes hands back a few broken files in a big pick): left out. */
+  unreadable: number;
 }
 
 /**
@@ -342,11 +344,17 @@ export async function queuePicked(
   const keepCopy = picked.reduce((n, p) => n + p.file.size, 0) <= KEEP_COPY_LIMIT;
 
   // A few at once: each read is small (128 KiB) but waits on the phone's storage.
+  // One file that won't open leaves only itself out, never the whole pick.
+  let unreadable = 0;
   await mapLimit(
     picked,
     FINGERPRINTS_AT_ONCE,
     async (p) => {
-      p.quick = await quickFingerprint(p.file);
+      p.quick = await quickFingerprint(p.file).catch((error: unknown) => {
+        console.warn("Picked file could not be read:", p.file.name, error);
+        unreadable += 1;
+        return "";
+      });
     },
     (done) => {
       if (done % 25 === 0) options.onProgress?.(done, total);
@@ -355,8 +363,9 @@ export async function queuePicked(
   options.onProgress?.(total, total);
 
   // Vault files are never matched with plain ones (their copies are encrypted).
+  const readable = picked.filter((p) => p.quick);
   const known = new Set<string>();
-  const quicks = [...new Set(picked.map((p) => p.quick))];
+  const quicks = [...new Set(readable.map((p) => p.quick))];
   for (let i = 0; i < quicks.length; i += 500) {
     await db.files
       .where("quick")
@@ -379,8 +388,8 @@ export async function queuePicked(
 
   const now = Date.now();
   const items: QueueItem[] = [];
-  const result: PickResult = { queued: 0, already: 0 };
-  for (const { folder, file, quick } of picked) {
+  const result: PickResult = { queued: 0, already: 0, unreadable };
+  for (const { folder, file, quick } of readable) {
     if (known.has(quick)) {
       result.already += 1;
       continue;

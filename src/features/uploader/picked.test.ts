@@ -82,7 +82,7 @@ describe("queuePicked", () => {
       { onProgress: progress },
     );
 
-    expect(result).toEqual({ queued: 1, already: 2 });
+    expect(result).toEqual({ queued: 1, already: 2, unreadable: 0 });
     const queue = await db.queue.toArray();
     expect(queue.map((q) => q.path)).toEqual(["2026/11/new.jpg"]);
     expect(queue[0]?.quick).toBe(await quickFingerprint(photo("new.jpg")));
@@ -94,6 +94,7 @@ describe("queuePicked", () => {
     expect(await queuePicked("phone", [{ folder: "", files: [photo("a")] }])).toEqual({
       queued: 1,
       already: 0,
+      unreadable: 0,
     });
     // The copy is written right after, in the background.
     await copiesWritten();
@@ -122,6 +123,21 @@ describe("queuePicked", () => {
     expect((await db.queue.get(second.id))?.blob).toBeDefined();
   });
 
+  it("leaves out a file that won't open and queues the rest", async () => {
+    const db = await phone();
+    const broken = photo("broken.jpg");
+    Object.defineProperty(broken, "slice", {
+      value: () => ({ arrayBuffer: () => Promise.reject(new Error("NotReadableError")) }),
+    });
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+
+    const result = await queuePicked("phone", [{ folder: "", files: [broken, photo("fine.jpg")] }]);
+
+    expect(result).toEqual({ queued: 1, already: 0, unreadable: 1 });
+    expect((await db.queue.toArray()).map((q) => q.name)).toEqual(["fine.jpg"]);
+    warn.mockRestore();
+  });
+
   it("gives a waiting item its file back when it is picked again after a restart", async () => {
     const db = await phone();
     const file = photo("long-video.mp4", "a long video that is more than twenty bytes");
@@ -141,7 +157,11 @@ describe("queuePicked", () => {
       quick: await quickFingerprint(file),
     });
 
-    expect(await queuePicked("phone", [{ folder: "", files: [file] }])).toEqual({ queued: 1, already: 0 });
+    expect(await queuePicked("phone", [{ folder: "", files: [file] }])).toEqual({
+      queued: 1,
+      already: 0,
+      unreadable: 0,
+    });
     expect(await db.queue.count()).toBe(1);
     expect(await db.queue.get("w1")).toMatchObject({ state: "queued", error: null, attempts: 0 });
     expect(heldFile("w1")).toBe(file);
@@ -166,7 +186,11 @@ describe("queuePicked", () => {
     });
     const again = photo("IMG_1395.mov", "the same video, converted again by the phone");
 
-    expect(await queuePicked("phone", [{ folder: "", files: [again] }])).toEqual({ queued: 1, already: 0 });
+    expect(await queuePicked("phone", [{ folder: "", files: [again] }])).toEqual({
+      queued: 1,
+      already: 0,
+      unreadable: 0,
+    });
     expect(await db.queue.count()).toBe(1);
     expect(await db.queue.get("w2")).toMatchObject({ state: "queued", error: null, size: again.size });
     expect(heldFile("w2")).toBe(again);

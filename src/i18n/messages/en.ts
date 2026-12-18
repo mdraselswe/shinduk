@@ -573,6 +573,10 @@ export const en = {
   "upload.checking": "Checking what's new… {checked} of {total}",
   "upload.pickSummary": "{queued} new, {already} already backed up",
   "upload.allBackedUp": "Already backed up, nothing to upload",
+  "upload.unreadable":
+    "{count} {count|file|files} would not open and {count|was|were} left out. Pick {count|it|them} again later.",
+  "upload.pickLost":
+    "Your phone closed Shinduk while it was getting the files ready, so they didn't arrive. Pick fewer at a time (200–300); ones already backed up are skipped.",
   "upload.err.repick": "Shinduk closed before this uploaded. Choose it again.",
   "upload.err.unreadable": "This phone couldn't read the file. Choose it again.",
   "upload.err.permission": "Shinduk lost access to this folder. On Backup, tap Allow access.",
