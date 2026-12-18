@@ -642,9 +642,12 @@ export const en = {
   "people.photos": "{count} {count|photo|photos}",
   "people.scanning": "Looking for faces: {done} of {total} photos",
   "people.scanDone": "{total} {total|photo|photos} looked at",
+  "people.facesFound": "{count} {count|face|faces} found",
+  "people.once": "Seen in one photo",
+  "people.onceBody": "Give someone a name, or put them together with someone else, and they move up.",
   "people.empty": "No people yet",
   "people.emptyBody":
-    "Shinduk looks for faces in your photos on this device. People show up here once someone is in two or more photos.",
+    "Shinduk looks for faces in your photos on this device. Faces that are small in the picture, like people far away in a group photo, can't be told apart yet.",
   "people.off": "People is off",
   "people.offBody": "Turn it on to group your photos by the people in them. It all happens on this device.",
   "people.turnOn": "Turn on People",

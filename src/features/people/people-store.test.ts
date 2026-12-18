@@ -77,6 +77,9 @@ describe("people", () => {
       ["p1", "p3"],
     ]);
     expect((await scanProgress()).done).toBe(4);
+    expect((await scanProgress()).faces).toBe(5);
+    // …but shows up among the people seen in one photo.
+    expect((await listPeople({ singles: true })).map((p) => p.files.map((f) => f.id))).toEqual([["p4"]]);
   });
 
   it("looking at a photo again replaces its faces instead of counting them twice", async () => {

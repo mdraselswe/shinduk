@@ -6,7 +6,7 @@ import type { Route } from "next";
 import { ROUTES } from "@/config/routes";
 import { useLocale, useT } from "@/i18n/client";
 import { localeHref } from "@/lib/locale-href";
-import { usePeople, usePeopleOn } from "../use-people";
+import { usePeople, usePeopleOn, useSinglePeople } from "../use-people";
 import { FaceAvatar } from "./face-avatar";
 
 const SHOWN = 12;
@@ -21,7 +21,10 @@ export function PeopleStrip() {
 function Strip() {
   const t = useT();
   const locale = useLocale();
-  const { data } = usePeople();
+  const main = usePeople();
+  const singles = useSinglePeople();
+  // A small library may have nobody in two photos yet: then the clear single faces lead.
+  const data = main.data.length ? [...main.data, ...singles.data] : singles.data;
   if (data.length === 0) return null;
   const base = localeHref(locale, ROUTES.people);
   return (

@@ -36,7 +36,7 @@ import {
   setPersonHidden,
   type PersonSummary,
 } from "../people-store";
-import { useIndexerState, usePeople, usePeopleOn, useScanProgress } from "../use-people";
+import { useIndexerState, usePeople, usePeopleOn, useScanProgress, useSinglePeople } from "../use-people";
 import { FaceAvatar } from "./face-avatar";
 
 export function PeopleScreen() {
@@ -66,6 +66,8 @@ function Progress() {
         {done
           ? t("people.scanDone", { total: fmt.number(data.total) })
           : t("people.scanning", { done: fmt.number(data.done), total: fmt.number(data.total) })}
+        {" · "}
+        {t("people.facesFound", { count: data.faces })}
       </span>
     </p>
   );
@@ -75,6 +77,8 @@ function PeopleList({ on }: { on: boolean }) {
   const t = useT();
   const [showHidden, setShowHidden] = useState(false);
   const { data, loading } = usePeople(showHidden);
+  const singles = useSinglePeople();
+  const once = showHidden ? [] : singles.data;
 
   return (
     <Screen
@@ -106,14 +110,27 @@ function PeopleList({ on }: { on: boolean }) {
           {showHidden ? null : <Progress />}
           {loading ? (
             <PeopleGridSkeleton />
-          ) : data.length === 0 ? (
+          ) : data.length === 0 && once.length === 0 ? (
             <EmptyState
               art={<UsersRound aria-hidden="true" className="size-12 text-muted-foreground" />}
               title={showHidden ? t("people.hiddenNone") : t("people.empty")}
               {...(showHidden ? {} : { body: t("people.emptyBody") })}
             />
           ) : (
-            <PeopleGrid people={data} />
+            <>
+              {data.length ? <PeopleGrid people={data} /> : null}
+              {once.length ? (
+                <section aria-labelledby="once-h" className="pt-2">
+                  <h2 id="once-h" className="px-4 text-[0.9375rem] font-semibold md:px-0 md:text-sm">
+                    {t("people.once")}
+                  </h2>
+                  <p className="px-4 pt-0.5 pb-3 text-[0.8125rem] text-muted-foreground md:px-0 md:text-xs">
+                    {t("people.onceBody")}
+                  </p>
+                  <PeopleGrid people={once} />
+                </section>
+              ) : null}
+            </>
           )}
         </>
       )}
@@ -173,9 +190,10 @@ function PersonView({ id }: { id: string }) {
   const href = useHref();
   const shown = usePeople(false);
   const hidden = usePeople(true);
-  const everyone = [...shown.data, ...hidden.data];
+  const singles = useSinglePeople();
+  const everyone = [...shown.data, ...hidden.data, ...singles.data];
   const me = everyone.find((p) => p.person.id === id);
-  const loading = shown.loading || hidden.loading;
+  const loading = shown.loading || hidden.loading || singles.loading;
 
   const [viewing, setViewing] = useState<string | null>(null);
   const [naming, setNaming] = useState(false);
@@ -330,7 +348,7 @@ function PersonView({ id }: { id: string }) {
       <MergeDialog
         open={merging}
         onOpenChange={setMerging}
-        people={shown.data.filter((p) => p.person.id !== person.id)}
+        people={[...shown.data, ...singles.data].filter((p) => p.person.id !== person.id)}
         onPick={(other) =>
           // The named one (or the bigger one) keeps their page.
           void (async () => {

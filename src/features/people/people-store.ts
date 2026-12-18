@@ -183,8 +183,18 @@ export interface PersonSummary {
   files: FileEntry[];
 }
 
-/** Everyone worth showing: named, or in at least MIN_PHOTOS photos. Most photos first. */
-export async function listPeople(options: { hidden?: boolean } = {}): Promise<PersonSummary[]> {
+/** Faces narrower than this share of the photo are too small to show on their own. */
+const CLEAR_FACE = 0.07;
+/** At most this many people seen in one photo are shown. */
+const SINGLES_SHOWN = 40;
+
+/**
+ * Everyone worth showing: named, or in at least MIN_PHOTOS photos. Most photos first.
+ * `singles`: instead, people seen in one photo only, with a clear face, biggest face first.
+ */
+export async function listPeople(
+  options: { hidden?: boolean; singles?: boolean } = {},
+): Promise<PersonSummary[]> {
   const db = libraryDb();
   const [people, faces, files] = await Promise.all([
     db.people.toArray(),
@@ -206,7 +216,9 @@ export async function listPeople(options: { hidden?: boolean } = {}): Promise<Pe
     if (Boolean(person.hidden) !== Boolean(options.hidden)) continue;
     const own = facesOf.get(person.id) ?? [];
     const ids = [...new Set(own.map((f) => f.fileId))];
-    if (ids.length === 0 || (ids.length < MIN_PHOTOS && !person.name)) continue;
+    if (ids.length === 0) continue;
+    const main = ids.length >= MIN_PHOTOS || Boolean(person.name);
+    if (options.singles ? main || own.every((f) => f.box[2] < CLEAR_FACE) : !main) continue;
     const cover = own.find((f) => f.id === person.coverFaceId) ?? (own.length ? bestFace(own) : null);
     const list = ids.flatMap((id) => {
       const f = byId.get(id);
@@ -214,6 +226,10 @@ export async function listPeople(options: { hidden?: boolean } = {}): Promise<Pe
     });
     list.sort((a, b) => b.date - a.date);
     out.push({ person, cover, files: list });
+  }
+  if (options.singles) {
+    const size = (p: PersonSummary) => p.cover?.box[2] ?? 0;
+    return out.sort((a, b) => size(b) - size(a)).slice(0, SINGLES_SHOWN);
   }
   out.sort(
     (a, b) =>
@@ -234,15 +250,22 @@ export function lookAlikes(person: PersonEntry, others: readonly PersonSummary[]
 }
 
 /** How far the look-through has got: photos looked at, out of all photos. */
-export async function scanProgress(): Promise<{ done: number; total: number }> {
+export async function scanProgress(): Promise<{ done: number; total: number; faces: number }> {
   const db = libraryDb();
+  let faces = 0;
   const [done, total] = await Promise.all([
-    db.faceScans.filter((s) => s.version === FACE_MODEL_VERSION).count(),
+    db.faceScans
+      .filter((s) => {
+        if (s.version !== FACE_MODEL_VERSION) return false;
+        faces += s.faces;
+        return true;
+      })
+      .count(),
     db.files
       .where("kind")
       .equals("photo")
       .filter((f) => !f.trashedAt && !f.vault)
       .count(),
   ]);
-  return { done: Math.min(done, total), total };
+  return { done: Math.min(done, total), total, faces };
 }

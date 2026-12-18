@@ -32,11 +32,16 @@ export function usePeople(hidden = false): { data: PersonSummary[]; loading: boo
   return useLive(`people-${String(hidden)}`, () => listPeople({ hidden }), [], TABLES);
 }
 
+/** People seen in one photo only (with a clear face). */
+export function useSinglePeople(): { data: PersonSummary[]; loading: boolean } {
+  return useLive("people-singles", () => listPeople({ singles: true }), [], TABLES);
+}
+
 export function useScanProgress() {
   return useLive(
     "people-progress",
     scanProgress,
-    { done: 0, total: 0 },
+    { done: 0, total: 0, faces: 0 },
     { tables: ["faceScans", "files"], throttleMs: 2000 },
   );
 }

@@ -76,7 +76,11 @@ test("faces in photos are grouped into people, who can be named", async ({ page,
   await page.goto(url("/app/people"));
   await expect(page.getByRole("heading", { level: 1, name: m["people.title"] })).toBeVisible();
   // The models load and the newest photos are looked at first.
-  const person = page.getByRole("link", { name: new RegExp(m["people.unnamed"]) });
+  const person = page.getByRole("link", {
+    name: new RegExp(
+      `${m["people.unnamed"]}.*${m["people.photos"].replace("{count} {count|photo|photos}", "2 photos")}`,
+    ),
+  });
   await expect(person).toHaveCount(1, { timeout: 150_000 });
   expect(
     await new AxeBuilder({ page })
