@@ -4,6 +4,7 @@ export * from "./db";
 export * from "./disk-paths";
 export * from "./kinds";
 export * from "./library-service";
+export * from "./merge";
 export * from "./paths";
 export { useLive } from "./use-live";
 export type * from "./types";

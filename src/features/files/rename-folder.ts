@@ -70,6 +70,7 @@ export async function renameFolder(sourceId: string, folder: string, newName: st
   const to = joinPath(parentPath(folder), name);
   if (to === folder) throw new Error("same");
   const moved: string[] = [];
+  const now = Date.now();
   await db.transaction("rw", [db.files, db.queue], async () => {
     const taken = await db.files
       .where("sourceId")
@@ -84,6 +85,7 @@ export async function renameFolder(sourceId: string, folder: string, newName: st
       .filter((f) => isInside(f.path, folder) && f.path !== folder)
       .modify((f) => {
         f.path = movedPath(f.path, folder, to);
+        f.changedAt = now;
         if (!f.vault) moved.push(f.id);
       });
     // Files still waiting to upload land in the new folder too.

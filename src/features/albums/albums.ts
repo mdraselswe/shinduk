@@ -1,6 +1,17 @@
 "use client";
 
-import { libraryDb, markDirty, type AlbumEntry, type AlbumItem, type FileEntry } from "@/features/library";
+import {
+  getMeta,
+  libraryDb,
+  markDirty,
+  mergeTombstones,
+  META,
+  setMeta,
+  type AlbumEntry,
+  type AlbumItem,
+  type AlbumTombstone,
+  type FileEntry,
+} from "@/features/library";
 
 /**
  * Custom albums (ADR 0010). An album is a list of file ids in the local
@@ -76,12 +87,14 @@ export async function renameAlbum(id: string, name: string): Promise<void> {
   await markDirty();
 }
 
-/** Deletes the album only; its files stay where they are. */
+/** Deletes the album only; its files stay where they are. Other devices delete it too. */
 export async function deleteAlbum(id: string): Promise<void> {
   const db = libraryDb();
-  await db.transaction("rw", [db.albums, db.albumItems], async () => {
+  await db.transaction("rw", [db.albums, db.albumItems, db.meta], async () => {
     await db.albums.delete(id);
     await db.albumItems.where("albumId").equals(id).delete();
+    const known = (await getMeta<AlbumTombstone[]>(META.deletedAlbums)) ?? [];
+    await setMeta(META.deletedAlbums, mergeTombstones(known, [{ id, at: Date.now() }]));
   });
   await markDirty();
 }

@@ -21,6 +21,11 @@ export interface FileEntry {
    * match the disk by `originPath ?? path`.
    */
   originPath?: string;
+  /**
+   * When its folder, name, trash or favourite last changed here (ADR 0010).
+   * Merging another device's backup, the newer of the two wins for those.
+   */
+  changedAt?: number;
   name: string;
   size: number;
   mime: string;
@@ -144,6 +149,13 @@ export interface AlbumItem {
 export interface AlbumsSnapshot {
   albums: AlbumEntry[];
   items: AlbumItem[];
+  /** Albums deleted (id and when), so another device's backup doesn't bring them back. */
+  deleted?: AlbumTombstone[];
+}
+
+export interface AlbumTombstone {
+  id: string;
+  at: number;
 }
 
 export interface VaultKeys {

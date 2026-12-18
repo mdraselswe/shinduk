@@ -108,6 +108,8 @@ export const META = {
   mergedBackups: "mergedBackups",
   /** Files deleted for good (ids), so another device's backup never brings them back. */
   deletedFiles: "deletedFiles",
+  /** Albums deleted here or on another device ({ id, at }), so no backup brings them back. */
+  deletedAlbums: "deletedAlbums",
 } as const;
 
 export async function getMeta<T>(key: string): Promise<T | undefined> {

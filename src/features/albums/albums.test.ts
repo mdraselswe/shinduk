@@ -123,6 +123,8 @@ describe("albums", () => {
     expect(await libraryDb().albums.count()).toBe(0);
     expect(await libraryDb().albumItems.count()).toBe(0);
     expect(await libraryDb().files.count()).toBe(1);
+    // Other devices delete it too.
+    expect((await getMeta<{ id: string }[]>(META.deletedAlbums))?.map((t) => t.id)).toEqual([id]);
   });
 
   it("picks the chosen cover, else the newest photo", () => {

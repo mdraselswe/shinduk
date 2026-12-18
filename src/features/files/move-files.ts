@@ -140,10 +140,12 @@ async function writeMoves(sourceId: string, plan: (all: FileEntry[]) => MovedFil
     const all = await db.files.where("sourceId").equals(sourceId).toArray();
     const byId = new Map(all.map((f) => [f.id, f]));
     const result = plan(all);
+    const now = Date.now();
     for (const m of result) {
       const f = byId.get(m.id);
       if (!f) continue;
-      const patch: Partial<FileEntry> = { path: m.to, name: baseName(m.to) };
+      // changedAt: other devices take the newer folder when they merge this backup.
+      const patch: Partial<FileEntry> = { path: m.to, name: baseName(m.to), changedAt: now };
       if (source?.kind === "folder") {
         // Still at its old place on the PC: remembered until it is moved back there.
         const disk = diskPathOf(f);

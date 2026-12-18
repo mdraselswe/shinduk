@@ -538,7 +538,7 @@ class UploadEngine {
           favorite: false,
           trashedAt: null,
         });
-        if (samePath) await db.files.update(samePath.id, { trashedAt: now });
+        if (samePath) await db.files.update(samePath.id, { trashedAt: now, changedAt: now });
         await db.queue.update(item.id, {
           state: "skipped",
           skipReason: "duplicate",
@@ -670,7 +670,10 @@ class UploadEngine {
       };
       await db.transaction("rw", [db.files, db.queue, db.thumbs], async () => {
         await db.files.add(entry);
-        if (samePath) await db.files.update(samePath.id, { trashedAt: Date.now() });
+        if (samePath) {
+          const at = Date.now();
+          await db.files.update(samePath.id, { trashedAt: at, changedAt: at });
+        }
         // Vault files keep no readable thumbnail on the device.
         if (info.thumb && !vault) await db.thumbs.put({ fileId: id, blob: info.thumb, at: Date.now() });
         await db.queue.update(item.id, {

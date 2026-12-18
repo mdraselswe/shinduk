@@ -3,8 +3,9 @@ import { parseCaption } from "./caption";
 import { effectiveDate } from "./dates";
 import { libraryDb, logActivity, markDirty, META, getMeta, setMeta } from "./db";
 import { kindOf, mimeOf } from "./kinds";
-import { baseName } from "./paths";
-import type { AlbumsSnapshot, FileEntry, IndexSnapshot, Source, VaultKeys } from "./types";
+import { newerFileChanges, planAlbumMerge } from "./merge";
+import { baseName, joinPath, parentPath, uniqueName } from "./paths";
+import type { AlbumsSnapshot, AlbumTombstone, FileEntry, IndexSnapshot, Source, VaultKeys } from "./types";
 
 export const LIBRARY_TITLE = "Shinduk Library";
 export const LIBRARY_MARKER = "shinduk-library:v1";
@@ -109,7 +110,12 @@ export async function buildSnapshot(): Promise<IndexSnapshot> {
   const db = libraryDb();
   const inviteCode = await getMeta<string>(META.inviteCode);
   const deleted = (await getMeta<string[]>(META.deletedFiles)) ?? [];
-  const albums: AlbumsSnapshot = { albums: await db.albums.toArray(), items: await db.albumItems.toArray() };
+  const deletedAlbums = (await getMeta<AlbumTombstone[]>(META.deletedAlbums)) ?? [];
+  const albums: AlbumsSnapshot = {
+    albums: await db.albums.toArray(),
+    items: await db.albumItems.toArray(),
+    ...(deletedAlbums.length ? { deleted: deletedAlbums } : {}),
+  };
   return {
     format: "shinduk-index",
     version: 1,
@@ -121,7 +127,7 @@ export async function buildSnapshot(): Promise<IndexSnapshot> {
     ...(inviteCode ? { inviteCode } : {}),
     deviceId: await deviceId(),
     ...(deleted.length ? { deleted } : {}),
-    ...(albums.albums.length ? { albums } : {}),
+    ...(albums.albums.length || deletedAlbums.length ? { albums } : {}),
   };
 }
 
@@ -285,6 +291,7 @@ export async function mergeSnapshot(
       .filter((s) => !haveSources.has(s.id))
       .map((s) => ({ ...s, lastScanAt: null, autoSync: false }));
     if (fresh.length) await db.files.bulkPut(fresh);
+    const updated = await takeNewerChanges(snapshot.files, have, deleted);
     if (drop.length) {
       await db.files.bulkDelete(drop);
       await db.thumbs.bulkDelete(drop);
@@ -297,26 +304,90 @@ export async function mergeSnapshot(
       await setMeta(META.vaultKeys, snapshot.vault);
     if (snapshot.inviteCode && !(await getMeta<string>(META.inviteCode)))
       await setMeta(META.inviteCode, snapshot.inviteCode);
-    return { added: fresh.length, any: fresh.length + drop.length + newSources.length + albums > 0 };
+    const any = fresh.length + drop.length + newSources.length + albums + updated > 0;
+    return { added: fresh.length, any };
   });
   // This device's next backup then carries the union, so every device ends up with the same list.
   if (changed.any && options.markChanged !== false) await markDirty();
   return changed.added;
 }
 
-/** Albums another device has and this one doesn't (add-only). Returns how many albums changed. */
-async function mergeAlbums(incoming: AlbumsSnapshot | undefined, deletedFiles: ReadonlySet<string>) {
-  if (!incoming?.albums.length) return 0;
+/**
+ * Files both devices have: where the other device changed one more lately
+ * (moved, renamed, trashed, restored, starred), take its folder, name, trash
+ * and favourite. A name the other folder already uses here gets " (2)".
+ * Returns how many changed.
+ */
+async function takeNewerChanges(
+  incoming: readonly FileEntry[],
+  have: ReadonlySet<string>,
+  deleted: ReadonlySet<string>,
+): Promise<number> {
   const db = libraryDb();
-  const have = new Set(await db.albums.toCollection().primaryKeys());
-  const fresh = incoming.albums.filter((a) => !have.has(a.id));
-  if (!fresh.length) return 0;
-  const ids = new Set(fresh.map((a) => a.id));
-  await db.albums.bulkPut(fresh);
-  await db.albumItems.bulkPut(
-    incoming.items.filter((i) => ids.has(i.albumId) && !deletedFiles.has(i.fileId)),
+  const candidates = incoming.filter((f) => f.changedAt && have.has(f.id) && !deleted.has(f.id));
+  if (!candidates.length) return 0;
+  const locals = await db.files.bulkGet(candidates.map((f) => f.id));
+  let changed = 0;
+  for (const [i, remote] of candidates.entries()) {
+    const local = locals[i];
+    if (!local) continue;
+    const patch = newerFileChanges(local, remote);
+    if (!patch) continue;
+    const clash =
+      patch.path !== local.path && !patch.trashedAt
+        ? await db.files
+            .where("[sourceId+path]")
+            .equals([local.sourceId, patch.path])
+            .filter((f) => f.id !== local.id && !f.trashedAt)
+            .first()
+        : undefined;
+    if (clash) {
+      const dir = parentPath(patch.path);
+      const taken = new Set<string>();
+      await db.files
+        .where("sourceId")
+        .equals(local.sourceId)
+        .each((f) => {
+          if (f.id !== local.id && !f.trashedAt && parentPath(f.path) === dir) taken.add(baseName(f.path));
+        });
+      const name = uniqueName(baseName(patch.path), taken);
+      if (name !== baseName(patch.path)) {
+        const disk = patch.originPath ?? remote.path;
+        patch.path = joinPath(dir, name);
+        patch.name = name;
+        // Only a PC folder's files keep a disk path.
+        if (local.originPath !== undefined || remote.originPath !== undefined)
+          patch.originPath = disk === patch.path ? undefined : disk;
+      }
+    }
+    await db.files.update(local.id, patch);
+    changed += 1;
+  }
+  return changed;
+}
+
+/** Albums by id, the newer change winning; deleted albums stay deleted. Returns how many changed. */
+async function mergeAlbums(incoming: AlbumsSnapshot | undefined, deletedFiles: ReadonlySet<string>) {
+  if (!incoming) return 0;
+  const db = libraryDb();
+  const plan = planAlbumMerge(
+    {
+      albums: await db.albums.toArray(),
+      tombstones: (await getMeta<AlbumTombstone[]>(META.deletedAlbums)) ?? [],
+    },
+    incoming,
   );
-  return fresh.length;
+  for (const { album, items } of plan.put) {
+    await db.albums.put(album);
+    await db.albumItems.where("albumId").equals(album.id).delete();
+    await db.albumItems.bulkPut(items.filter((i) => !deletedFiles.has(i.fileId)));
+  }
+  if (plan.drop.length) {
+    await db.albums.bulkDelete(plan.drop);
+    await db.albumItems.where("albumId").anyOf(plan.drop).delete();
+  }
+  await setMeta(META.deletedAlbums, plan.tombstones);
+  return plan.put.length + plan.drop.length;
 }
 
 export async function importSnapshot(snapshot: IndexSnapshot): Promise<void> {
@@ -327,6 +398,7 @@ export async function importSnapshot(snapshot: IndexSnapshot): Promise<void> {
     if (snapshot.albums) {
       await db.albums.bulkPut(snapshot.albums.albums);
       await db.albumItems.bulkPut(snapshot.albums.items);
+      if (snapshot.albums.deleted) await setMeta(META.deletedAlbums, snapshot.albums.deleted);
     }
     if (snapshot.vault) await setMeta(META.vaultKeys, snapshot.vault);
     if (snapshot.inviteCode) await setMeta(META.inviteCode, snapshot.inviteCode);

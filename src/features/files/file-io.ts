@@ -339,3 +339,23 @@ export async function shareFiles(files: File[]): Promise<"shared" | "cancelled">
     throw error;
   }
 }
+
+/**
+ * True when none of the file's Telegram messages exist any more: it was
+ * deleted for good (on this device or another one) and only the list here
+ * still has it. False when any part is there or Telegram can't be asked now.
+ */
+export async function missingOnTelegram(entry: Pick<FileEntry, "parts">): Promise<boolean> {
+  if (!entry.parts.length || (typeof navigator !== "undefined" && navigator.onLine === false)) return false;
+  try {
+    const byChat = new Map<number, number[]>();
+    for (const p of entry.parts) byChat.set(p.chatId, [...(byChat.get(p.chatId) ?? []), p.messageId]);
+    for (const [chatId, ids] of byChat) {
+      const found = await telegram().getDocuments(chatId, ids);
+      if (found.some((d) => d !== null)) return false;
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}

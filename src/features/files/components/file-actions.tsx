@@ -6,8 +6,8 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/u
 import { formatBytes, libraryDb, useLive, type FileEntry, sourceLabel } from "@/features/library";
 import { ShareDialog, type ShareTarget } from "@/features/share";
 import { useFormatter, useT } from "@/i18n/client";
-import { saveFile, saveZip, zipItems } from "../file-io";
-import { moveToTrash, restoreFromTrash } from "../library-actions";
+import { missingOnTelegram, saveFile, saveZip, zipItems } from "../file-io";
+import { forgetMissing, moveToTrash, restoreFromTrash } from "../library-actions";
 import { displayNameOf, useDisplayName } from "./file-thumb";
 
 /**
@@ -71,6 +71,17 @@ export function useFileActions(): {
           else toast.dismiss(id);
         } catch {
           toast.error(t("files.downloadFailed"), { id });
+          // Deleted for good on another device before this one heard: offer to take it off the list.
+          if (await missingOnTelegram(entry))
+            toast.error(t("files.goneOnTelegram"), {
+              id,
+              duration: 15_000,
+              action: {
+                label: t("files.forgetMissing"),
+                onClick: () =>
+                  void forgetMissing([entry.id]).then(() => toast.success(t("files.forgotMissing"))),
+              },
+            });
         }
       }
     })();

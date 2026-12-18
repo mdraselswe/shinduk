@@ -9,7 +9,9 @@ import { DialogTitle, FullScreenDialog } from "@/components/ui/dialog";
 import { formatBytes, previewMode, type FileEntry } from "@/features/library";
 import { useFormatter, useT } from "@/i18n/client";
 import { cn } from "@/lib/utils";
-import { fileBlob, streamUrl } from "../file-io";
+import { toast } from "sonner";
+import { fileBlob, missingOnTelegram, streamUrl } from "../file-io";
+import { forgetMissing } from "../library-actions";
 import { FileThumb, KIND_ICONS, useDisplayName } from "./file-thumb";
 import { useViewerGestures } from "./use-viewer-gestures";
 
@@ -307,13 +309,32 @@ function Placeholder({ entry }: { entry: FileEntry }) {
   );
 }
 
+/** After a failed load: is the file gone from Telegram (deleted for good elsewhere)? */
+function useGone(entry: FileEntry, failed: boolean): boolean {
+  const [gone, setGone] = useState<string | null>(null);
+  useEffect(() => {
+    if (!failed) return;
+    let live = true;
+    void missingOnTelegram(entry).then((missing) => {
+      if (live && missing) setGone(entry.id);
+    });
+    return () => {
+      live = false;
+    };
+  }, [entry, failed]);
+  return gone === entry.id;
+}
+
 function Preview(props: { entry: FileEntry; name: string; onDownload: () => void }) {
   const { name, onDownload } = props;
   const t = useT();
   // The first version of this file: marking it a favourite must not load the picture again.
   const [entry] = useState(props.entry);
   const [force, setForce] = useState(false);
-  const loaded = usePreview(entry, force);
+  const [playFailed, setPlayFailed] = useState(false);
+  const preview = usePreview(entry, force);
+  const loaded: Loaded = playFailed ? { kind: "error" } : preview;
+  const gone = useGone(entry, loaded.kind === "error");
   const Icon = KIND_ICONS[entry.kind];
   const inset = "size-full pt-[calc(var(--safe-t)+3.25rem)] pb-[calc(var(--safe-b)+3.25rem)] md:py-0";
 
@@ -341,6 +362,7 @@ function Preview(props: { entry: FileEntry; name: string; onDownload: () => void
           controls
           autoPlay
           playsInline
+          onError={() => setPlayFailed(true)}
           className="max-h-[calc(100dvh-var(--bar))] max-w-full"
         />
       );
@@ -388,17 +410,28 @@ function Preview(props: { entry: FileEntry; name: string; onDownload: () => void
     <div className="grid max-w-sm justify-items-center gap-4 px-6 text-center">
       <Icon aria-hidden="true" className="size-14 text-scrim-foreground/60" />
       <p className="text-sm text-pretty text-scrim-foreground/80">
-        {loaded.kind === "big"
-          ? t("viewer.tooBig", { size: formatBytes(entry.size) })
-          : loaded.kind === "error"
-            ? t("viewer.failed")
-            : t("viewer.noPreview")}
+        {gone
+          ? t("viewer.gone")
+          : loaded.kind === "big"
+            ? t("viewer.tooBig", { size: formatBytes(entry.size) })
+            : loaded.kind === "error"
+              ? t("viewer.failed")
+              : t("viewer.noPreview")}
       </p>
       <div className="flex flex-wrap justify-center gap-2">
-        <Button onClick={onDownload}>
-          <Download aria-hidden="true" />
-          {t("files.download")}
-        </Button>
+        {gone ? (
+          <Button
+            variant="destructive"
+            onClick={() => void forgetMissing([entry.id]).then(() => toast.success(t("files.forgotMissing")))}
+          >
+            {t("files.forgetMissing")}
+          </Button>
+        ) : (
+          <Button onClick={onDownload}>
+            <Download aria-hidden="true" />
+            {t("files.download")}
+          </Button>
+        )}
         {loaded.kind === "big" ? (
           <Button
             variant="ghost"

@@ -9,7 +9,7 @@ export async function setFavorite(ids: readonly string[], favorite: boolean): Pr
   await libraryDb()
     .files.where("id")
     .anyOf([...ids])
-    .modify({ favorite });
+    .modify({ favorite, changedAt: Date.now() });
   await markDirty();
 }
 
@@ -18,7 +18,7 @@ export async function moveToTrash(ids: readonly string[]): Promise<void> {
   await libraryDb()
     .files.where("id")
     .anyOf([...ids])
-    .modify({ trashedAt: now });
+    .modify({ trashedAt: now, changedAt: now });
   await logActivity({ kind: "delete", text: "trash", count: ids.length });
   await markDirty();
 }
@@ -27,7 +27,7 @@ export async function restoreFromTrash(ids: readonly string[]): Promise<void> {
   await libraryDb()
     .files.where("id")
     .anyOf([...ids])
-    .modify({ trashedAt: null });
+    .modify({ trashedAt: null, changedAt: Date.now() });
   await logActivity({ kind: "restore", text: "restore", count: ids.length });
   await markDirty();
 }
@@ -80,4 +80,24 @@ export async function deleteForever(ids: readonly string[]): Promise<{ deleted: 
   await logActivity({ kind: "delete", text: "delete", count: doomed.length });
   await markDirty();
   return { deleted: doomed.length, kept };
+}
+
+/**
+ * Takes files whose Telegram messages are already gone out of the list
+ * (deleted for good on another device before this one heard). Nothing is
+ * sent to Telegram; other devices drop them too.
+ */
+export async function forgetMissing(ids: readonly string[]): Promise<void> {
+  const db = libraryDb();
+  await db.transaction("rw", [db.files, db.thumbs, db.albumItems], async () => {
+    await db.files.bulkDelete([...ids]);
+    await db.thumbs.bulkDelete([...ids]);
+    await db.albumItems
+      .where("fileId")
+      .anyOf([...ids])
+      .delete();
+  });
+  await rememberDeleted(ids);
+  await logActivity({ kind: "delete", text: "delete", count: ids.length });
+  await markDirty();
 }
