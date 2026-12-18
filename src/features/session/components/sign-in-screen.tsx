@@ -2,17 +2,20 @@
 
 import {
   ArrowLeft,
+  Circle,
+  CircleCheck,
   CloudUpload,
   Eye,
   EyeOff,
   HardDrive,
   Loader2,
   QrCode,
+  RotateCcw,
   ShieldCheck,
   Smartphone,
 } from "lucide-react";
 import Link from "next/link";
-import { useEffect, useEffectEvent, useRef, useState, type FormEvent } from "react";
+import { useEffect, useEffectEvent, useReducer, useRef, useState, type FormEvent } from "react";
 import { toast } from "sonner";
 import { encode } from "uqr";
 import { Logo } from "@/components/brand/logo";
@@ -26,6 +29,8 @@ import { ROUTES } from "@/config/routes";
 import { useLocale, useT } from "@/i18n/client";
 import { telegram, TgAuthError, type SentCode } from "@/infrastructure/telegram";
 import { localeHref } from "@/lib/locale-href";
+import { cn } from "@/lib/utils";
+import { QR_START, qrReducer, qrSteps, stallAfter, type QrStage } from "../qr-sign-in";
 import { afterSignIn } from "../session-store";
 
 type Step = { kind: "phone" } | { kind: "code"; sent: SentCode } | { kind: "password"; hint: string | null };
@@ -347,31 +352,34 @@ function QrImage({ url }: { url: string }) {
 function QrFlow() {
   const t = useT();
   const toMessage = useAuthError();
-  const [url, setUrl] = useState<string | null>(null);
-  const [scanned, setScanned] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [needPassword, setNeedPassword] = useState(false);
+  const [stage, dispatch] = useReducer(qrReducer, QR_START);
+  const [attempt, setAttempt] = useState(0);
+  const [stalledAt, setStalledAt] = useState<QrStage | null>(null);
   const [password, setPassword] = useState("");
   const resolver = useRef<((value: string) => void) | null>(null);
+  // Only the stage that ran out of time counts as stalled; any step forward clears it.
+  const stalled = stalledAt === stage;
 
   const start = useEffectEvent((signal: AbortSignal) => {
     void telegram()
       .signInQr({
-        onUrl: (next) => {
-          setUrl(next);
-          setScanned(false);
-        },
-        onScanned: () => setScanned(true),
+        onUrl: (url) => dispatch({ type: "url", url }),
+        onScanned: () => dispatch({ type: "scanned" }),
         password: () =>
           new Promise<string>((resolve) => {
             resolver.current = resolve;
-            setNeedPassword(true);
+            dispatch({ type: "password" });
           }),
+        onPasswordInvalid: () => dispatch({ type: "passwordWrong" }),
         signal,
       })
-      .then((user) => afterSignIn(user))
+      .then((user) => {
+        if (signal.aborted) return;
+        dispatch({ type: "done" });
+        return afterSignIn(user);
+      })
       .catch((e: unknown) => {
-        if (!signal.aborted) setError(toMessage(e));
+        if (!signal.aborted) dispatch({ type: "failed", message: toMessage(e) });
       });
   });
 
@@ -379,54 +387,132 @@ function QrFlow() {
     const controller = new AbortController();
     start(controller.signal);
     return () => controller.abort();
-  }, []);
+  }, [attempt]);
 
-  if (needPassword) {
+  useEffect(() => {
+    const limit = stallAfter(stage);
+    if (limit === null) return;
+    const timer = setTimeout(() => setStalledAt(stage), limit);
+    return () => clearTimeout(timer);
+  }, [stage]);
+
+  const restart = () => {
+    resolver.current = null;
+    setPassword("");
+    dispatch({ type: "restart" });
+    setAttempt((n) => n + 1);
+  };
+
+  const status =
+    stage.kind === "connecting"
+      ? t("signin.qrLoading")
+      : stage.kind === "code"
+        ? t("signin.qrReady")
+        : stage.kind === "scanned"
+          ? t("signin.qrStepSigning")
+          : stage.kind === "checking"
+            ? t("signin.qrStepPassword")
+            : stage.kind === "password"
+              ? t("signin.password")
+              : stage.kind === "done"
+                ? t("signin.qrStepLibrary")
+                : stage.message;
+
+  const live = (
+    <p role="status" aria-live="polite" className="sr-only">
+      {status}
+    </p>
+  );
+
+  const stallNotice =
+    stalled || stage.kind === "failed" ? (
+      <div className="grid justify-items-center gap-3 text-center">
+        <p role="alert" className={cn("text-sm text-pretty", stage.kind === "failed" && "text-destructive")}>
+          {stage.kind === "failed"
+            ? stage.message
+            : stage.kind === "connecting"
+              ? t("signin.qrStalled")
+              : t("signin.qrStalledScanned")}
+        </p>
+        <Button type="button" variant="outline" onClick={restart}>
+          <RotateCcw aria-hidden="true" />
+          {t("signin.qrRetry")}
+        </Button>
+      </div>
+    ) : null;
+
+  if (stage.kind === "password") {
     return (
       <form
         className="grid gap-4"
         onSubmit={(e) => {
           e.preventDefault();
           resolver.current?.(password);
-          setNeedPassword(false);
+          resolver.current = null;
+          dispatch({ type: "passwordSent" });
         }}
       >
-        <p className="text-sm text-muted-foreground">{t("signin.passwordSub")}</p>
-        <Label htmlFor="qr-password">{t("signin.password")}</Label>
+        {live}
+        <QrSteps stage={stage} />
+        <div className="grid gap-1">
+          <h2 className="font-medium">{t("signin.password")}</h2>
+          <p className="text-sm text-muted-foreground">{t("signin.passwordSub")}</p>
+        </div>
+        <Label htmlFor="qr-password" className="sr-only">
+          {t("signin.password")}
+        </Label>
         <Input
           id="qr-password"
           type="password"
           autoComplete="current-password"
           value={password}
           onChange={(e) => setPassword(e.target.value)}
+          aria-invalid={stage.wrong ? true : undefined}
+          aria-describedby={stage.wrong ? "qr-password-error" : undefined}
           autoFocus
           required
         />
-        <Button type="submit" size="lg">
+        {stage.wrong ? (
+          <p id="qr-password-error" role="alert" className="text-sm text-destructive">
+            {t("signin.err.PASSWORD_INVALID")}
+          </p>
+        ) : null}
+        <Button type="submit" size="lg" disabled={!password}>
           {t("signin.verify")}
         </Button>
       </form>
     );
   }
 
+  if (stage.kind === "scanned" || stage.kind === "checking" || stage.kind === "done") {
+    return (
+      <div className="grid justify-items-center gap-5">
+        {live}
+        <div className="grid size-56 place-items-center rounded-xl border bg-card text-card-foreground shadow-(--shadow-card)">
+          <div className="grid justify-items-center gap-3 px-4 text-center">
+            <span className="grid size-12 place-items-center rounded-full bg-success/10 text-success">
+              <Smartphone aria-hidden="true" className="size-6" />
+            </span>
+            <p className="font-medium text-balance">{t("signin.qrScanned")}</p>
+          </div>
+        </div>
+        <QrSteps stage={stage} />
+        {stallNotice}
+      </div>
+    );
+  }
+
   return (
     <div className="grid justify-items-center gap-4">
-      {url ? (
-        <div className="relative">
-          <QrImage url={url} />
-          {scanned ? (
-            <div className="absolute inset-0 grid place-items-center rounded-xl bg-card/90 text-sm font-medium">
-              <span className="flex items-center gap-2">
-                <Loader2 aria-hidden="true" className="size-4 animate-spin" />
-                {t("signin.qrScanned")}
-              </span>
-            </div>
-          ) : null}
+      {live}
+      {stage.kind === "code" ? (
+        <QrImage url={stage.url} />
+      ) : stage.kind === "failed" ? (
+        <div className="grid size-56 place-items-center rounded-xl border bg-muted text-muted-foreground">
+          <QrCode aria-hidden="true" className="size-10" />
         </div>
       ) : (
-        <div role="status" className="skeleton grid size-56 place-items-center rounded-xl">
-          <span className="sr-only">{t("signin.qrLoading")}</span>
-        </div>
+        <div aria-hidden="true" className="skeleton size-56 rounded-xl" />
       )}
       <div className="grid gap-1 text-center">
         <h2 className="font-medium">{t("signin.qrTitle")}</h2>
@@ -436,12 +522,53 @@ function QrFlow() {
           <li>{t("signin.qr3")}</li>
         </ol>
       </div>
-      {error ? (
-        <p role="alert" className="text-sm text-destructive">
-          {error}
-        </p>
-      ) : null}
+      {stallNotice}
     </div>
+  );
+}
+
+/** Scanned → signing in → opening the library, so a slow step never looks like nothing. */
+function QrSteps({ stage }: { stage: QrStage }) {
+  const t = useT();
+  const labels = [
+    t("signin.qrStepScanned"),
+    stage.kind === "checking" || stage.kind === "password"
+      ? t("signin.qrStepPassword")
+      : t("signin.qrStepSigning"),
+    t("signin.qrStepLibrary"),
+  ];
+  const states = qrSteps(stage);
+  return (
+    <ol className="grid w-full max-w-64 gap-2.5 text-sm">
+      {labels.map((label, i) => {
+        const state = states[i] ?? "todo";
+        return (
+          <li
+            key={i}
+            aria-current={state === "active" ? "step" : undefined}
+            className={cn(
+              "flex items-center gap-3",
+              state === "todo" ? "text-muted-foreground" : "text-foreground",
+            )}
+          >
+            {state === "done" ? (
+              <CircleCheck aria-hidden="true" className="size-4 shrink-0 text-success" />
+            ) : state === "active" ? (
+              <Loader2
+                aria-hidden="true"
+                className="size-4 shrink-0 animate-spin text-primary motion-reduce:animate-none"
+              />
+            ) : (
+              <Circle aria-hidden="true" className="size-4 shrink-0" />
+            )}
+            <span className={cn(state === "active" && "font-medium")}>{label}</span>
+            <span className="sr-only">
+              {state === "done" ? t("signin.qrStepDone") : state === "active" ? t("signin.qrStepNow") : ""}
+            </span>
+          </li>
+        );
+      })}
+    </ol>
   );
 }
 

@@ -109,8 +109,12 @@ export interface TelegramGateway {
   passwordHint(): Promise<string | null>;
   signInQr(params: {
     onUrl: (url: string, expires: Date) => void;
+    /** Telegram on the phone accepted the code: sign-in is finishing. */
     onScanned?: () => void;
+    /** Asked when the account has a two-step password; asked again after a wrong one. */
     password: () => Promise<string>;
+    /** The password was wrong; `password` is called again next. */
+    onPasswordInvalid?: () => void;
     signal: AbortSignal;
   }): Promise<TgUser>;
   /** Test servers only: signs in with a generated test number. */

@@ -20,3 +20,4 @@ Shinduk stores a person's files in their own Telegram account. Anything that hol
 - Background work stops when the tab closes; uploads resume when the app opens again. Phone background sync needs a native wrapper later.
 - An XSS bug would expose the session, so: no third-party scripts, strict CSP, no `dangerouslySetInnerHTML` with user data.
 - The server-mode build is not maintained for this project (lock).
+- The client runs with Telegram updates off (`disableUpdates`), which saves traffic but also hides `updateLoginToken`, the signal that a QR code was scanned. QR sign-in therefore runs on its own short-lived client that takes raw updates (no update processing) and closes when sign-in ends; the normal client then opens the session it saved. Without it the page only noticed a scan when the code expired, up to 30 s later.

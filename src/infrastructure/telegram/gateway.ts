@@ -43,31 +43,55 @@ export function createGateway(options: GatewayOptions): TelegramGateway {
 
   const mt = () => (mtPromise ??= import("@mtcute/web"));
 
+  const clientOptions = () => {
+    if (!options.apiId || !options.apiHash) throw new TgAuthError("NOT_CONFIGURED");
+    return {
+      apiId: options.apiId,
+      apiHash: options.apiHash,
+      storage: options.storageName,
+      testMode: options.testMode,
+      initConnectionOptions: {
+        deviceModel: deviceModel(),
+        systemVersion: navigator.platform || "Web",
+        appVersion: options.appVersion,
+        langCode: document.documentElement.lang || "en",
+      },
+      logLevel: 1,
+    };
+  };
+
+  /**
+   * While a QR sign-in runs, it owns the session database: the normal client
+   * waits for it to close instead of opening the same storage twice.
+   */
+  let qrRun: Promise<void> | null = null;
+
   const client = () =>
     (clientPromise ??= (async () => {
-      if (!options.apiId || !options.apiHash) throw new TgAuthError("NOT_CONFIGURED");
+      // Read synchronously, at creation: a QR run that starts later waits for this client instead.
+      if (qrRun) await qrRun;
       const { TelegramClient } = await mt();
-      const tg = new TelegramClient({
-        apiId: options.apiId,
-        apiHash: options.apiHash,
-        storage: options.storageName,
-        testMode: options.testMode,
-        // Shinduk never needs chat updates; skipping them saves traffic and work.
-        disableUpdates: true,
-        initConnectionOptions: {
-          deviceModel: deviceModel(),
-          systemVersion: navigator.platform || "Web",
-          appVersion: options.appVersion,
-          langCode: document.documentElement.lang || "en",
-        },
-        logLevel: 1,
-      });
+      // Shinduk never needs chat updates; skipping them saves traffic and work.
+      const tg = new TelegramClient({ ...clientOptions(), disableUpdates: true });
       await tg.connect();
       return tg;
     })().catch((error: unknown) => {
       clientPromise = null;
       throw error;
     }));
+
+  /**
+   * QR sign-in learns the code was scanned from Telegram's updateLoginToken
+   * update. The normal client turns updates off, so it only noticed once the
+   * code expired (up to 30 s later). This client takes raw updates but runs no
+   * update processing, and closes as soon as sign-in ends; the session it
+   * saved is what the normal client opens next.
+   */
+  const qrClient = async () => {
+    const { BaseTelegramClient, TelegramClient } = await mt();
+    const base = new BaseTelegramClient({ ...clientOptions(), updates: false });
+    return new TelegramClient({ client: base, disableUpdates: true });
+  };
 
   const remember = (msg: Message) => {
     const key = `${String(msg.chat.id)}:${String(msg.id)}`;
@@ -184,19 +208,38 @@ export function createGateway(options: GatewayOptions): TelegramGateway {
       return hint;
     },
 
-    async signInQr({ onUrl, onScanned, password: askPassword, signal }) {
-      const tg = await client();
+    async signInQr({ onUrl, onScanned, password: askPassword, onPasswordInvalid, signal }) {
+      let finish: () => void = () => undefined;
+      const run = new Promise<void>((resolve) => (finish = resolve));
+      const before = qrRun;
+      const normal = clientPromise;
+      qrRun = run;
+      clientPromise = null;
       try {
-        return toUser(
-          await tg.signInQr({
-            onUrlUpdated: onUrl,
-            ...(onScanned ? { onQrScanned: onScanned } : {}),
-            password: askPassword,
-            abortSignal: signal,
-          }),
-        );
+        // One client per session database: let an earlier attempt and the normal client close first.
+        await before;
+        await (await normal?.catch(() => null))?.destroy();
+        signal.throwIfAborted();
+        const tg = await qrClient();
+        try {
+          await tg.connect();
+          return toUser(
+            await tg.signInQr({
+              onUrlUpdated: onUrl,
+              ...(onScanned ? { onQrScanned: onScanned } : {}),
+              password: askPassword,
+              ...(onPasswordInvalid ? { invalidPasswordCallback: onPasswordInvalid } : {}),
+              abortSignal: signal,
+            }),
+          );
+        } finally {
+          await tg.destroy().catch(() => undefined);
+        }
       } catch (error) {
         return authError(error);
+      } finally {
+        if (qrRun === run) qrRun = null;
+        finish();
       }
     },
 
