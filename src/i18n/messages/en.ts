@@ -334,6 +334,8 @@ export const en = {
   "vault.title": "Vault",
   "vault.sub": "Encrypted on this device. Only your password or recovery key opens it.",
   "vault.setupTitle": "Set up your vault",
+  "vault.foundElsewhere":
+    "You already set up a vault on another device. Unlock it here with that vault's password.",
   "vault.setupBody":
     "Choose a password you'll remember. Shinduk can't reset it, so you'll also get a recovery key.",
   "vault.password": "Vault password",
@@ -454,7 +456,7 @@ export const en = {
   "settings.rebuild": "Rebuild from Telegram",
   "settings.rebuildBody":
     "Reads every file in your library group again. Use it if something is missing here.",
-  "settings.rebuilt": "Found {count} {count|file|files}",
+  "settings.rebuilt": "Added {count} new {count|file|files}",
   "settings.appearance": "Appearance",
   "settings.language": "Language",
   "settings.theme": "Theme",

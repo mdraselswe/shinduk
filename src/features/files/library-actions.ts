@@ -1,6 +1,6 @@
 "use client";
 
-import { libraryDb, logActivity, markDirty } from "@/features/library";
+import { libraryDb, logActivity, markDirty, rememberDeleted } from "@/features/library";
 import { telegram } from "@/infrastructure/telegram";
 
 /** Changes to the library made from the browser: favourites, trash, restore, delete for good. */
@@ -70,6 +70,8 @@ export async function deleteForever(ids: readonly string[]): Promise<{ deleted: 
     await db.files.bulkDelete([...doomedIds]);
     await db.thumbs.bulkDelete([...doomedIds]);
   });
+  // Other devices drop these too, and their backups never bring them back.
+  await rememberDeleted([...doomedIds]);
   await logActivity({ kind: "delete", text: "delete", count: doomed.length });
   await markDirty();
   return { deleted: doomed.length, kept };

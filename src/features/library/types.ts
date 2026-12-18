@@ -109,6 +109,10 @@ export interface IndexSnapshot {
   vault: VaultKeys | null;
   /** The beta invite this account joined with, so a new device doesn't ask again. */
   inviteCode?: string;
+  /** The device that wrote it (older backups have none). */
+  deviceId?: string;
+  /** Files deleted for good on that device, so other devices drop them too. */
+  deleted?: string[];
 }
 
 export interface VaultKeys {

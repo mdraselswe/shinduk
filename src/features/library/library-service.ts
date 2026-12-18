@@ -1,7 +1,7 @@
 import { telegram, type TelegramGateway } from "@/infrastructure/telegram";
 import { parseCaption } from "./caption";
 import { effectiveDate } from "./dates";
-import { libraryDb, logActivity, META, getMeta, setMeta } from "./db";
+import { libraryDb, logActivity, markDirty, META, getMeta, setMeta } from "./db";
 import { kindOf, mimeOf } from "./kinds";
 import { baseName } from "./paths";
 import type { FileEntry, IndexSnapshot, Source, VaultKeys } from "./types";
@@ -14,6 +14,8 @@ export const VAULT_TOPIC = "🔐 Vault";
 export const PHONE_TOPIC = "📱 Phone";
 const INDEX_TAG = "#shinduk-index";
 const KEEP_BACKUPS = 3;
+/** Other devices' backups merged while a new device opens; the rest come in the background. */
+const RESTORE_MERGES = 4;
 
 export interface LibraryInfo {
   chatId: number;
@@ -106,6 +108,7 @@ async function gunzip(stream: ReadableStream<Uint8Array>): Promise<string> {
 export async function buildSnapshot(): Promise<IndexSnapshot> {
   const db = libraryDb();
   const inviteCode = await getMeta<string>(META.inviteCode);
+  const deleted = (await getMeta<string[]>(META.deletedFiles)) ?? [];
   return {
     format: "shinduk-index",
     version: 1,
@@ -115,8 +118,29 @@ export async function buildSnapshot(): Promise<IndexSnapshot> {
     files: await db.files.toArray(),
     vault: (await getMeta<VaultKeys>(META.vaultKeys)) ?? null,
     ...(inviteCode ? { inviteCode } : {}),
+    deviceId: await deviceId(),
+    ...(deleted.length ? { deleted } : {}),
   };
 }
+
+/** This browser's id for its index backups; made once. */
+export async function deviceId(): Promise<string> {
+  const saved = await getMeta<string>(META.deviceId);
+  if (saved) return saved;
+  const id = crypto.randomUUID().slice(0, 8);
+  await setMeta(META.deviceId, id);
+  return id;
+}
+
+/** Files deleted for good are remembered (newest last), so a backup from another device never brings them back. */
+export async function rememberDeleted(ids: readonly string[]): Promise<void> {
+  if (!ids.length) return;
+  const known = (await getMeta<string[]>(META.deletedFiles)) ?? [];
+  const next = [...new Set([...known, ...ids])];
+  await setMeta(META.deletedFiles, next.slice(-MAX_TOMBSTONES));
+}
+
+const MAX_TOMBSTONES = 20_000;
 
 /** Uploads the index to the System topic, pins it and removes older backups. */
 export async function backupIndex(): Promise<void> {
@@ -130,7 +154,7 @@ export async function backupIndex(): Promise<void> {
     chatId,
     topicId,
     file: blob,
-    fileName: `shinduk-index-${stamp}.json.gz`,
+    fileName: `shinduk-index-${stamp}-d${snapshot.deviceId ?? "x"}.json.gz`,
     fileSize: blob.size,
     mime: "application/gzip",
     caption: `⚙️ Shinduk index backup · ${String(snapshot.files.length)} files\n${INDEX_TAG}\nKeep this message: Shinduk restores your folders from it.`,
@@ -155,31 +179,124 @@ async function restoreIndex(
   systemTopicId: number,
   topics: Map<string, number>,
 ): Promise<LibraryInfo["restored"]> {
+  const backups = await latestBackups(chatId, systemTopicId);
+  for (const [i, backup] of backups.entries()) {
+    const snapshot = await downloadSnapshot(chatId, backup.messageId);
+    if (!snapshot) continue;
+    await importSnapshot(snapshot);
+    // A few more devices' latest backups add what this one lacks; any others follow in the background.
+    const merged = [backup.messageId];
+    for (const other of backups.slice(i + 1, i + 1 + RESTORE_MERGES)) {
+      const more = await downloadSnapshot(chatId, other.messageId);
+      if (more) await mergeSnapshot(more, { markChanged: false });
+      merged.push(other.messageId);
+    }
+    await setMeta(META.mergedBackups, merged);
+    await logActivity({ kind: "signin", text: "library.restored", count: await libraryDb().files.count() });
+    return "snapshot";
+  }
+  const rebuilt = await rebuildFromCaptions(chatId, topics);
+  return rebuilt > 0 ? "captions" : "none";
+}
+
+interface BackupRef {
+  messageId: number;
+  date: number;
+  /** null for backups written before devices were told apart. */
+  device: string | null;
+}
+
+/** The newest index backup of each device in the System topic (and every older, unnamed one), newest first. */
+export async function latestBackups(chatId: number, systemTopicId: number): Promise<BackupRef[]> {
   const { items } = await gw().searchDocuments({
     chatId,
     topicId: systemTopicId,
     query: INDEX_TAG,
-    limit: 20,
+    limit: 30,
   });
-  const latest = items
-    .filter((d) => d.fileName?.startsWith("shinduk-index-"))
-    .sort((a, b) => b.date - a.date)[0];
-  if (latest) {
-    try {
-      const text = await gunzip(gw().download({ chatId, messageId: latest.messageId }));
-      const snapshot = JSON.parse(text) as IndexSnapshot;
-      if (snapshot.format === "shinduk-index" && snapshot.version === 1) {
-        await importSnapshot(snapshot);
-        await setMeta("backupHistory", [latest.messageId]);
-        await logActivity({ kind: "signin", text: "library.restored", count: snapshot.files.length });
-        return "snapshot";
-      }
-    } catch {
-      // Fall through to rebuilding from captions.
-    }
+  const newest = new Map<string, BackupRef>();
+  for (const doc of items) {
+    const match = /^shinduk-index-.+?(?:-d([a-z0-9]+))?\.json\.gz$/.exec(doc.fileName ?? "");
+    if (!match) continue;
+    const device = match[1] && match[1] !== "x" ? match[1] : null;
+    // Older backups don't say which device wrote them: each counts on its own (merging is add-only).
+    const key = device ?? `message:${String(doc.messageId)}`;
+    const seen = newest.get(key);
+    if (!seen || doc.date > seen.date) newest.set(key, { messageId: doc.messageId, date: doc.date, device });
   }
-  const rebuilt = await rebuildFromCaptions(chatId, topics);
-  return rebuilt > 0 ? "captions" : "none";
+  return [...newest.values()].sort((a, b) => b.date - a.date);
+}
+
+async function downloadSnapshot(chatId: number, messageId: number): Promise<IndexSnapshot | null> {
+  try {
+    const snapshot = JSON.parse(await gunzip(gw().download({ chatId, messageId }))) as IndexSnapshot;
+    return snapshot.format === "shinduk-index" && snapshot.version === 1 ? snapshot : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Brings in what other devices backed up since the last look: their newest
+ * index backups, merged add-only (mergeSnapshot). Run on start and now and
+ * then; returns how many files were added.
+ */
+export async function syncFromOtherDevices(): Promise<number> {
+  const chatId = await getMeta<number>(META.libraryChatId);
+  const systemTopicId = await getMeta<number>(META.systemTopicId);
+  if (!chatId || !systemTopicId) return 0;
+  const me = await deviceId();
+  const own = new Set((await getMeta<number[]>("backupHistory")) ?? []);
+  const merged = new Set((await getMeta<number[]>(META.mergedBackups)) ?? []);
+  let added = 0;
+  for (const backup of await latestBackups(chatId, systemTopicId)) {
+    if (backup.device === me || own.has(backup.messageId) || merged.has(backup.messageId)) continue;
+    const snapshot = await downloadSnapshot(chatId, backup.messageId);
+    if (snapshot && snapshot.deviceId !== me) added += await mergeSnapshot(snapshot);
+    merged.add(backup.messageId);
+  }
+  await setMeta(META.mergedBackups, [...merged].slice(-60));
+  return added;
+}
+
+/**
+ * Merges another device's backup without changing anything this device
+ * already has: new files and sources are added, files that device deleted
+ * for good are dropped (their Telegram copies are gone), a vault or invite
+ * is taken only when this device has none. Returns how many files were added.
+ */
+export async function mergeSnapshot(
+  snapshot: IndexSnapshot,
+  options: { markChanged?: boolean } = {},
+): Promise<number> {
+  const db = libraryDb();
+  const gone = snapshot.deleted ?? [];
+  const changed = await db.transaction("rw", [db.files, db.sources, db.meta, db.thumbs], async () => {
+    const deleted = new Set([...((await getMeta<string[]>(META.deletedFiles)) ?? []), ...gone]);
+    const have = new Set(await db.files.toCollection().primaryKeys());
+    const fresh = snapshot.files.filter((f) => !have.has(f.id) && !deleted.has(f.id));
+    const drop = gone.filter((id) => have.has(id));
+    const haveSources = new Set(await db.sources.toCollection().primaryKeys());
+    // Another device's folders can't sync from here: listed, not watched.
+    const newSources = snapshot.sources
+      .filter((s) => !haveSources.has(s.id))
+      .map((s) => ({ ...s, lastScanAt: null, autoSync: false }));
+    if (fresh.length) await db.files.bulkPut(fresh);
+    if (drop.length) {
+      await db.files.bulkDelete(drop);
+      await db.thumbs.bulkDelete(drop);
+    }
+    if (newSources.length) await db.sources.bulkPut(newSources);
+    if (gone.length) await rememberDeleted(gone);
+    if (snapshot.vault && !(await getMeta<VaultKeys>(META.vaultKeys)))
+      await setMeta(META.vaultKeys, snapshot.vault);
+    if (snapshot.inviteCode && !(await getMeta<string>(META.inviteCode)))
+      await setMeta(META.inviteCode, snapshot.inviteCode);
+    return { added: fresh.length, any: fresh.length + drop.length + newSources.length > 0 };
+  });
+  // This device's next backup then carries the union, so every device ends up with the same list.
+  if (changed.any && options.markChanged !== false) await markDirty();
+  return changed.added;
 }
 
 export async function importSnapshot(snapshot: IndexSnapshot): Promise<void> {
@@ -243,8 +360,14 @@ export async function rebuildFromCaptions(chatId: number, topics: Map<string, nu
       offsetId = page.nextOffsetId;
     }
   }
-  const complete = [...byFile.values()].filter((f) => f.parts.every(Boolean));
-  await db.sources.bulkPut([...sources.values()]);
+  const deleted = new Set((await getMeta<string[]>(META.deletedFiles)) ?? []);
+  // Add-only: files and folders already here keep what this device knows (favourites, trash, fingerprints).
+  const have = new Set(await db.files.toCollection().primaryKeys());
+  const haveSources = new Set(await db.sources.toCollection().primaryKeys());
+  const complete = [...byFile.values()].filter(
+    (f) => f.parts.every(Boolean) && !have.has(f.id) && !deleted.has(f.id),
+  );
+  await db.sources.bulkPut([...sources.values()].filter((s) => !haveSources.has(s.id)));
   await db.files.bulkPut(complete);
   if (complete.length) await logActivity({ kind: "signin", text: "library.rebuilt", count: complete.length });
   return complete.length;

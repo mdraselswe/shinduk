@@ -91,6 +91,12 @@ export const META = {
   captionEdits: "captionEdits",
   /** The People grouping rules this device's faces were last grouped with. */
   peopleGrouping: "peopleGrouping",
+  /** This browser's id, written into its index backups so other devices can tell them apart. */
+  deviceId: "deviceId",
+  /** Other devices' index backups already merged here (message ids). */
+  mergedBackups: "mergedBackups",
+  /** Files deleted for good (ids), so another device's backup never brings them back. */
+  deletedFiles: "deletedFiles",
 } as const;
 
 export async function getMeta<T>(key: string): Promise<T | undefined> {

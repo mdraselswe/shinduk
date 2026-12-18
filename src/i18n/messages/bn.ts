@@ -329,6 +329,7 @@ export const bn = {
   "vault.title": "ভল্ট",
   "vault.sub": "এই ডিভাইসেই এনক্রিপ্ট হয়। শুধু আপনার পাসওয়ার্ড বা রিকভারি কি দিয়ে খোলে।",
   "vault.setupTitle": "আপনার ভল্ট সেটআপ করুন",
+  "vault.foundElsewhere": "আপনি আরেকটি ডিভাইসে আগেই ভল্ট বানিয়েছেন। সেই ভল্টের পাসওয়ার্ড দিয়ে এখানে খুলুন।",
   "vault.setupBody":
     "মনে রাখতে পারবেন এমন একটা পাসওয়ার্ড দিন। শিন্দুক এটা রিসেট করতে পারে না, তাই সাথে একটা রিকভারি কি-ও পাবেন।",
   "vault.password": "ভল্ট পাসওয়ার্ড",
@@ -448,7 +449,7 @@ export const bn = {
   "settings.lastIndex": "শেষ সেভ {when}",
   "settings.rebuild": "টেলিগ্রাম থেকে আবার বানান",
   "settings.rebuildBody": "লাইব্রেরি গ্রুপের সব ফাইল আবার পড়ে। এখানে কিছু না দেখালে ব্যবহার করুন।",
-  "settings.rebuilt": "{count}টি ফাইল পাওয়া গেছে",
+  "settings.rebuilt": "{count}টি নতুন ফাইল যোগ হয়েছে",
   "settings.appearance": "দেখতে কেমন",
   "settings.language": "ভাষা",
   "settings.theme": "থিম",

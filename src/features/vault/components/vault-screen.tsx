@@ -16,7 +16,15 @@ import {
   ShieldCheck,
   Trash2,
 } from "lucide-react";
-import { Fragment, useRef, useState, useSyncExternalStore, type ChangeEvent, type FormEvent } from "react";
+import {
+  Fragment,
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type ChangeEvent,
+  type FormEvent,
+} from "react";
 import { toast } from "sonner";
 import { EmptyState } from "@/components/app/empty-state";
 import { Screen } from "@/components/app/screen";
@@ -38,7 +46,7 @@ import {
   useViewMode,
   ViewToggle,
 } from "@/features/files";
-import { libraryDb, useLive, type FileEntry } from "@/features/library";
+import { libraryDb, syncFromOtherDevices, useLive, type FileEntry } from "@/features/library";
 import { ensureDeviceSource, queuePickedFiles, uploadEngine } from "@/features/uploader";
 import { useT } from "@/i18n/client";
 import { telegram } from "@/infrastructure/telegram";
@@ -232,6 +240,12 @@ function SetupFlow({ onCreated }: { onCreated: (code: string) => void }) {
     if (password.length < MIN_PASSWORD || password !== again || passwordStrength(password) === 0) return;
     setBusy(true);
     try {
+      // A vault set up on another device: use that one, never a second, separate vault.
+      await syncFromOtherDevices().catch(() => 0);
+      if (await vaultExists()) {
+        toast.info(t("vault.foundElsewhere"), { duration: 15_000 });
+        return;
+      }
       const code = await setupVault(password);
       onCreated(code);
     } finally {
@@ -576,6 +590,11 @@ export function VaultScreen() {
   const t = useT();
   const unlocked = useUnlocked();
   const { data: exists, loading } = useLive("vault-exists", vaultExists, false);
+  // No vault here yet: one made on another device shows up as "unlock" once its backup is merged.
+  const noVault = !loading && !exists;
+  useEffect(() => {
+    if (noVault) void syncFromOtherDevices().catch(() => 0);
+  }, [noVault]);
   const [created, setCreated] = useState<string | null>(null);
   if (!loading && exists && unlocked && !created) return <VaultFiles />;
   return (

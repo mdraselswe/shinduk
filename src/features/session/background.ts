@@ -1,7 +1,7 @@
 "use client";
 
 import { listenForRangeRequests, syncCaptions } from "@/features/files";
-import { backupIndex, getMeta, libraryDb, META } from "@/features/library";
+import { backupIndex, getMeta, libraryDb, META, syncFromOtherDevices } from "@/features/library";
 import { startPeopleIndexer } from "@/features/people";
 import { folderPermission, scanFolderSource, uploadEngine, watchFolder } from "@/features/uploader";
 import { vaultCipher } from "@/features/vault";
@@ -15,6 +15,8 @@ import { isLeader } from "./session-store";
 
 const BACKUP_DELAY = 60_000;
 const RESCAN_EVERY = 15 * 60_000;
+const OTHER_DEVICES_EVERY = 10 * 60_000;
+const OTHER_DEVICES_MIN_GAP = 2 * 60_000;
 
 /**
  * Runs in every tab: keeps the upload queue moving. The leader tab always may;
@@ -84,6 +86,25 @@ export function startBackground(): () => void {
     })();
   }, 30_000);
   stops.push(() => clearInterval(backupTimer));
+
+  // Files backed up from the person's other devices: look on start, every few minutes, and on return.
+  let lastLook = 0;
+  const lookAround = () => {
+    if (!navigator.onLine || Date.now() - lastLook < OTHER_DEVICES_MIN_GAP) return;
+    lastLook = Date.now();
+    void syncFromOtherDevices().catch((error: unknown) => console.warn("Other devices' backups:", error));
+  };
+  const firstLook = setTimeout(lookAround, 5_000);
+  const lookTimer = setInterval(lookAround, OTHER_DEVICES_EVERY);
+  const onVisible = () => {
+    if (document.visibilityState === "visible") lookAround();
+  };
+  document.addEventListener("visibilitychange", onVisible);
+  stops.push(() => {
+    clearTimeout(firstLook);
+    clearInterval(lookTimer);
+    document.removeEventListener("visibilitychange", onVisible);
+  });
 
   // Renamed folders: carry the new paths into Telegram's captions (now, then every few minutes).
   void syncCaptions();
