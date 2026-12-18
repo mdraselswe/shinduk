@@ -4,7 +4,7 @@ import { effectiveDate } from "./dates";
 import { libraryDb, logActivity, markDirty, META, getMeta, setMeta } from "./db";
 import { kindOf, mimeOf } from "./kinds";
 import { baseName } from "./paths";
-import type { FileEntry, IndexSnapshot, Source, VaultKeys } from "./types";
+import type { AlbumsSnapshot, FileEntry, IndexSnapshot, Source, VaultKeys } from "./types";
 
 export const LIBRARY_TITLE = "Shinduk Library";
 export const LIBRARY_MARKER = "shinduk-library:v1";
@@ -109,6 +109,7 @@ export async function buildSnapshot(): Promise<IndexSnapshot> {
   const db = libraryDb();
   const inviteCode = await getMeta<string>(META.inviteCode);
   const deleted = (await getMeta<string[]>(META.deletedFiles)) ?? [];
+  const albums: AlbumsSnapshot = { albums: await db.albums.toArray(), items: await db.albumItems.toArray() };
   return {
     format: "shinduk-index",
     version: 1,
@@ -120,6 +121,7 @@ export async function buildSnapshot(): Promise<IndexSnapshot> {
     ...(inviteCode ? { inviteCode } : {}),
     deviceId: await deviceId(),
     ...(deleted.length ? { deleted } : {}),
+    ...(albums.albums.length ? { albums } : {}),
   };
 }
 
@@ -271,7 +273,8 @@ export async function mergeSnapshot(
 ): Promise<number> {
   const db = libraryDb();
   const gone = snapshot.deleted ?? [];
-  const changed = await db.transaction("rw", [db.files, db.sources, db.meta, db.thumbs], async () => {
+  const tables = [db.files, db.sources, db.meta, db.thumbs, db.albums, db.albumItems];
+  const changed = await db.transaction("rw", tables, async () => {
     const deleted = new Set([...((await getMeta<string[]>(META.deletedFiles)) ?? []), ...gone]);
     const have = new Set(await db.files.toCollection().primaryKeys());
     const fresh = snapshot.files.filter((f) => !have.has(f.id) && !deleted.has(f.id));
@@ -285,25 +288,46 @@ export async function mergeSnapshot(
     if (drop.length) {
       await db.files.bulkDelete(drop);
       await db.thumbs.bulkDelete(drop);
+      await db.albumItems.where("fileId").anyOf(drop).delete();
     }
     if (newSources.length) await db.sources.bulkPut(newSources);
+    const albums = await mergeAlbums(snapshot.albums, deleted);
     if (gone.length) await rememberDeleted(gone);
     if (snapshot.vault && !(await getMeta<VaultKeys>(META.vaultKeys)))
       await setMeta(META.vaultKeys, snapshot.vault);
     if (snapshot.inviteCode && !(await getMeta<string>(META.inviteCode)))
       await setMeta(META.inviteCode, snapshot.inviteCode);
-    return { added: fresh.length, any: fresh.length + drop.length + newSources.length > 0 };
+    return { added: fresh.length, any: fresh.length + drop.length + newSources.length + albums > 0 };
   });
   // This device's next backup then carries the union, so every device ends up with the same list.
   if (changed.any && options.markChanged !== false) await markDirty();
   return changed.added;
 }
 
+/** Albums another device has and this one doesn't (add-only). Returns how many albums changed. */
+async function mergeAlbums(incoming: AlbumsSnapshot | undefined, deletedFiles: ReadonlySet<string>) {
+  if (!incoming?.albums.length) return 0;
+  const db = libraryDb();
+  const have = new Set(await db.albums.toCollection().primaryKeys());
+  const fresh = incoming.albums.filter((a) => !have.has(a.id));
+  if (!fresh.length) return 0;
+  const ids = new Set(fresh.map((a) => a.id));
+  await db.albums.bulkPut(fresh);
+  await db.albumItems.bulkPut(
+    incoming.items.filter((i) => ids.has(i.albumId) && !deletedFiles.has(i.fileId)),
+  );
+  return fresh.length;
+}
+
 export async function importSnapshot(snapshot: IndexSnapshot): Promise<void> {
   const db = libraryDb();
-  await db.transaction("rw", [db.files, db.sources, db.meta], async () => {
+  await db.transaction("rw", [db.files, db.sources, db.meta, db.albums, db.albumItems], async () => {
     await db.sources.bulkPut(snapshot.sources.map((s) => ({ ...s, lastScanAt: null })));
     await db.files.bulkPut(snapshot.files);
+    if (snapshot.albums) {
+      await db.albums.bulkPut(snapshot.albums.albums);
+      await db.albumItems.bulkPut(snapshot.albums.items);
+    }
     if (snapshot.vault) await setMeta(META.vaultKeys, snapshot.vault);
     if (snapshot.inviteCode) await setMeta(META.inviteCode, snapshot.inviteCode);
   });

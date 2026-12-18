@@ -66,9 +66,14 @@ export async function deleteForever(ids: readonly string[]): Promise<{ deleted: 
     if (shared) kept += 1;
   }
   for (const [chatId, messageIds] of byChat) await telegram().deleteMessages(chatId, messageIds);
-  await db.transaction("rw", [db.files, db.thumbs], async () => {
+  await db.transaction("rw", [db.files, db.thumbs, db.albumItems], async () => {
     await db.files.bulkDelete([...doomedIds]);
     await db.thumbs.bulkDelete([...doomedIds]);
+    // Albums only list files: a file gone for good leaves them too.
+    await db.albumItems
+      .where("fileId")
+      .anyOf([...doomedIds])
+      .delete();
   });
   // Other devices drop these too, and their backups never bring them back.
   await rememberDeleted([...doomedIds]);

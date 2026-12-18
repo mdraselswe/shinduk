@@ -113,6 +113,31 @@ export interface IndexSnapshot {
   deviceId?: string;
   /** Files deleted for good on that device, so other devices drop them too. */
   deleted?: string[];
+  /** Custom albums (older backups have none; older app versions ignore it). */
+  albums?: AlbumsSnapshot;
+}
+
+/** A custom album: a list of files, nothing more (ADR 0010). Removing it never touches the files. */
+export interface AlbumEntry {
+  id: string;
+  name: string;
+  /** The photo shown on the album; the newest photo when unset or gone. */
+  coverFileId?: string;
+  createdAt: number;
+  /** Changes on every rename, add and remove: across devices the newer album wins. */
+  updatedAt: number;
+}
+
+/** One file in one album. */
+export interface AlbumItem {
+  albumId: string;
+  fileId: string;
+  addedAt: number;
+}
+
+export interface AlbumsSnapshot {
+  albums: AlbumEntry[];
+  items: AlbumItem[];
 }
 
 export interface VaultKeys {

@@ -1,0 +1,22 @@
+# 0010. Albums and moving files: index-only changes
+
+**Status:** accepted · **Date:** 2026-12-19
+
+## Context
+
+People want their own albums ("Cox's Bazar 2026") and to tidy files into folders after they are backed up. Shinduk's files live as Telegram messages; a folder is only the path prefix of a file in the local index (ADR 0008). Anything that moved, forwarded or re-uploaded Telegram messages could lose a file.
+
+## Decision
+
+**Nothing on Telegram changes.** Albums and moves only change Shinduk's index (IndexedDB), which is backed up as a snapshot. No Telegram message is moved, deleted, forwarded, re-uploaded or re-captioned. "Rebuild from Telegram" (the last-resort restore from captions) therefore shows files in their upload folder and has no albums; the snapshot is the source of truth.
+
+**Albums are lists.** Dexie version 4 adds `albums` (id, name, coverFileId?, createdAt, updatedAt) and `albumItems` (`[albumId+fileId]`, addedAt). Logic lives in `src/features/albums`. Deleting an album or removing a file from it never touches the file. A file deleted for good leaves every album. Trashed files are hidden from albums and come back on restore.
+
+**No vault files in albums.** Albums are shown without the vault being unlocked, so a vault file in an album would show what the vault hides. Adding a vault file is refused (silently skipped), whether the vault is unlocked or not.
+
+**Snapshot stays version 1.** The snapshot gets an optional `albums` field (`{ albums, items }`). Older app versions check `version === 1` and ignore the unknown field, so they still restore files.
+
+## Consequences
+
+- Albums and moves are safe: the worst a bug can do is show a wrong list or folder; every file stays on Telegram.
+- A library rebuilt from captions alone loses albums and moves. Index backups (three kept, one per device) make that rare.

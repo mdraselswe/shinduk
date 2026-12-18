@@ -1,6 +1,8 @@
-import Dexie, { type EntityTable } from "dexie";
+import Dexie, { type EntityTable, type Table } from "dexie";
 import type {
   ActivityEntry,
+  AlbumEntry,
+  AlbumItem,
   FaceEntry,
   FaceScan,
   FileEntry,
@@ -28,6 +30,9 @@ export class LibraryDb extends Dexie {
   faces!: EntityTable<FaceEntry, "id">;
   people!: EntityTable<PersonEntry, "id">;
   faceScans!: EntityTable<FaceScan, "fileId">;
+  /** Custom albums (src/features/albums): part of the index backup. */
+  albums!: EntityTable<AlbumEntry, "id">;
+  albumItems!: Table<AlbumItem, [string, string]>;
 
   constructor(name: string) {
     super(name);
@@ -43,6 +48,7 @@ export class LibraryDb extends Dexie {
     });
     this.version(2).stores({ shares: "id, createdAt, expiresAt" });
     this.version(3).stores({ faces: "id, fileId, personId", people: "id, faces", faceScans: "fileId" });
+    this.version(4).stores({ albums: "id, updatedAt", albumItems: "[albumId+fileId], albumId, fileId" });
   }
 }
 
