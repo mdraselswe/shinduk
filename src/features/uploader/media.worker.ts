@@ -1,4 +1,5 @@
 import { toBase64Url } from "@/lib/crypto";
+import { readBytes } from "./hashing";
 import { imageInfo } from "./image-thumb";
 
 /**
@@ -29,7 +30,7 @@ async function hash(id: number, file: Blob): Promise<string> {
   hasher.init();
   for (let offset = 0; offset < file.size; offset += SLICE) {
     if (aborted.has(id)) throw new Error("aborted");
-    hasher.update(new Uint8Array(await file.slice(offset, offset + SLICE).arrayBuffer()));
+    hasher.update(await readBytes(file, offset, offset + SLICE));
     scope.postMessage({ id, type: "progress", done: Math.min(file.size, offset + SLICE) });
   }
   return toBase64Url(hasher.digest("binary"));

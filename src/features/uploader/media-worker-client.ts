@@ -10,8 +10,11 @@ import type { MediaRequest, MediaResponse } from "./media.worker";
  * rest of the session, and every waiting job runs on the page instead.
  */
 
-/** A hash reports every 8 MiB; a thumbnail answers once. Longer than this means the worker is gone. */
-export const HASH_SILENCE_MS = 30_000;
+/**
+ * A hash reports every 8 MiB, or says the file is unreadable after two reads
+ * of READ_LIMIT_MS; a thumbnail answers once. Longer than this means the worker is gone.
+ */
+export const HASH_SILENCE_MS = 50_000;
 export const THUMB_LIMIT_MS = 20_000;
 
 type Pending = {

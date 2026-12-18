@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type * as library from "@/features/library";
 import { libraryDb, META, setMeta, type QueueItem } from "@/features/library";
 import { STALL_MS, uploadEngine } from "./engine";
+import { holdFile } from "./picked";
 
 const sendDocument = vi.fn<(input: { signal?: AbortSignal }) => Promise<{ messageId: number }>>();
 
@@ -137,6 +138,19 @@ describe("upload engine", () => {
       expect(await db.queue.get("gone.mp4")).toMatchObject({ state: "failed", error: "repick" }),
     );
     expect(sendDocument).not.toHaveBeenCalled();
+  });
+
+  it("reads the file picked in this session, not the stored copy", async () => {
+    const db = await openLibrary();
+    sendDocument.mockImplementation(uploaded);
+    // On an iPhone the stored copy can stop answering; the picked file is read instead.
+    const stored = new File(["the stored copy"], "held.jpg", { lastModified: 1 });
+    const picked = new File(["fresh"], "held.jpg", { lastModified: 1 });
+    await db.queue.put(item("held.jpg", { blob: stored, size: picked.size }));
+    holdFile("held.jpg", picked);
+    uploadEngine.kick();
+    await vi.waitFor(async () => expect((await states())["held.jpg"]).toBe("done"));
+    expect((await db.files.toArray())[0]?.size).toBe(picked.size);
   });
 
   it("keeps two different phone photos that share a name", async () => {

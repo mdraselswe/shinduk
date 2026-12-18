@@ -400,8 +400,10 @@ function PickRow({
 
 function errorText(t: ReturnType<typeof useT>, error: string | null): string | null {
   if (!error) return null;
-  if (error === "file-missing" || error === "vault-locked" || error === "auth" || error === "repick")
-    return t(`upload.err.${error}`);
+  const known = (["file-missing", "vault-locked", "auth", "repick", "unreadable"] as const).find(
+    (e) => e === error,
+  );
+  if (known) return t(`upload.err.${known}`);
   if (error.startsWith("flood:")) return t("upload.err.flood", { seconds: error.slice(6) });
   if (error === "stalled" || error === "timeout") return t("upload.err.stalled");
   return t("upload.err.generic", { error });

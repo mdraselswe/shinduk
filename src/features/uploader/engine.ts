@@ -311,9 +311,10 @@ class UploadEngine {
     try {
       const source = await db.sources.get(item.sourceId);
       if (!source) throw new Error("source-missing");
+      // The file picked in this session first: on iPhone the copy kept in browser storage can stop answering.
       const file =
-        item.blob ??
         heldFile(item.id) ??
+        item.blob ??
         (source.kind === "folder" ? await fileFromSource(item.sourceId, item.path) : null);
       // A big phone pick lives in memory only: after the app closed it must be picked again.
       if (!file) throw new Error(source.kind === "folder" ? "file-missing" : "repick");
@@ -518,7 +519,9 @@ class UploadEngine {
           });
       } else {
         const attempts = item.attempts + 1;
-        const fatal = ["file-missing", "source-missing", "vault-locked", "repick"].includes(message);
+        const fatal = ["file-missing", "source-missing", "vault-locked", "repick", "unreadable"].includes(
+          message,
+        );
         await db.queue.update(item.id, {
           state: fatal || attempts >= MAX_ATTEMPTS ? "failed" : "queued",
           attempts,

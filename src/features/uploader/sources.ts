@@ -310,7 +310,7 @@ export async function queuePicked(
     const pending = waiting.get(quick);
     if (pending) {
       // Picked again after the app closed: give the waiting item its file back.
-      if (!pending.blob) holdFile(pending.id, file);
+      holdFile(pending.id, file);
       if (pending.state === "failed") {
         await db.queue.update(pending.id, { state: "queued", attempts: 0, error: null, updatedAt: now });
       }
@@ -319,7 +319,8 @@ export async function queuePicked(
     }
     const relative = (file as File & { webkitRelativePath?: string }).webkitRelativePath || file.name;
     const id = crypto.randomUUID();
-    if (!keepCopy) holdFile(id, file);
+    // Read from the picked file while the app stays open; the stored copy is for after a restart.
+    holdFile(id, file);
     items.push({
       id,
       sourceId,

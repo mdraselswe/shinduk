@@ -547,6 +547,7 @@ export const en = {
   "upload.pickSummary": "{queued} new, {already} already backed up",
   "upload.allBackedUp": "Already backed up, nothing to upload",
   "upload.err.repick": "Shinduk closed before this uploaded. Choose it again.",
+  "upload.err.unreadable": "This phone couldn't read the file. Choose it again.",
   "upload.allMedia.title": "All photos and videos on this PC",
   "upload.allMedia.sub": "Starts with your Pictures folder and picks up new ones.",
   "upload.allMedia.videosToo": "Pictures added. Add your Videos folder too?",

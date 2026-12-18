@@ -537,6 +537,7 @@ export const bn = {
   "upload.pickSummary": "{queued}টি নতুন, {already}টি আগেই ব্যাকআপ করা",
   "upload.allBackedUp": "আগেই ব্যাকআপ করা আছে, নতুন কিছু নেই",
   "upload.err.repick": "আপলোডের আগেই শিন্দুক বন্ধ হয়েছে। আবার বেছে নিন।",
+  "upload.err.unreadable": "ফোন ফাইলটি পড়তে পারেনি। আবার বেছে নিন।",
   "upload.allMedia.title": "এই পিসির সব ছবি ও ভিডিও",
   "upload.allMedia.sub": "Pictures ফোল্ডার দিয়ে শুরু, নতুন ছবিও নিজে থেকে যোগ হয়।",
   "upload.allMedia.videosToo": "Pictures যোগ হলো। Videos ফোল্ডারও যোগ করবেন?",
