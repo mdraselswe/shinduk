@@ -8,6 +8,7 @@ import {
   FolderUp,
   Images,
   MonitorUp,
+  Smartphone,
   Pause,
   Play,
   RotateCcw,
@@ -303,9 +304,9 @@ export function UploadScreen() {
             {folderApi ? (
               <>
                 <PickRow
-                  icon={MonitorUp}
-                  title={t("upload.allMedia.title")}
-                  sub={t("upload.allMedia.sub")}
+                  icon={platform === "android" ? Smartphone : MonitorUp}
+                  title={t(platform === "android" ? "upload.allMedia.titlePhone" : "upload.allMedia.title")}
+                  sub={t(platform === "android" ? "upload.allMedia.subPhone" : "upload.allMedia.sub")}
                   onClick={() => void addAllMedia()}
                 />
                 <PickRow
@@ -400,9 +401,9 @@ function PickRow({
 
 function errorText(t: ReturnType<typeof useT>, error: string | null): string | null {
   if (!error) return null;
-  const known = (["file-missing", "vault-locked", "auth", "repick", "unreadable"] as const).find(
-    (e) => e === error,
-  );
+  const known = (
+    ["file-missing", "permission", "vault-locked", "auth", "repick", "unreadable"] as const
+  ).find((e) => e === error);
   if (known) return t(`upload.err.${known}`);
   if (error.startsWith("flood:")) return t("upload.err.flood", { seconds: error.slice(6) });
   if (error === "stalled" || error === "timeout") return t("upload.err.stalled");

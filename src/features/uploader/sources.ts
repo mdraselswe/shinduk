@@ -109,6 +109,34 @@ export async function folderPermission(sourceId: string, ask = false): Promise<P
   return handle.requestPermission({ mode: "read" });
 }
 
+/**
+ * Android's Chrome forgets folder access when the app closes, and its
+ * requestPermission answers "denied" without asking. Choosing the folder
+ * again in the picker gives access back: the new handle replaces the old one.
+ */
+export async function reconnectFolder(sourceId: string): Promise<"granted" | "cancelled" | "different"> {
+  const db = libraryDb();
+  const [row, source] = await Promise.all([db.handles.get(sourceId), db.sources.get(sourceId)]);
+  if (!source) return "cancelled";
+  const handle = await pickFolder();
+  if (!handle) return "cancelled";
+  const same = row ? await row.handle.isSameEntry(handle).catch(() => false) : false;
+  // Android can hand back a different object for the same folder: its name is the next best check.
+  if (!same && handle.name !== (row?.handle.name ?? source.label)) return "different";
+  await db.handles.put({ sourceId, handle });
+  await requeueBlocked(sourceId);
+  return "granted";
+}
+
+/** Files of a folder that failed while access was missing go back in the queue. */
+export async function requeueBlocked(sourceId: string): Promise<number> {
+  return libraryDb()
+    .queue.where("sourceId")
+    .equals(sourceId)
+    .filter((q) => q.state === "failed" && (q.error === "permission" || q.error === "file-missing"))
+    .modify({ state: "queued", attempts: 0, error: null });
+}
+
 async function resolveFile(dir: FileSystemDirectoryHandle, path: string): Promise<File | null> {
   const segments = path.split("/").filter(Boolean);
   const name = segments.pop();

@@ -33,7 +33,7 @@ import {
   type BatteryInfo,
   type HoldReason,
 } from "./upload-prefs";
-import { fileFromSource } from "./sources";
+import { fileFromSource, folderPermission } from "./sources";
 
 /**
  * The upload queue (ADR 0008). Items live in IndexedDB, so a reload or a
@@ -347,6 +347,8 @@ class UploadEngine {
         item.blob ??
         (source.kind === "folder" ? await fileFromSource(item.sourceId, item.path) : null);
       // A big phone pick lives in memory only: after the app closed it must be picked again.
+      if (!file && source.kind === "folder" && (await folderPermission(item.sourceId)) !== "granted")
+        throw new Error("permission");
       if (!file) throw new Error(source.kind === "folder" ? "file-missing" : "repick");
 
       const quick = await step(quickFingerprint(file));
@@ -572,9 +574,14 @@ class UploadEngine {
           });
       } else {
         const attempts = item.attempts + 1;
-        const fatal = ["file-missing", "source-missing", "vault-locked", "repick", "unreadable"].includes(
-          message,
-        );
+        const fatal = [
+          "file-missing",
+          "permission",
+          "source-missing",
+          "vault-locked",
+          "repick",
+          "unreadable",
+        ].includes(message);
         await db.queue.update(item.id, {
           state: fatal || attempts >= MAX_ATTEMPTS ? "failed" : "queued",
           attempts,

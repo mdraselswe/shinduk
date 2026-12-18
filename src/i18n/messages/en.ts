@@ -554,6 +554,16 @@ export const en = {
   "upload.allBackedUp": "Already backed up, nothing to upload",
   "upload.err.repick": "Shinduk closed before this uploaded. Choose it again.",
   "upload.err.unreadable": "This phone couldn't read the file. Choose it again.",
+  "upload.err.permission": "Shinduk lost access to this folder. On Backup, tap Allow access.",
+  "upload.reconnect.title": "Choose “{name}” again",
+  "upload.reconnect.body":
+    "This browser forgot Shinduk's access to “{name}” when the app closed. Choose the same folder in the next window and tap “Use this folder”. Files that waited carry on by themselves.",
+  "upload.reconnect.action": "Choose the folder",
+  "upload.reconnect.different": "That's a different folder. Choose “{name}”.",
+  "upload.reconnect.done": "Access to “{name}” is back",
+  "upload.allMedia.titlePhone": "All photos and videos on this phone",
+  "upload.allMedia.subPhone":
+    "Choose your Camera or Pictures folder. New photos are picked up while Shinduk is open.",
   "upload.allMedia.title": "All photos and videos on this PC",
   "upload.allMedia.sub": "Starts with your Pictures folder and picks up new ones.",
   "upload.allMedia.videosToo": "Pictures added. Add your Videos folder too?",

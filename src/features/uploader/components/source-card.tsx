@@ -32,7 +32,14 @@ import { useRelativeTime } from "@/hooks/use-relative-time";
 import { useT } from "@/i18n/client";
 import { uploadEngine } from "../engine";
 import { parseExcludeText } from "../exclude";
-import { folderPermission, removeSource, scanFolderSource, type PermissionStatus } from "../sources";
+import {
+  folderPermission,
+  reconnectFolder,
+  removeSource,
+  requeueBlocked,
+  scanFolderSource,
+  type PermissionStatus,
+} from "../sources";
 
 export interface SourceStats {
   files: number;
@@ -56,6 +63,7 @@ export function SourceCard({
   const [removing, setRemoving] = useState(false);
   const [editing, setEditing] = useState(false);
   const [open, setOpen] = useState(false);
+  const [reconnecting, setReconnecting] = useState(false);
   const folder = source.kind === "folder";
 
   useEffect(() => {
@@ -68,11 +76,32 @@ export function SourceCard({
   }, [folder, source.id]);
 
   const rescan = async () => {
-    if ((await folderPermission(source.id, true)) !== "granted") {
+    const asked = await folderPermission(source.id, true).catch(() => "denied" as const);
+    if (asked !== "granted") {
       setPermission("prompt");
+      // Some browsers (Android's Chrome) answer without asking: choosing the folder again works there.
+      setReconnecting(true);
       return;
     }
     setPermission("granted");
+    await scanAfterAccess();
+  };
+
+  const reconnect = async () => {
+    const result = await reconnectFolder(source.id).catch(() => "cancelled" as const);
+    if (result === "different") {
+      toast.error(t("upload.reconnect.different", { name: source.label }));
+      return;
+    }
+    if (result !== "granted") return;
+    setReconnecting(false);
+    setPermission("granted");
+    toast.success(t("upload.reconnect.done", { name: source.label }));
+    await scanAfterAccess();
+  };
+
+  const scanAfterAccess = async () => {
+    if ((await requeueBlocked(source.id)) > 0) uploadEngine.kick();
     setScanning(0);
     try {
       const result = await scanFolderSource(source.id, { onProgress: (p) => setScanning(p.seen) });
@@ -220,6 +249,15 @@ export function SourceCard({
         cancelLabel={t("common.cancel")}
         destructive
         onConfirm={() => removeSource(source.id)}
+      />
+      <ConfirmDialog
+        open={reconnecting}
+        onOpenChange={setReconnecting}
+        title={t("upload.reconnect.title", { name: source.label })}
+        body={t("upload.reconnect.body", { name: source.label })}
+        confirmLabel={t("upload.reconnect.action")}
+        cancelLabel={t("common.cancel")}
+        onConfirm={reconnect}
       />
       <ExcludesDialog source={source} open={editing} onOpenChange={setEditing} />
     </div>

@@ -24,7 +24,10 @@ const { readMediaInfo } = vi.hoisted(() => ({
   readMediaInfo: vi.fn<() => Promise<object>>(() => Promise.resolve({})),
 }));
 vi.mock("./media-info", () => ({ readMediaInfo }));
-vi.mock("./sources", () => ({ fileFromSource: () => Promise.resolve(null) }));
+vi.mock("./sources", () => ({
+  fileFromSource: () => Promise.resolve(null),
+  folderPermission: () => Promise.resolve("prompt"),
+}));
 
 let user = 1;
 
@@ -102,6 +105,26 @@ describe("upload engine", () => {
     await vi.waitFor(async () =>
       expect(await states()).toEqual({ "a.jpg": "done", "b.jpg": "done", "c.jpg": "done" }),
     );
+  });
+
+  it("says a folder's file is waiting for access, not gone, when the browser forgot the folder", async () => {
+    const db = await openLibrary();
+    await db.sources.put({
+      id: "camera",
+      kind: "folder",
+      label: "Camera",
+      topicId: 8,
+      createdAt: 0,
+      lastScanAt: null,
+      autoSync: false,
+      excludes: [],
+    });
+    const { blob: _blob, ...rest } = item("IMG_1.jpg", { sourceId: "camera" });
+    void _blob;
+    await db.queue.put(rest);
+    uploadEngine.kick();
+    await vi.waitFor(async () => expect((await db.queue.get("IMG_1.jpg"))?.error).toBe("permission"));
+    expect((await db.queue.get("IMG_1.jpg"))?.state).toBe("failed");
   });
 
   it("cuts an upload that stops sending and tries it again", async () => {
