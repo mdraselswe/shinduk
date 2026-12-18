@@ -16,6 +16,8 @@ People want their own albums ("Cox's Bazar 2026") and to tidy files into folders
 
 **No vault files in albums.** Albums are shown without the vault being unlocked, so a vault file in an album would show what the vault hides. Adding a vault file is refused (silently skipped), whether the vault is unlocked or not.
 
+**Moving files.** "Move to…" in the selection bar (Files and Photos) opens a folder picker that can also make a new folder, then shows an Undo toast. A move changes `files.path` (and `name` when it clashes) in one Dexie transaction; a name already in the target folder becomes `name (2).ext`. Moves stay inside one source and never touch the vault. Undo puts each file back unless it was moved again since.
+
 **Snapshot stays version 1.** The snapshot gets an optional `albums` field (`{ albums, items }`). Older app versions check `version === 1` and ignore the unknown field, so they still restore files.
 
 ## Consequences

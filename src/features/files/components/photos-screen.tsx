@@ -20,6 +20,7 @@ import { onThisDay } from "../filters";
 import { useSelection, useSelectionKeys } from "../use-selection";
 import { useFileActions } from "./file-actions";
 import { useBulkActions, useEntryActions, useFileMenu } from "./file-menu";
+import { useMoveTo } from "./move-dialog";
 import { FileThumb } from "./file-thumb";
 import { FileViewer } from "./file-viewer";
 import { PhotoTimeline, useMonthLabel } from "./photo-timeline";
@@ -62,7 +63,8 @@ export function PhotosScreen({ people }: { people?: ReactNode } = {}) {
   });
   const entryActions = useEntryActions(actions);
   const menu = useFileMenu(entryActions, (entry) => selection.toggle(entry.id));
-  const bulk = useBulkActions(actions, selection);
+  const move = useMoveTo();
+  const bulk = useBulkActions(actions, selection, move.action);
   // "Today" is only known in the browser (0 on the server): memories appear after hydration.
   const now = useNow();
   const memories = now ? onThisDay(data, now, site.i18n.timeZone) : [];
@@ -144,6 +146,7 @@ export function PhotosScreen({ people }: { people?: ReactNode } = {}) {
         }}
       />
       <SelectionBar selection={selection} actions={bulk} />
+      {move.dialog}
       {menu.menu}
       <FileViewer
         items={flat}

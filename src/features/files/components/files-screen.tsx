@@ -58,6 +58,7 @@ import { useSelection, useSelectionKeys } from "../use-selection";
 import { useFileActions } from "./file-actions";
 import { FileList, FileListSkeleton, FolderList, type ViewMode } from "./file-list";
 import { useBulkActions, useEntryActions, useFileMenu } from "./file-menu";
+import { useMoveTo } from "./move-dialog";
 import { FileViewer } from "./file-viewer";
 import { SelectionBar } from "./selection-bar";
 
@@ -217,7 +218,8 @@ export function FilesScreen() {
   });
   const entryActions = useEntryActions(actions);
   const menu = useFileMenu(entryActions, (entry) => selection.toggle(entry.id));
-  const bulk = useBulkActions(actions, selection);
+  const move = useMoveTo();
+  const bulk = useBulkActions(actions, selection, move.action);
 
   const crumbs = path ? path.split("/") : [];
   const title = crumbs.at(-1) ?? (source ? sourceLabel(source, t) : t("files.title"));
@@ -383,6 +385,7 @@ export function FilesScreen() {
       )}
 
       <SelectionBar selection={selection} actions={bulk} />
+      {move.dialog}
       {menu.menu}
       {source ? (
         <RenameFolderDialog

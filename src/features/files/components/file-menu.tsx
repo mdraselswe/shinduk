@@ -46,6 +46,8 @@ export function useEntryActions(actions: FileActions): (entry: FileEntry) => Act
 export function useBulkActions(
   actions: FileActions,
   selection: { entries: readonly FileEntry[]; clear: () => void },
+  /** "Move to…" (useMoveTo), when the screen offers it. */
+  move?: (entries: readonly FileEntry[], clear: () => void) => Action | null,
 ): Action[] {
   const t = useT();
   const tools = useSelectionTools();
@@ -65,6 +67,7 @@ export function useBulkActions(
         ).then(selection.clear),
     },
     ...(tools?.(all, selection.clear) ?? []),
+    ...[move?.(all, selection.clear)].filter((a): a is Action => !!a),
     {
       key: "trash",
       label: t("files.trashShort"),
