@@ -190,6 +190,10 @@ export const bn = {
   "upload.resume": "আবার চালু করুন",
   "upload.retry": "আবার চেষ্টা করুন",
   "upload.clear": "শেষ হওয়াগুলো সরান",
+  "upload.repick.title": "{count}টা ফাইল আবার বেছে নিতে হবে।",
+  "upload.repick.body":
+    "ফোন এগুলো শুধু Shinduk বন্ধ হওয়া পর্যন্ত দিয়েছিল। একই ছবি আর ভিডিও আবার বেছে নিন: অপেক্ষায় থাকাগুলো চলবে, আর যা আগেই ব্যাকআপ হয়েছে তা বাদ যাবে।",
+  "upload.repick.action": "আবার বেছে নিন",
   "upload.clearAll": "কিউ খালি করুন",
   "upload.clearAllTitle": "পুরো কিউ খালি করবেন?",
   "upload.clearAllBody":

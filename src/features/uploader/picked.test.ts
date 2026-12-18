@@ -125,6 +125,31 @@ describe("queuePicked", () => {
     expect(await db.queue.get("w1")).toMatchObject({ state: "queued", error: null, attempts: 0 });
     expect(heldFile("w1")).toBe(file);
   });
+
+  it("knows a lost file by its name when the phone hands back a different copy", async () => {
+    const db = await phone();
+    await db.queue.put({
+      id: "w2",
+      sourceId: "phone",
+      path: "IMG_1395.mov",
+      name: "IMG_1395.mov",
+      size: 999,
+      lastModified: 1,
+      state: "failed",
+      uploaded: 0,
+      attempts: 1,
+      error: "repick",
+      createdAt: 1,
+      updatedAt: 1,
+      quick: "an older copy",
+    });
+    const again = photo("IMG_1395.mov", "the same video, converted again by the phone");
+
+    expect(await queuePicked("phone", [{ folder: "", files: [again] }])).toEqual({ queued: 1, already: 0 });
+    expect(await db.queue.count()).toBe(1);
+    expect(await db.queue.get("w2")).toMatchObject({ state: "queued", error: null, size: again.size });
+    expect(heldFile("w2")).toBe(again);
+  });
 });
 
 describe("isMediaFile", () => {

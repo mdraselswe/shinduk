@@ -195,6 +195,10 @@ export const en = {
   "upload.resume": "Resume",
   "upload.retry": "Retry",
   "upload.clear": "Clear finished",
+  "upload.repick.title": "{count} {count|file|files} must be chosen again.",
+  "upload.repick.body":
+    "The phone gave them to Shinduk only until it closed. Choose the same photos and videos again: those waiting go on, and what's already backed up is skipped.",
+  "upload.repick.action": "Choose them again",
   "upload.clearAll": "Clear queue",
   "upload.clearAllTitle": "Clear the whole queue?",
   "upload.clearAllBody":

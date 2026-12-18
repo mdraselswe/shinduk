@@ -293,7 +293,7 @@ export function UploadScreen() {
             </div>
           ) : null}
           <div className="max-lg:order-4">
-            <QueueSection queue={data.queue} counts={data.counts} />
+            <QueueSection queue={data.queue} counts={data.counts} onRepick={() => photos.current?.click()} />
           </div>
         </div>
 
@@ -412,116 +412,151 @@ function errorText(t: ReturnType<typeof useT>, error: string | null): string | n
   return t("upload.err.generic", { error });
 }
 
-function QueueSection({ queue, counts }: { queue: QueueItem[]; counts: Overview["counts"] }) {
+function QueueSection({
+  queue,
+  counts,
+  onRepick,
+}: {
+  queue: QueueItem[];
+  counts: Overview["counts"];
+  onRepick: () => void;
+}) {
   const t = useT();
   const engine = useUploadEngine();
   const active = new Map(engine.active.map((a) => [a.id, a]));
   const [clearing, setClearing] = useState(false);
+  const lost = queue.filter(
+    (q) => q.state === "failed" && (q.error === "repick" || q.error === "unreadable"),
+  ).length;
   return (
-    <ListGroup
-      title={t("upload.queue")}
-      {...(counts.waiting ? { note: t("upload.keepOpen") } : {})}
-      action={
-        <span className="-mr-2 flex">
-          {counts.failed ? (
-            <Button size="sm" variant="ghost" onClick={() => void uploadEngine.retryFailed()}>
-              <RotateCcw aria-hidden="true" />
-              {t("upload.retry")}
-            </Button>
-          ) : null}
-          {counts.finished && !counts.waiting && !counts.failed ? (
-            <Button size="sm" variant="ghost" onClick={() => void uploadEngine.clearFinished()}>
-              {t("upload.clear")}
-            </Button>
-          ) : null}
-          {counts.waiting || counts.failed ? (
-            <Button size="sm" variant="ghost" className="text-destructive" onClick={() => setClearing(true)}>
-              <Trash2 aria-hidden="true" />
-              {t("upload.clearAll")}
-            </Button>
-          ) : null}
-          <ConfirmDialog
-            open={clearing}
-            onOpenChange={setClearing}
-            title={t("upload.clearAllTitle")}
-            body={t("upload.clearAllBody", { count: queue.length })}
-            confirmLabel={t("upload.clearAll")}
-            cancelLabel={t("common.cancel")}
-            destructive
-            onConfirm={async () => {
-              await uploadEngine.clearQueue();
-              setClearing(false);
-              toast.success(t("upload.clearedAll"));
-            }}
-          />
-          {engine.paused ? (
-            <Button size="sm" variant="ghost" className="text-primary" onClick={() => uploadEngine.resume()}>
-              <Play aria-hidden="true" />
-              {t("upload.resume")}
-            </Button>
-          ) : counts.waiting ? (
-            <Button size="sm" variant="ghost" onClick={() => uploadEngine.pause()}>
-              <Pause aria-hidden="true" />
-              {t("upload.pause")}
-            </Button>
-          ) : null}
-        </span>
-      }
-    >
-      {queue.length === 0 ? (
-        <p className="px-4 py-3.5 text-sm text-muted-foreground">{t("upload.queueEmpty")}</p>
-      ) : (
-        <ul className="divide-y">
-          {queue.map((q) => {
-            const live = active.get(q.id);
-            const working = q.state === "uploading" || q.state === "reading";
-            const problem = q.state === "failed" || q.error === "permission" ? errorText(t, q.error) : null;
-            const skipped = q.state === "skipped" && q.skipReason ? t(`upload.skip.${q.skipReason}`) : null;
-            return (
-              <li
-                key={q.id}
-                className="relative flex min-h-15 items-center gap-3 py-2 pr-2 pl-4 [contain-intrinsic-size:auto_60px] [content-visibility:auto]"
+    <>
+      {lost ? (
+        <div className="flex flex-col gap-3 rounded-xl border-(length:--border-w) border-(--line) bg-card p-4 shadow-(--shadow-card) sm:flex-row sm:items-center">
+          <p className="flex-1 text-sm">
+            <span className="font-medium">{t("upload.repick.title", { count: lost })}</span>{" "}
+            <span className="text-muted-foreground">{t("upload.repick.body")}</span>
+          </p>
+          <Button size="sm" onClick={onRepick}>
+            <Images aria-hidden="true" />
+            {t("upload.repick.action")}
+          </Button>
+        </div>
+      ) : null}
+      <ListGroup
+        title={t("upload.queue")}
+        {...(counts.waiting ? { note: t("upload.keepOpen") } : {})}
+        action={
+          <span className="-mr-2 flex">
+            {counts.failed ? (
+              <Button size="sm" variant="ghost" onClick={() => void uploadEngine.retryFailed()}>
+                <RotateCcw aria-hidden="true" />
+                {t("upload.retry")}
+              </Button>
+            ) : null}
+            {counts.finished && !counts.waiting && !counts.failed ? (
+              <Button size="sm" variant="ghost" onClick={() => void uploadEngine.clearFinished()}>
+                {t("upload.clear")}
+              </Button>
+            ) : null}
+            {counts.waiting || counts.failed ? (
+              <Button
+                size="sm"
+                variant="ghost"
+                className="text-destructive"
+                onClick={() => setClearing(true)}
               >
-                <span className="grid min-w-0 flex-1 gap-0.5">
-                  <span className="truncate text-[0.9375rem] md:text-sm">{q.name}</span>
-                  <span
-                    className={cn(
-                      "text-[0.8125rem] text-pretty text-muted-foreground nums md:text-xs",
-                      problem ? "text-destructive" : "truncate",
-                    )}
-                  >
-                    {problem ??
-                      skipped ??
-                      (live && q.size
-                        ? `${formatBytes(live.done)} / ${formatBytes(q.size)}`
-                        : `${t(`upload.state.${q.state}`)}, ${formatBytes(q.size)}`)}
+                <Trash2 aria-hidden="true" />
+                {t("upload.clearAll")}
+              </Button>
+            ) : null}
+            <ConfirmDialog
+              open={clearing}
+              onOpenChange={setClearing}
+              title={t("upload.clearAllTitle")}
+              body={t("upload.clearAllBody", { count: queue.length })}
+              confirmLabel={t("upload.clearAll")}
+              cancelLabel={t("common.cancel")}
+              destructive
+              onConfirm={async () => {
+                await uploadEngine.clearQueue();
+                setClearing(false);
+                toast.success(t("upload.clearedAll"));
+              }}
+            />
+            {engine.paused ? (
+              <Button
+                size="sm"
+                variant="ghost"
+                className="text-primary"
+                onClick={() => uploadEngine.resume()}
+              >
+                <Play aria-hidden="true" />
+                {t("upload.resume")}
+              </Button>
+            ) : counts.waiting ? (
+              <Button size="sm" variant="ghost" onClick={() => uploadEngine.pause()}>
+                <Pause aria-hidden="true" />
+                {t("upload.pause")}
+              </Button>
+            ) : null}
+          </span>
+        }
+      >
+        {queue.length === 0 ? (
+          <p className="px-4 py-3.5 text-sm text-muted-foreground">{t("upload.queueEmpty")}</p>
+        ) : (
+          <ul className="divide-y">
+            {queue.map((q) => {
+              const live = active.get(q.id);
+              const working = q.state === "uploading" || q.state === "reading";
+              const problem = q.state === "failed" || q.error === "permission" ? errorText(t, q.error) : null;
+              const skipped = q.state === "skipped" && q.skipReason ? t(`upload.skip.${q.skipReason}`) : null;
+              return (
+                <li
+                  key={q.id}
+                  className="relative flex min-h-15 items-center gap-3 py-2 pr-2 pl-4 [contain-intrinsic-size:auto_60px] [content-visibility:auto]"
+                >
+                  <span className="grid min-w-0 flex-1 gap-0.5">
+                    <span className="truncate text-[0.9375rem] md:text-sm">{q.name}</span>
+                    <span
+                      className={cn(
+                        "text-[0.8125rem] text-pretty text-muted-foreground nums md:text-xs",
+                        problem ? "text-destructive" : "truncate",
+                      )}
+                    >
+                      {problem ??
+                        skipped ??
+                        (live && q.size
+                          ? `${formatBytes(live.done)} / ${formatBytes(q.size)}`
+                          : `${t(`upload.state.${q.state}`)}, ${formatBytes(q.size)}`)}
+                    </span>
                   </span>
-                </span>
-                {working ? (
-                  <ProgressRing
-                    value={q.size ? (live?.done ?? q.uploaded) / q.size : null}
-                    size={22}
-                    label={q.name}
-                  />
-                ) : null}
-                {q.state === "done" || q.state === "skipped" ? (
-                  <Check aria-hidden="true" className="mr-3 size-4.5 text-success" />
-                ) : (
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    className="text-muted-foreground"
-                    aria-label={`${t("upload.cancel")}: ${q.name}`}
-                    onClick={() => void uploadEngine.cancel(q.id)}
-                  >
-                    <X aria-hidden="true" />
-                  </Button>
-                )}
-              </li>
-            );
-          })}
-        </ul>
-      )}
-    </ListGroup>
+                  {working ? (
+                    <ProgressRing
+                      value={q.size ? (live?.done ?? q.uploaded) / q.size : null}
+                      size={22}
+                      label={q.name}
+                    />
+                  ) : null}
+                  {q.state === "done" || q.state === "skipped" ? (
+                    <Check aria-hidden="true" className="mr-3 size-4.5 text-success" />
+                  ) : (
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      className="text-muted-foreground"
+                      aria-label={`${t("upload.cancel")}: ${q.name}`}
+                      onClick={() => void uploadEngine.cancel(q.id)}
+                    >
+                      <X aria-hidden="true" />
+                    </Button>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </ListGroup>
+    </>
   );
 }

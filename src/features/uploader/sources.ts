@@ -358,11 +358,15 @@ export async function queuePicked(
       });
   }
   const waiting = new Map<string, QueueItem>();
+  // Files lost when the app closed, by name: the iPhone's picker may hand back
+  // a fresh copy (converted again) whose bytes, and so fingerprint, differ.
+  const lost = new Map<string, QueueItem>();
   await db.queue
     .where("sourceId")
     .equals(sourceId)
     .each((q) => {
       if (q.quick && q.state !== "done" && q.state !== "skipped") waiting.set(q.quick, q);
+      if (q.state === "failed" && (q.error === "repick" || q.error === "unreadable")) lost.set(q.name, q);
     });
 
   const now = Date.now();
@@ -381,6 +385,23 @@ export async function queuePicked(
       if (pending.state === "failed") {
         await db.queue.update(pending.id, { state: "queued", attempts: 0, error: null, updatedAt: now });
       }
+      result.queued += 1;
+      continue;
+    }
+    const same = lost.get(file.name);
+    if (same && same.state === "failed") {
+      lost.delete(file.name);
+      holdFile(same.id, file);
+      await db.queue.update(same.id, {
+        state: "queued",
+        attempts: 0,
+        error: null,
+        uploaded: 0,
+        size: file.size,
+        lastModified: file.lastModified || now,
+        quick,
+        updatedAt: now,
+      });
       result.queued += 1;
       continue;
     }
