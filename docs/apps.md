@@ -52,7 +52,7 @@ There is no Android SDK to install: GitHub builds it. `android/test/background.p
 
 ### Signing
 
-Android installs an update only if the same key signed it. A lost key means everybody has to uninstall first, so keep a copy somewhere safe. The key is never in the repository. The release reads two GitHub secrets: `ANDROID_KEYSTORE_BASE64` (a PKCS12 file with the alias `shinduk`) and `ANDROID_KEYSTORE_PASSWORD`.
+Android installs an update only if the same key signed it. A lost key means everybody has to uninstall first, so keep a copy somewhere safe. The key is never in the repository. The release reads two GitHub secrets: `ANDROID_KEYSTORE_BASE64` (a PKCS12 file with the alias `shinduk`) and `ANDROID_KEYSTORE_PASSWORD`. The certificate's SHA-256, to check an APK with `apksigner verify --print-certs`: `fd80ee0c0ce6c85c35b2e50bbe9159b75a9306ccb4d83154f603a6063a55c6f2`.
 
 ## Releasing
 
