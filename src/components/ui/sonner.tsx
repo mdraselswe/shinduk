@@ -42,7 +42,7 @@ export function Toaster(props: ToasterProps) {
           "--normal-bg": "var(--popover)",
           "--normal-text": "var(--popover-foreground)",
           "--normal-border": "var(--border)",
-          "--border-radius": "var(--radius)",
+          "--border-radius": "var(--radius-2xl)",
         } as CSSProperties
       }
       toastOptions={{ classNames: { toast: "cn-toast font-sans" }, closeButtonAriaLabel: t("toast.close") }}

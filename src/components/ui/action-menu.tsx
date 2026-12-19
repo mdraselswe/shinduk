@@ -76,7 +76,7 @@ export function ActionMenu({
                       a.onSelect();
                     }}
                     className={cn(
-                      "flex min-h-12 w-full items-center gap-4 rounded-lg px-2 text-left text-base outline-none focus-visible:bg-accent active:bg-accent disabled:opacity-50",
+                      "flex min-h-13 w-full items-center gap-4 rounded-2xl px-3 text-left text-base font-medium outline-none focus-visible:bg-accent active:bg-accent disabled:opacity-50",
                       a.destructive && "text-destructive",
                       a.checked && "font-medium text-primary",
                     )}
@@ -109,21 +109,21 @@ export function ActionMenu({
           anchor={shown.anchor ? anchorOf(shown.anchor) : undefined}
           align={shown.anchor instanceof Element ? "end" : "start"}
           side="bottom"
-          sideOffset={4}
+          sideOffset={8}
         >
           <MenuPrimitive.Popup
             aria-label={shown.title}
-            className="max-h-(--available-height) min-w-52 origin-(--transform-origin) overflow-y-auto rounded-xl bg-popover p-1 text-popover-foreground shadow-(--shadow-overlay) duration-(--motion-fast) ease-(--ease-ui) outline-none data-open:animate-in data-open:fade-in-0 data-open:zoom-in-[0.97] data-closed:animate-out data-closed:fade-out-0"
+            className="max-h-(--available-height) min-w-56 origin-(--transform-origin) overflow-y-auto rounded-2xl bg-popover p-1.5 text-popover-foreground shadow-(--shadow-overlay) duration-(--motion-fast) ease-(--ease-ui) outline-none data-open:animate-in data-open:fade-in-0 data-open:zoom-in-[0.97] data-closed:animate-out data-closed:fade-out-0"
           >
             {shown.actions.map((a) => {
               const Icon = a.icon;
               return (
-                <div key={a.key} className={cn(a.divide && "mt-1 border-t pt-1")}>
+                <div key={a.key} className={cn(a.divide && "mt-1.5 border-t pt-1.5")}>
                   <MenuPrimitive.Item
                     disabled={a.disabled}
                     onClick={a.onSelect}
                     className={cn(
-                      "flex h-8 cursor-default items-center gap-2.5 rounded-lg px-2.5 text-sm outline-none select-none data-highlighted:bg-accent pointer-coarse:h-11 data-disabled:opacity-50",
+                      "flex h-9.5 cursor-default items-center gap-3 rounded-xl px-3 text-sm font-medium outline-none select-none data-highlighted:bg-accent pointer-coarse:h-11 data-disabled:opacity-50",
                       a.destructive && "text-destructive data-highlighted:bg-destructive/10",
                       a.checked && "font-medium text-primary",
                     )}

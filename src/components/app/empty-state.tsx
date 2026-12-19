@@ -18,14 +18,18 @@ export function EmptyState({
   return (
     <div
       className={cn(
-        "mx-auto grid max-w-sm justify-items-center gap-2 px-4 py-14 text-center md:py-24",
+        "mx-auto grid max-w-md justify-items-center gap-2 px-6 py-12 text-center md:py-20",
         className,
       )}
     >
-      {art ? <div className="mb-2 w-32">{art}</div> : null}
-      <h2 className="text-lg font-semibold">{title}</h2>
-      {body ? <p className="text-sm text-pretty text-muted-foreground">{body}</p> : null}
-      {action ? <div className="mt-4 flex flex-wrap justify-center gap-2">{action}</div> : null}
+      {art ? (
+        <div className="mb-4 grid size-44 place-items-center rounded-full bg-(image:--hero) p-7 *:max-h-full">
+          {art}
+        </div>
+      ) : null}
+      <h2 className="text-xl font-bold">{title}</h2>
+      {body ? <p className="text-[0.9375rem] text-pretty text-muted-foreground">{body}</p> : null}
+      {action ? <div className="mt-5 flex flex-wrap justify-center gap-2">{action}</div> : null}
     </div>
   );
 }

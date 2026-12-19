@@ -68,10 +68,10 @@ export function ProgressBar({
       aria-valuemin={0}
       aria-valuemax={100}
       aria-valuenow={Math.round(pct * 100)}
-      className={cn("h-1.5 overflow-hidden rounded-full bg-muted", className)}
+      className={cn("h-2 overflow-hidden rounded-full bg-muted", className)}
     >
       <div
-        className="h-full origin-left rounded-full bg-primary transition-transform duration-(--motion-base) ease-(--ease-out)"
+        className="h-full origin-left rounded-full bg-primary bg-(image:--face) transition-transform duration-(--motion-base) ease-(--ease-out)"
         style={{ transform: `scaleX(${String(pct)})` }}
       />
     </div>

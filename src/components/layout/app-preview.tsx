@@ -18,7 +18,7 @@ export async function AppPreview({ alt, className }: { alt: string; className?: 
       <Shot
         name={`desktop-${locale}`}
         {...DESKTOP}
-        className="rounded-lg border shadow-(--shadow-overlay) max-sm:hidden md:rounded-xl"
+        className="rounded-2xl border-4 border-card shadow-(--shadow-overlay) max-sm:hidden md:rounded-3xl md:border-8"
       />
       <Shot
         name={`phone-${locale}`}

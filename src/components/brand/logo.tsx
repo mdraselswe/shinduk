@@ -35,11 +35,20 @@ export function LogoMark({ className, lifted = false }: { className?: string; li
   );
 }
 
+/** The chest in white on the brand colour, as on the app icon. */
+export function LogoTile({ className }: { className?: string }) {
+  return (
+    <span className={cn("grid size-10 shrink-0 place-items-center rounded-lg face", className)}>
+      <LogoMark className="size-[70%] text-primary-foreground" />
+    </span>
+  );
+}
+
 export function Logo({ className, name }: { className?: string; name: string }) {
   return (
-    <span className={cn("inline-flex items-center gap-2", className)}>
-      <LogoMark className="size-7" />
-      <span className="font-heading text-lg font-semibold tracking-tight">{name}</span>
+    <span className={cn("inline-flex items-center gap-2.5", className)}>
+      <LogoTile className="size-9" />
+      <span className="font-heading text-xl font-bold tracking-[-0.035em]">{name}</span>
     </span>
   );
 }

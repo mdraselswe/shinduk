@@ -3,10 +3,11 @@ import type { Route } from "next";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { cn } from "@/lib/utils";
+import { IconTile, type Tone } from "./icon-tile";
 
 /**
- * Rows in one rounded block, the way phone settings look, and quiet enough
- * for a desktop. `title` sits above the block, `note` below it.
+ * Rows on one floating card, the way phone settings look, and calm enough for
+ * a desktop. `title` sits above the block, `note` below it.
  */
 export function ListGroup({
   title,
@@ -23,14 +24,14 @@ export function ListGroup({
   className?: string;
 }) {
   return (
-    <section className={cn("grid min-w-0 content-start gap-2", className)}>
+    <section className={cn("grid min-w-0 content-start gap-3", className)}>
       {title || action ? (
         <div className="flex min-h-7 items-center justify-between gap-3 px-1">
-          <h2 className="text-sm font-medium text-muted-foreground">{title}</h2>
+          <h2 className="text-[1.0625rem] font-bold">{title}</h2>
           {action}
         </div>
       ) : null}
-      <div className="divide-y overflow-hidden rounded-xl border bg-card">{children}</div>
+      <div className="divide-y overflow-hidden rounded-3xl bg-card shadow-(--shadow-card)">{children}</div>
       {note ? <p className="px-1 text-xs text-pretty text-muted-foreground">{note}</p> : null}
     </section>
   );
@@ -38,6 +39,8 @@ export function ListGroup({
 
 interface RowProps {
   icon?: LucideIcon;
+  /** The colour of the icon's tile. */
+  tone?: Tone;
   /** Replaces the icon (a thumbnail, an avatar). */
   leading?: ReactNode;
   title: ReactNode;
@@ -51,13 +54,14 @@ interface RowProps {
   className?: string;
 }
 
-const ROW = "flex min-h-13 w-full items-center gap-3 px-4 py-2.5 text-left md:min-h-12";
+const ROW = "flex min-h-16 w-full items-center gap-3.5 px-4 py-3 text-left md:px-5";
 const PRESS =
   "outline-none transition-colors duration-(--motion-fast) hover:bg-muted/60 focus-visible:bg-muted active:bg-muted disabled:opacity-50";
 
 /** One row: a link, a button, or plain text with something on the right. */
 export function ListRow({
-  icon: Icon,
+  icon,
+  tone = "muted",
   leading,
   title,
   sub,
@@ -70,15 +74,11 @@ export function ListRow({
 }: RowProps) {
   const body = (
     <>
-      {leading ??
-        (Icon ? (
-          <Icon
-            aria-hidden="true"
-            className={cn("size-5 shrink-0", destructive ? "text-destructive" : "text-muted-foreground")}
-          />
-        ) : null)}
+      {leading ?? (icon ? <IconTile icon={icon} tone={destructive ? "danger" : tone} /> : null)}
       <span className="grid min-w-0 flex-1 gap-0.5">
-        <span className={cn("text-[0.9375rem] md:text-sm", destructive && "text-destructive")}>{title}</span>
+        <span className={cn("text-[0.9375rem] font-medium md:text-sm", destructive && "text-destructive")}>
+          {title}
+        </span>
         {sub ? (
           <span className="text-[0.8125rem] text-pretty text-muted-foreground md:text-xs">{sub}</span>
         ) : null}

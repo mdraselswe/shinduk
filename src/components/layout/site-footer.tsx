@@ -23,8 +23,8 @@ export async function SiteFooter() {
   const t = await getT();
   const locale = await getLocale();
   return (
-    <footer className="mt-auto border-t">
-      <div className="container-page flex flex-col gap-6 py-10 text-sm text-muted-foreground md:flex-row md:items-center md:justify-between">
+    <footer className="mt-auto">
+      <div className="container-page flex flex-col gap-6 border-t py-10 text-sm text-muted-foreground md:flex-row md:items-center md:justify-between">
         <div className="grid gap-1">
           <p className="m-0">{t("footer.rights", { year: YEAR, name: site.name })}</p>
           <p className="m-0 text-xs">{t("brand.unofficial")}</p>

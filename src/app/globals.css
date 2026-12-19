@@ -670,71 +670,150 @@ svg.lucide {
   }
 }
 
-/* ─── Shinduk: "Quiet Vault" (docs/05-design-direction.md) ─────────────── */
+/* ─── Shinduk: "Soft Bento" (docs/05-design-direction.md) ──────────────── */
 :root {
-  --foreground: oklch(0.2 0.008 210);
+  --foreground: oklch(0.21 0.034 264);
   --card: oklch(1 0 0);
   --popover: oklch(1 0 0);
-  --muted: oklch(0.955 0.004 210);
-  --secondary: oklch(0.945 0.005 210);
-  --accent: oklch(0.945 0.005 210);
-  --muted-foreground: oklch(0.49 0.012 210);
-  /* Hairlines are the text colour, thinned, so they work on any surface. */
-  --border: oklch(0.2 0.01 210 / 10%);
-  --input: oklch(0.2 0.01 210 / 16%);
+  --muted: oklch(0.962 0.006 255);
+  --secondary: oklch(0.945 0.009 255);
+  --accent: oklch(0.945 0.009 255);
+  --muted-foreground: oklch(0.49 0.028 258);
+  --border: oklch(0.3 0.03 260 / 9%);
+  --input: oklch(0.3 0.03 260 / 18%);
+  --field-bg: var(--muted);
   --ring: var(--primary);
-  --sidebar: oklch(0.965 0.004 210);
-  --sidebar-accent: oklch(0.2 0.01 210 / 7%);
-  --sidebar-border: oklch(0.2 0.01 210 / 8%);
-  /* A selected row, tab or tile: the accent, barely there. */
-  --tint: color-mix(in oklch, var(--primary) 11%, transparent);
-  --shadow-overlay:
-    0 0 0 1px oklch(0.2 0.01 210 / 6%), 0 4px 12px -2px oklch(0.2 0.01 210 / 10%),
-    0 18px 44px -12px oklch(0.2 0.01 210 / 24%);
-  --control-h: 2.25rem;
-  --control-h-sm: 2rem;
-  --control-h-lg: 2.75rem;
-  --control-px: 0.875rem;
-  --card-pad: 1.25rem;
-  /* Heights of the fixed bars; pages pad their content by these. */
-  --bar-h: 3.5rem;
-  --tabs-h: 3.5rem;
+  --destructive: oklch(0.55 0.21 27);
+  --sidebar: var(--card);
+  --sidebar-accent: var(--muted);
+  --sidebar-border: var(--border);
+  /* A selected row or tile, and everything that says "Shinduk" quietly. */
+  --tint: color-mix(in oklab, var(--primary) 13%, var(--card));
+  /* The brand face: the one strong colour on a screen (the page you are on, the main button). */
+  --face: linear-gradient(135deg, oklch(0.54 0.1 187), oklch(0.46 0.085 208));
+  --shadow-face: 0 12px 20px -12px oklch(0.46 0.085 208 / 80%);
+  /* Data colours, and the pastel tiles made from them (components/app/icon-tile.tsx). */
+  --chart-1: oklch(0.6 0.1 185);
+  --chart-2: oklch(0.6 0.17 262);
+  --chart-3: oklch(0.7 0.15 65);
+  --chart-4: oklch(0.6 0.17 300);
+  --chart-5: oklch(0.65 0.17 28);
+  --tone-mix: 15%;
+  --ink-mix: 72%;
+  /* Light from above the page; the hero card wears the same two colours. */
+  --glow-1: oklch(0.92 0.052 180);
+  --glow-2: oklch(0.9 0.048 285);
+  --hero: linear-gradient(135deg, oklch(0.935 0.042 182), oklch(0.937 0.028 275));
+  /* Bars that float over the page: the phone's tabs. */
+  --bar-bg: oklch(0.21 0.034 264);
+  --bar-fg: oklch(0.8 0.018 258);
+  --shadow-control: 0 1px 2px oklch(0.25 0.04 262 / 8%), 0 8px 18px -12px oklch(0.25 0.04 262 / 24%);
+  --shadow-control-hover: 0 2px 4px oklch(0.25 0.04 262 / 8%), 0 14px 24px -12px oklch(0.25 0.04 262 / 32%);
+  --shadow-control-active: 0 1px 2px oklch(0.25 0.04 262 / 10%);
+  --shadow-primary: var(--shadow-face);
+  --shadow-primary-hover: 0 18px 26px -14px oklch(0.46 0.085 208 / 90%);
+  --shadow-card: 0 1px 2px oklch(0.25 0.04 262 / 5%), 0 14px 30px -18px oklch(0.25 0.04 262 / 20%);
+  --shadow-card-hover: 0 4px 10px oklch(0.25 0.04 262 / 6%), 0 26px 44px -22px oklch(0.25 0.04 262 / 34%);
+  --shadow-overlay: 0 6px 14px oklch(0.25 0.04 262 / 9%), 0 30px 60px -20px oklch(0.25 0.04 262 / 38%);
+  --primary-sheen: var(--face);
+  --hover-y: -1px;
+  --control-h: 2.625rem;
+  --control-h-sm: 2.25rem;
+  --control-h-lg: 3rem;
+  --control-px: 1.125rem;
+  --card-pad: 1.5rem;
+  /* Heights of the fixed bars, and the room the floating sidebar takes. */
+  --bar-h: 5.25rem;
+  --tabs-h: 5rem;
+  --side-w: 0rem;
   --safe-b: env(safe-area-inset-bottom, 0px);
   --safe-t: env(safe-area-inset-top, 0px);
 }
+@media (width >= 48rem) {
+  :root {
+    --side-w: 6.25rem;
+  }
+}
+@media (width >= 64rem) {
+  :root {
+    --side-w: 17.5rem;
+  }
+}
 .dark {
-  --foreground: oklch(0.955 0.003 210);
-  --card: oklch(0.215 0.006 210);
-  --popover: oklch(0.25 0.007 210);
-  --muted: oklch(0.262 0.007 210);
-  --secondary: oklch(0.29 0.008 210);
-  --accent: oklch(0.31 0.008 210);
-  --muted-foreground: oklch(0.72 0.01 210);
-  --border: oklch(1 0 0 / 9%);
-  --input: oklch(1 0 0 / 15%);
-  --sidebar: oklch(0.165 0.005 210);
-  --sidebar-accent: oklch(1 0 0 / 8%);
+  --foreground: oklch(0.955 0.006 255);
+  --card: oklch(0.21 0.018 255);
+  --popover: oklch(0.245 0.021 256);
+  --muted: oklch(0.262 0.021 256);
+  --secondary: oklch(0.29 0.022 256);
+  --accent: oklch(0.3 0.022 256);
+  --muted-foreground: oklch(0.73 0.02 256);
+  --border: oklch(1 0 0 / 8%);
+  --input: oklch(1 0 0 / 16%);
+  --destructive: oklch(0.72 0.17 22);
   --sidebar-border: oklch(1 0 0 / 7%);
-  --tint: color-mix(in oklch, var(--primary) 17%, transparent);
-  --shadow-overlay: 0 0 0 1px oklch(1 0 0 / 9%), 0 20px 48px -12px oklch(0 0 0 / 65%);
+  --tint: color-mix(in oklab, var(--primary) 20%, var(--card));
+  --face: linear-gradient(135deg, oklch(0.82 0.11 184), oklch(0.72 0.11 200));
+  --shadow-face: 0 12px 22px -14px oklch(0.72 0.11 200 / 70%);
+  --chart-1: oklch(0.76 0.11 185);
+  --chart-2: oklch(0.7 0.14 262);
+  --chart-3: oklch(0.8 0.13 78);
+  --chart-4: oklch(0.73 0.14 300);
+  --chart-5: oklch(0.74 0.14 28);
+  --tone-mix: 20%;
+  --ink-mix: 88%;
+  --glow-1: oklch(0.31 0.052 190);
+  --glow-2: oklch(0.27 0.07 283);
+  --hero: linear-gradient(135deg, oklch(0.31 0.052 190), oklch(0.275 0.06 275));
+  --bar-bg: oklch(0.27 0.024 256);
+  --bar-fg: oklch(0.78 0.018 256);
+  /* A shadow says little on a dark page: a thin light edge lifts the card instead. */
+  --shadow-control: 0 0 0 1px oklch(1 0 0 / 7%);
+  --shadow-control-hover: 0 0 0 1px oklch(1 0 0 / 12%), 0 12px 22px -12px oklch(0 0 0 / 80%);
+  --shadow-control-active: 0 0 0 1px oklch(1 0 0 / 7%);
+  --shadow-primary-hover: 0 18px 28px -16px oklch(0.72 0.11 200 / 80%);
+  --shadow-card: 0 0 0 1px oklch(1 0 0 / 5%), 0 18px 30px -20px oklch(0 0 0 / 90%);
+  --shadow-card-hover: 0 0 0 1px oklch(1 0 0 / 9%), 0 28px 44px -22px oklch(0 0 0);
+  --shadow-overlay: 0 0 0 1px oklch(1 0 0 / 10%), 0 30px 60px -18px oklch(0 0 0 / 90%);
 }
 /* Menus and sheets are lighter than the page in the dark, so what sits on them is too. */
 .dark :is([data-slot="dialog-content"], [data-slot="popover-content"]) {
-  --muted: oklch(0.31 0.008 210);
-  --accent: oklch(0.36 0.009 210);
+  --card: oklch(0.275 0.022 256);
+  --muted: oklch(0.31 0.022 256);
+  --accent: oklch(0.35 0.023 256);
 }
 /* A finger needs more room than a pointer. */
 @media (pointer: coarse) {
   :root {
     --control-h: 2.75rem;
-    --control-h-sm: 2.25rem;
-    --control-h-lg: 3.125rem;
+    --control-h-sm: 2.375rem;
+    --control-h-lg: 3.25rem;
   }
 }
 @theme inline {
   --color-tint: var(--tint);
+  --color-bar: var(--bar-bg);
+  --color-bar-foreground: var(--bar-fg);
+  --color-bar-danger: oklch(0.76 0.14 22);
+  /* Pastel tiles: a soft ground and an ink dark enough to read on it. */
+  --color-tone-1: color-mix(in oklab, var(--chart-1) var(--tone-mix), var(--card));
+  --color-tone-2: color-mix(in oklab, var(--chart-2) var(--tone-mix), var(--card));
+  --color-tone-3: color-mix(in oklab, var(--chart-3) var(--tone-mix), var(--card));
+  --color-tone-4: color-mix(in oklab, var(--chart-4) var(--tone-mix), var(--card));
+  --color-tone-5: color-mix(in oklab, var(--chart-5) var(--tone-mix), var(--card));
+  --color-ink-1: color-mix(in oklab, var(--chart-1) var(--ink-mix), var(--foreground));
+  --color-ink-2: color-mix(in oklab, var(--chart-2) var(--ink-mix), var(--foreground));
+  --color-ink-3: color-mix(in oklab, var(--chart-3) var(--ink-mix), var(--foreground));
+  --color-ink-4: color-mix(in oklab, var(--chart-4) var(--ink-mix), var(--foreground));
+  --color-ink-5: color-mix(in oklab, var(--chart-5) var(--ink-mix), var(--foreground));
 }
 @theme {
+  /* Type: Plus Jakarta Sans is wide and round, so small text is a touch larger
+     and the weights go one step up (docs/design-system.md → Type). */
+  --text-xs: 0.78125rem;
+  --text-sm: 0.90625rem;
+  --font-weight-medium: 600;
+  --font-weight-semibold: 700;
+  --font-weight-bold: 800;
   /* Sheets and full-screen panels: fast at first, a long soft landing (as iOS does). */
   --ease-sheet: cubic-bezier(0.32, 0.72, 0, 1);
 }
@@ -747,7 +826,7 @@ svg.lucide {
   }
   :is(h1, h2, h3) {
     text-wrap: balance;
-    letter-spacing: -0.014em;
+    letter-spacing: -0.025em;
   }
   /* Bangla letters join along the top line: never space them, and give them air. */
   :lang(bn) :is(h1, h2, h3) {
@@ -757,7 +836,7 @@ svg.lucide {
   /* The app behaves like an app: no bounce past the edges, no text selected by a long press on a control. */
   /* The upload bar above the tabs takes room at the end of the page, and steps aside while files are chosen (useRootFlag). */
   html[data-has-dock] {
-    --dock-h: 3.25rem;
+    --dock-h: 4.5rem;
   }
   html[data-has-selecting] [data-dock] {
     display: none;
@@ -800,4 +879,38 @@ svg.lucide {
     opacity: 0;
     translate: 0 1rem;
   }
+}
+/* The brand gradient with its ink, for the one strong thing on a screen. */
+@utility face {
+  background-image: var(--face);
+  color: var(--primary-foreground);
+  box-shadow: var(--shadow-face);
+}
+/* Two soft lights at the top of a page. Painted once and scrolls away with the
+   page: no blur, nothing fixed, so it costs nothing while scrolling. */
+@utility glow {
+  position: relative;
+  isolation: isolate;
+  &::before {
+    content: "";
+    position: absolute;
+    inset: 0 0 auto;
+    height: 36rem;
+    z-index: -1;
+    pointer-events: none;
+    background:
+      radial-gradient(56rem 32rem at 4% -14%, var(--glow-1), transparent 62%),
+      radial-gradient(52rem 32rem at 100% -10%, var(--glow-2), transparent 60%);
+  }
+}
+/* The same entrance for a group of cards; give each --i. Not for the page's largest element. */
+@utility rise {
+  animation: appear-up 0.6s var(--ease-out-expo) both;
+  animation-delay: calc(var(--i, 0) * 50ms);
+}
+
+/* Bangla letters hang from one line and touch when pulled together, so the
+   tight spacing of large Latin text is not for them. */
+:lang(bn) :is(h1, h2, h3, [class*="tracking-[-"]) {
+  letter-spacing: 0;
 }

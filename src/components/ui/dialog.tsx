@@ -47,13 +47,13 @@ function Sheet({ className, children, ...props }: DrawerPrimitive.Popup.Props) {
             data-slot="dialog-content"
             data-sheet=""
             className={cn(
-              "-mb-12 max-h-[calc(100dvh-var(--safe-t)-0.5rem)] w-full [transform:translateY(var(--drawer-swipe-movement-y,0px))] touch-auto overflow-y-auto overscroll-contain rounded-t-[1.375rem] bg-popover text-sm text-popover-foreground shadow-(--shadow-overlay) transition-transform duration-[380ms] ease-(--ease-sheet) will-change-transform outline-none data-ending-style:[transform:translateY(100%)] data-ending-style:duration-[calc(var(--drawer-swipe-strength,1)*300ms)] data-starting-style:[transform:translateY(100%)] data-swiping:duration-0 data-swiping:select-none",
+              "-mb-12 max-h-[calc(100dvh-var(--safe-t)-0.5rem)] w-full [transform:translateY(var(--drawer-swipe-movement-y,0px))] touch-auto overflow-y-auto overscroll-contain rounded-t-[1.75rem] bg-popover text-sm text-popover-foreground shadow-(--shadow-overlay) transition-transform duration-[380ms] ease-(--ease-sheet) will-change-transform outline-none data-ending-style:[transform:translateY(100%)] data-ending-style:duration-[calc(var(--drawer-swipe-strength,1)*300ms)] data-starting-style:[transform:translateY(100%)] data-swiping:duration-0 data-swiping:select-none",
               className,
               "max-w-none",
             )}
             {...props}
           >
-            <div aria-hidden="true" className="mx-auto mt-2 h-1 w-9 rounded-full bg-foreground/15" />
+            <div aria-hidden="true" className="mx-auto mt-2.5 h-1.25 w-10 rounded-full bg-foreground/15" />
             <DrawerPrimitive.Content className="grid gap-5 px-5 pt-4 pb-[calc(var(--safe-b)+var(--drawer-keyboard-inset,0px)+4.25rem)]">
               {children}
             </DrawerPrimitive.Content>
@@ -91,7 +91,7 @@ function DialogContent({
       <DialogPrimitive.Popup
         data-slot="dialog-content"
         className={cn(
-          "fixed top-1/2 left-1/2 z-50 grid max-h-[min(46rem,calc(100dvh-3rem))] w-full max-w-md -translate-x-1/2 -translate-y-1/2 gap-5 overflow-y-auto overscroll-contain rounded-2xl bg-popover p-6 text-sm text-popover-foreground shadow-(--shadow-overlay) duration-(--motion-base) ease-(--ease-ui) outline-none data-open:animate-in data-open:fade-in-0 data-open:zoom-in-[0.97] data-closed:animate-out data-closed:duration-(--motion-fast) data-closed:fade-out-0 data-closed:zoom-out-[0.98]",
+          "fixed top-1/2 left-1/2 z-50 grid max-h-[min(46rem,calc(100dvh-3rem))] w-full max-w-md -translate-x-1/2 -translate-y-1/2 gap-5 overflow-y-auto overscroll-contain rounded-3xl bg-popover p-7 text-sm text-popover-foreground shadow-(--shadow-overlay) duration-(--motion-base) ease-(--ease-ui) outline-none data-open:animate-in data-open:fade-in-0 data-open:zoom-in-[0.97] data-closed:animate-out data-closed:duration-(--motion-fast) data-closed:fade-out-0 data-closed:zoom-out-[0.98]",
           className,
         )}
         {...props}
@@ -100,7 +100,7 @@ function DialogContent({
         {showCloseButton ? (
           <DialogPrimitive.Close
             data-slot="dialog-close"
-            render={<Button variant="ghost" className="absolute top-4 right-4" size="icon-sm" />}
+            render={<Button variant="ghost" className="absolute top-5 right-5 bg-muted" size="icon-sm" />}
           >
             <XIcon aria-hidden="true" />
             <span className="sr-only">{t("common.close")}</span>
@@ -130,7 +130,7 @@ function DialogTitle({ className, ...props }: DialogPrimitive.Title.Props) {
   return (
     <DialogPrimitive.Title
       data-slot="dialog-title"
-      className={cn("text-lg leading-snug font-semibold md:text-base", className)}
+      className={cn("text-xl leading-snug font-bold tracking-[-0.025em] md:text-lg", className)}
       {...props}
     />
   );

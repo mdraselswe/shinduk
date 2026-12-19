@@ -42,14 +42,14 @@ export function SiteHeader() {
     });
 
   return (
-    <header className="sticky top-0 z-40 border-b bg-background [view-transition-name:site-header]">
-      <div className="container-page flex h-14 items-center gap-4">
+    <header className="sticky top-0 z-40 px-3 pt-3 [view-transition-name:site-header] md:px-6">
+      <div className="mx-auto flex h-16 w-full max-w-[70rem] items-center gap-4 rounded-full bg-card pr-2.5 pl-3.5 shadow-(--shadow-card)">
         <Link href={localeHref(locale, ROUTES.home)} aria-label={site.name} className="flex rounded-md">
           <Logo name={site.name} />
         </Link>
         <nav
           aria-label={t("nav.main")}
-          className="ml-6 hidden items-center gap-6 text-sm font-medium md:flex"
+          className="ml-6 hidden items-center gap-6 text-sm font-semibold md:flex"
         >
           {links("transition-colors")}
         </nav>

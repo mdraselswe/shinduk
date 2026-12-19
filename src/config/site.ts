@@ -27,7 +27,7 @@ const site: SiteConfig = {
     defaultMode: "system",
     primary: { light: "oklch(0.51 0.095 192)", dark: "oklch(0.78 0.11 186)" },
     primaryForeground: { light: "oklch(0.99 0.004 200)", dark: "oklch(0.19 0.03 200)" },
-    background: { light: "#f9fafa", dark: "#101314" },
+    background: { light: "#f0f3f7", dark: "#0b0f15" },
     highlight: { light: "oklch(0.7 0.12 75)", dark: "oklch(0.8 0.11 80)" },
   },
   contact: {

@@ -6,7 +6,7 @@ import { cn } from "@/lib/utils";
 
 const CONTAINER = "container-page py-12 md:py-20";
 const HEADER = "mb-10 grid max-w-2xl gap-3";
-const TITLE = "text-[2rem] leading-tight font-semibold tracking-[-0.025em] text-balance md:text-[2.75rem]";
+const TITLE = "text-[2.125rem] leading-tight font-bold tracking-[-0.04em] text-balance md:text-[3rem]";
 const SUB = "text-lg text-pretty text-muted-foreground";
 
 /** Standard page heading + content, with the page transition. PageShellSkeleton is its loading twin. */

@@ -9,17 +9,18 @@ import { designSchema, type DesignConfig } from "./schema.ts";
  * /dev/directions, then add the project's own fonts, colours and signature.
  */
 const design: DesignConfig = {
-  // Shinduk "Quiet Vault" (docs/05-design-direction.md): system-grade and
-  // plain, so the photos are the colour. Cool greys, hairlines, no shadows at
-  // rest, short exact motion.
-  radius: "0.625rem",
-  controlShape: "rounded",
-  border: "hairline",
-  elevation: "flat",
+  // Shinduk "Soft Bento" (docs/05-design-direction.md): white rounded cards
+  // floating on a softly lit page, pill controls, pastel tiles, one teal face.
+  // Depth comes from shadows, not lines. Values the knobs can't express are at
+  // the end of globals.css.
+  radius: "0.875rem",
+  controlShape: "pill",
+  border: "none",
+  elevation: "soft",
   density: "comfortable",
-  motion: "crisp",
+  motion: "smooth",
   texture: "none",
-  neutral: { hue: 210, chroma: 0.004 },
+  neutral: { hue: 256, chroma: 0.01 },
 };
 
 export const designConfig = designSchema.parse(design);
