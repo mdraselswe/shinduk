@@ -76,7 +76,13 @@ try {
     await evaluate(page.webSocketDebuggerUrl, "window.shindukDesktop.getAutostart()"),
   );
   await until(async () => startsWithComputer(), "starting with the computer to be set", 20);
-  console.log("ok: opens the site, knows it is the app, starts with the computer");
+  // Playing videos and opening offline need the site's service worker.
+  await until(
+    () =>
+      evaluate(page.webSocketDebuggerUrl, "navigator.serviceWorker.ready.then((r) => r.active.scriptURL)"),
+    "the service worker",
+  );
+  console.log("ok: opens the site, knows it is the app, starts with the computer, has its service worker");
 } finally {
   app.kill();
 }

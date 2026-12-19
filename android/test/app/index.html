@@ -102,6 +102,14 @@
 
   (async () => {
     await log("opened", { hello: await call("hello") });
+    // The web app plays videos and opens offline with one.
+    navigator.serviceWorker
+      .register("sw.js")
+      .then(() => navigator.serviceWorker.ready)
+      .then(
+        () => log("worker", { ok: true }),
+        (error) => log("worker", { ok: false, error: String(error) }),
+      );
     if (!folder()) {
       const picked = await call("pickFolder");
       await log("picked", { picked });

@@ -168,6 +168,7 @@ def choose():
     adb("push", str(HERE / "photo.jpg"), f"{CAMERA}/photo.jpg")
     shell(f"am start -W -n {PACKAGE}/com.shojashapta.shinduk.MainActivity")
     wait_for(lambda: noted("opened", since), 90, "the page to open")
+    wait_for(lambda: noted("worker", since, ok=True), 30, "a service worker to start")
     tap("use this folder", 60)
     tap("allow", 20)
     tap("allow", 15, needed=False)  # Notifications, Android 13 and later.
