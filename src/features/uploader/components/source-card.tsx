@@ -31,6 +31,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { formatBytes, libraryDb, markDirty, type Source, sourceLabel, useLive } from "@/features/library";
 import { useRelativeTime } from "@/hooks/use-relative-time";
 import { useT } from "@/i18n/client";
+import { androidShell, inApp } from "@/infrastructure/native";
 import { uploadEngine } from "../engine";
 import { parseExcludeText } from "../exclude";
 import {
@@ -236,7 +237,7 @@ export function SourceCard({
             <Toggle
               id={`sync-${source.id}`}
               label={t("upload.source.autoSync")}
-              hint={t("upload.source.autoSyncHint")}
+              hint={t(inApp() ? "upload.source.autoSyncHintApp" : "upload.source.autoSyncHint")}
               checked={source.autoSync}
               onChange={(v) => void setAutoSync(v)}
             />
@@ -261,11 +262,14 @@ export function SourceCard({
               title={t("upload.source.excludes")}
               onClick={leave(() => setEditing(true))}
             />
-            <ListRow
-              icon={Eraser}
-              title={t("upload.source.freeSpace")}
-              onClick={leave(() => onFreeSpace(source))}
-            />
+            {/* The Android app may only read. */}
+            {androidShell() ? null : (
+              <ListRow
+                icon={Eraser}
+                title={t("upload.source.freeSpace")}
+                onClick={leave(() => onFreeSpace(source))}
+              />
+            )}
             <ListRow
               icon={Trash2}
               title={t("upload.source.remove")}

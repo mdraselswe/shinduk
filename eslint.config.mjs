@@ -37,12 +37,17 @@ export default defineConfig([
   },
   {
     // The only places allowed to read process.env.
-    files: ["src/config/env.ts", "scripts/**", "playwright.config.ts"],
+    files: ["src/config/env.ts", "scripts/**", "desktop/{src,e2e}/**", "playwright.config.ts"],
     rules: { "no-restricted-properties": "off" },
   },
   {
     files: ["scripts/**"],
     rules: { "no-console": "off" },
+  },
+  {
+    // A sandboxed Electron preload can only be CommonJS.
+    files: ["desktop/src/*.cjs"],
+    rules: { "@typescript-eslint/no-require-imports": "off" },
   },
   globalIgnores([
     ".next/**",
@@ -53,5 +58,7 @@ export default defineConfig([
     "test-results/**",
     "public/**",
     "next-env.d.ts",
+    "desktop/node_modules/**",
+    "desktop/dist/**",
   ]),
 ]);

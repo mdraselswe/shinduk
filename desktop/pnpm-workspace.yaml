@@ -1,0 +1,9 @@
+# Its own small project: the web app never installs Electron.
+saveExact: true
+savePrefix: ""
+minimumReleaseAge: 1440
+nodeLinker: hoisted
+allowBuilds:
+  electron: true
+  # Only for the old Squirrel installers, which we do not make.
+  electron-winstaller: false

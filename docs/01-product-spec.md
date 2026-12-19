@@ -18,10 +18,10 @@ Shinduk turns a person's own Telegram account into an organised, private backup 
    - Sign-out ends the Telegram session and wipes local data.
 2. **Invite-only beta.** A valid invite code is needed before sign-in. Codes are checked offline (signed codes); the owner can mint codes.
 3. **Library setup.** On first sign-in Shinduk creates one private "Shinduk Library" supergroup with Topics, plus a System topic for the index backup. Nothing else in the account is touched.
-4. **Back up PC folders (Chrome/Edge desktop).** Pick one or more folders; Shinduk remembers them (persistent permission), scans them, and uploads every file as a document (original quality). While the app is open it rescans and uploads new and changed files automatically.
+4. **Back up PC folders (Chrome/Edge desktop).** Pick one or more folders; Shinduk remembers them (persistent permission), scans them, and uploads every file as a document (original quality). While it is open it rescans and uploads new and changed files automatically; the desktop app does so in the tray, from the moment the computer starts.
    - Exclude rules (defaults: `node_modules`, `.git`, `Thumbs.db`, `desktop.ini`, `*.tmp`, `~$*`), editable.
    - Never deletes local files automatically. Optional "free up space" only behind a warning + confirm dialog.
-5. **Upload from phone.** Pick photos, videos or files (or a folder where supported); share from the gallery into Shinduk (Android share target). Reminder on open: "new files since last backup".
+5. **Upload from phone.** The Android app backs up chosen folders by itself, also when it is closed ([ADR 0012](adr/0012-auto-sync.md)). In the browser: pick photos, videos or files (or a folder where supported); share from the gallery into Shinduk (Android share target). Reminder on open: "new files since last backup".
 6. **Resumable, reliable uploads.** Queue with pause/resume/cancel, parallel parts, live speed and time left, retry with back-off, flood-wait handling, resume after reload. Files over the account's limit are split into parts and shown as one file.
 7. **No duplicates.** Same content is never uploaded twice (size + quick fingerprint, then SHA-256).
 8. **Organised two ways.** Folder view mirrors the original folder tree; Date view groups by year → month → day using EXIF/video metadata, then file modified time.
@@ -39,7 +39,6 @@ Shinduk turns a person's own Telegram account into an organised, private backup 
 ## Later (V2, V3)
 
 - Face grouping (on-device ML)
-- Background auto-sync on mobile (Android wrapper)
 - Telegram Premium-aware 4 GB parts, multiple Telegram accounts
 - Paid Pro tier, public sign-up
 

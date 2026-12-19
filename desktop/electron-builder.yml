@@ -1,0 +1,51 @@
+appId: com.shojashapta.shinduk
+productName: Shinduk
+copyright: Shinduk
+directories:
+  output: dist
+files:
+  - src/**
+  - assets/**
+  - package.json
+asar: true
+# Fixed file names, so download links can point at the latest release.
+publish:
+  provider: github
+  owner: mdraselswe
+  repo: shinduk
+electronFuses:
+  runAsNode: false
+  enableNodeOptionsEnvironmentVariable: false
+  enableNodeCliInspectArguments: false
+  onlyLoadAppFromAsar: true
+win:
+  icon: assets/icon.png
+  target:
+    - target: nsis
+      arch: [x64]
+  artifactName: Shinduk-Setup.${ext}
+nsis:
+  oneClick: true
+  perMachine: false
+  # Uninstalling leaves the sign-in and library index alone, so installing again carries on.
+  deleteAppDataOnUninstall: false
+mac:
+  icon: assets/icon.png
+  category: public.app-category.productivity
+  # No paid Apple account: an ad-hoc signature, which Apple silicon needs to run anything at all.
+  identity: "-"
+  hardenedRuntime: false
+  target:
+    - target: dmg
+      arch: [universal]
+  artifactName: Shinduk.${ext}
+linux:
+  icon: assets/icon.png
+  category: Utility
+  target:
+    - target: AppImage
+      arch: [x64]
+    - target: deb
+      arch: [x64]
+  artifactName: Shinduk.${ext}
+  maintainer: Shinduk

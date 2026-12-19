@@ -33,6 +33,14 @@ const site: SiteConfig = {
   contact: {
     email: "mdraselswe@gmail.com",
   },
+  apps: {
+    downloads: "https://github.com/mdraselswe/shinduk/releases/latest/download",
+    windows: "Shinduk-Setup.exe",
+    mac: "Shinduk.dmg",
+    linux: "Shinduk.AppImage",
+    android: "Shinduk.apk",
+    androidVersion: 1,
+  },
   socials: [{ kind: "github", url: "https://github.com/mdraselswe/shinduk" }],
   seo: {
     title: "Shinduk — your files, safe in your own Telegram cloud",

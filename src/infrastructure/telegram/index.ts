@@ -3,6 +3,7 @@ import { createGateway } from "./gateway";
 import type { TelegramGateway } from "./types";
 
 export type * from "./types";
+export { RESUMABLE_FROM } from "./resumable-upload";
 export { TgAuthError, UploadExpiredError } from "./types";
 
 let gateway: TelegramGateway | null = null;

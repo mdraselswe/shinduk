@@ -1,0 +1,82 @@
+/**
+ * An installed app on a clean machine (GitHub's, .github/workflows/apps.yml):
+ * does it open the site, see itself as the app, and start with the computer?
+ *
+ *   node e2e/installed.mjs <program> [arguments…]
+ */
+import assert from "node:assert/strict";
+import { execFileSync, spawn } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+
+const PORT = 9333;
+const [program, ...args] = process.argv.slice(2);
+const app = spawn(program, [`--remote-debugging-port=${PORT}`, ...args], { stdio: "inherit" });
+let ended = null;
+app.on("exit", (code) => (ended = code));
+
+async function until(test, what, seconds = 90) {
+  const end = Date.now() + seconds * 1000;
+  while (Date.now() < end) {
+    if (ended !== null) throw new Error(`The app ended with ${ended} before ${what}`);
+    const found = await test().catch(() => null);
+    if (found) return found;
+    await new Promise((r) => setTimeout(r, 500));
+  }
+  throw new Error(`Waited ${seconds} s for ${what}`);
+}
+
+/** One expression in the app's page, over Chromium's debugging port. */
+function evaluate(address, expression) {
+  return new Promise((resolve, reject) => {
+    const socket = new WebSocket(address);
+    socket.onerror = () => reject(new Error("no connection"));
+    socket.onopen = () =>
+      socket.send(
+        JSON.stringify({
+          id: 1,
+          method: "Runtime.evaluate",
+          params: { expression, awaitPromise: true, returnByValue: true },
+        }),
+      );
+    socket.onmessage = ({ data }) => {
+      const answer = JSON.parse(data);
+      if (answer.id !== 1) return;
+      socket.close();
+      // The page was replaced while it loaded: the caller asks again.
+      if (answer.error) reject(new Error(answer.error.message));
+      else resolve(answer.result.result.value);
+    };
+  });
+}
+
+function startsWithComputer() {
+  if (process.platform === "win32")
+    return execFileSync("reg", ["query", "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run"]).includes(
+      "--hidden",
+    );
+  if (process.platform === "linux")
+    return fs.existsSync(path.join(os.homedir(), ".config/autostart/shinduk.desktop"));
+  return true; // macOS keeps this where a script can't look.
+}
+
+try {
+  const page = await until(async () => {
+    const tabs = await (await fetch(`http://127.0.0.1:${PORT}/json`)).json();
+    return tabs.find((tab) => tab.url.startsWith("https://shinduk.shojashapta.com/app/"));
+  }, "the site to open");
+  const platform = await until(
+    () => evaluate(page.webSocketDebuggerUrl, "window.shindukDesktop?.platform"),
+    "the page to see the app",
+  );
+  assert.equal(platform, process.platform);
+  console.log(
+    "Starts with the computer, says the app:",
+    await evaluate(page.webSocketDebuggerUrl, "window.shindukDesktop.getAutostart()"),
+  );
+  await until(async () => startsWithComputer(), "starting with the computer to be set", 20);
+  console.log("ok: opens the site, knows it is the app, starts with the computer");
+} finally {
+  app.kill();
+}

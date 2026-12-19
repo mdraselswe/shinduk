@@ -24,6 +24,15 @@ export function wokeUp(previousTick: number, now: number, every = TICK): boolean
   return now - previousTick > every * 4;
 }
 
+let lookNow: (() => Promise<void>) | null = null;
+
+/** Looks through every synced folder now; done when all are. False before the sync has started. */
+export async function syncFoldersNow(): Promise<boolean> {
+  if (!lookNow) return false;
+  await lookNow();
+  return true;
+}
+
 export function startFolderSync(): () => void {
   let stopped = false;
   const scanning = new Set<string>();
@@ -129,8 +138,15 @@ export function startFolderSync(): () => void {
     tick = now;
   }, TICK);
 
+  lookNow = async () => {
+    reconcile();
+    await reconciling;
+    await Promise.all([...watched.keys()].map(scan));
+  };
+
   return () => {
     stopped = true;
+    lookNow = null;
     subscription.unsubscribe();
     document.removeEventListener("visibilitychange", onReturn);
     window.removeEventListener("online", onOnline);

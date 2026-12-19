@@ -172,6 +172,7 @@ export const en = {
   "upload.sub": "Choose what to keep safe. New and changed files upload while Shinduk is open.",
   "upload.addFolder": "Add a folder",
   "upload.addFolderSub": "Kept in sync while Shinduk is open.",
+  "upload.addFolderSubApp": "Kept in sync, also when the app is closed.",
   "upload.pickFiles": "Choose files",
   "upload.pickPhotos": "Choose photos and videos",
   "upload.pickFolder": "Choose a whole folder",
@@ -191,6 +192,8 @@ export const en = {
   "upload.source.autoSync": "Keep in sync",
   "upload.source.waiting": "{count} {count|file|files} left to send",
   "upload.source.autoSyncHint": "New and changed files are sent by themselves while Shinduk is open",
+  "upload.source.autoSyncHintApp":
+    "New and changed files are sent by themselves, also when the app is closed",
   "upload.source.permission": "Allow access",
   "upload.source.permissionHint": "The browser needs your OK to read this folder again.",
   "upload.source.excludes": "Skip rules",
@@ -593,6 +596,8 @@ export const en = {
   "upload.allMedia.titlePhone": "All photos and videos on this phone",
   "upload.allMedia.subPhone":
     "Choose your Camera or Pictures folder. New photos are picked up while Shinduk is open.",
+  "upload.allMedia.subApp":
+    "Choose your Camera or Pictures folder. New photos are picked up by themselves, also when the app is closed.",
   "upload.allMedia.title": "All photos and videos on this PC",
   "upload.allMedia.sub": "Starts with your Pictures folder and picks up new ones.",
   "upload.allMedia.videosToo": "Pictures added. Add your Videos folder too?",
@@ -618,16 +623,25 @@ export const en = {
   "dock.waitBattery": "Battery low: plug in to carry on",
   "dock.waitTelegram": "Telegram asked for a pause. Uploads carry on by themselves at {time}",
   "upload.notifyDone": "{count} {count|file|files} backed up",
-  "pcStartup.title": "Start backups when this PC starts",
-  "pcStartup.install": "Install Shinduk as an app first:",
-  "pcStartup.installed": "Shinduk is installed as an app.",
-  "pcStartup.chrome": "Open {url} in a new tab, right-click Shinduk and tick “Start app when you sign in”.",
-  "pcStartup.edge":
-    "Open {url} in a new tab, open Shinduk's “…” menu and turn on “Start app when you sign in”.",
-  "pcStartup.copy": "Copy {url}",
-  "pcStartup.copied": "Copied. Paste it in a new tab's address bar.",
-  "pcStartup.keep":
-    "Leave the Shinduk window open (minimised is fine): your folders keep syncing in the background.",
+  "deviceApp.autostart": "Start with this computer",
+  "deviceApp.autostartHint":
+    "Shinduk waits in the tray and backs up your folders by itself, also when its window is closed.",
+  "deviceApp.get": "Get Shinduk for this computer",
+  "deviceApp.getSub": "Backs up your folders by itself, also when no browser is open.",
+  "deviceApp.getAndroid": "Get the Shinduk app for Android",
+  "deviceApp.getAndroidSub": "Backs up the folders you choose by itself, also when the app is closed.",
+  "deviceApp.update": "A new version of Shinduk is ready",
+  "deviceApp.updateSub": "Download it and install it over this one. Everything stays.",
+  "deviceApp.firstWindows":
+    "If Windows says it doesn't know the app, choose More info, then Run anyway. Shinduk has no paid certificate.",
+  "deviceApp.firstMac":
+    "The first time, allow it in System Settings → Privacy & Security → Open Anyway. Shinduk has no paid Apple account.",
+  "deviceApp.firstAndroid":
+    "Open the downloaded file and allow your browser to install apps when Android asks. It isn't in the Play Store.",
+  "deviceApp.background": "Let Shinduk run in the background",
+  "deviceApp.backgroundHint":
+    "Without this, Android stops long backups after a few minutes and they take several tries.",
+  "deviceApp.allow": "Allow",
   "status.ok": "Everything is backed up",
   "status.working": "Backing up, {count} left",
   "status.attention": "{count} {count|thing needs|things need} your attention",

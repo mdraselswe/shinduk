@@ -1,6 +1,7 @@
 "use client";
 
 import { useSyncExternalStore } from "react";
+import { inApp } from "@/infrastructure/native";
 import { installPlatform, type InstallPlatform } from "./platform";
 
 /** Chromium's install prompt event (not in the DOM typings). */
@@ -32,6 +33,7 @@ function subscribe(cb: () => void) {
 
 function isStandalone() {
   return (
+    inApp() ||
     window.matchMedia("(display-mode: standalone)").matches ||
     (navigator as Navigator & { standalone?: boolean }).standalone === true
   );

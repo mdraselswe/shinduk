@@ -28,6 +28,7 @@ import { Button } from "@/components/ui/button";
 import { site } from "@/config";
 import { formatBytes, useLive, type QueueItem, type Source } from "@/features/library";
 import { useT } from "@/i18n/client";
+import { androidShell, inApp } from "@/infrastructure/native";
 import { cn } from "@/lib/utils";
 import { uploadEngine } from "../engine";
 import { filesFromDrop, monthFolder, takeSharedFiles } from "../inbox";
@@ -46,8 +47,8 @@ import { phonePlatform } from "../platform";
 import { useUploadEngine } from "../use-upload-engine";
 import { loadLibraryStats, loadQueueOverview, type QueueOverview } from "../overview";
 import { BackupStatus, BackupStatusSkeleton } from "./backup-status";
+import { DeviceApp } from "./device-app";
 import { FreeSpaceDialog } from "./free-space-dialog";
-import { PcStartup } from "./pc-startup";
 import { PhoneGuide } from "./phone-guide";
 import { SourceCard } from "./source-card";
 
@@ -291,14 +292,20 @@ export function UploadScreen() {
                   icon={platform === "android" ? Smartphone : MonitorUp}
                   tone={1}
                   title={t(platform === "android" ? "upload.allMedia.titlePhone" : "upload.allMedia.title")}
-                  sub={t(platform === "android" ? "upload.allMedia.subPhone" : "upload.allMedia.sub")}
+                  sub={t(
+                    androidShell()
+                      ? "upload.allMedia.subApp"
+                      : platform === "android"
+                        ? "upload.allMedia.subPhone"
+                        : "upload.allMedia.sub",
+                  )}
                   onClick={() => void addAllMedia()}
                 />
                 <PickRow
                   icon={FolderPlus}
                   tone={3}
                   title={t("upload.addFolder")}
-                  sub={t("upload.addFolderSub")}
+                  sub={t(inApp() ? "upload.addFolderSubApp" : "upload.addFolderSub")}
                   onClick={() => void addFolder()}
                 />
               </>
@@ -325,8 +332,9 @@ export function UploadScreen() {
               onClick={() => openPicker(files.current)}
             />
           </ListGroup>
-          <div className="empty:hidden max-lg:order-5">
-            {platform !== "other" ? <PhoneGuide platform={platform} /> : <PcStartup />}
+          <div className="grid gap-4 empty:hidden max-lg:order-5">
+            <DeviceApp />
+            {platform !== "other" && !androidShell() ? <PhoneGuide platform={platform} /> : null}
           </div>
         </div>
 
@@ -437,7 +445,7 @@ function QueueSection({
       ) : null}
       <ListGroup
         title={t("upload.queue")}
-        {...(counts.waiting ? { note: t("upload.keepOpen") } : {})}
+        {...(counts.waiting && !inApp() ? { note: t("upload.keepOpen") } : {})}
         action={
           <span className="-mr-2 flex">
             {counts.failed ? (

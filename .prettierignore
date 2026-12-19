@@ -7,3 +7,5 @@ public
 pnpm-lock.yaml
 next-env.d.ts
 AGENTS.md
+desktop/node_modules
+desktop/dist

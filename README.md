@@ -7,6 +7,7 @@ A free, private backup for your PC and phone files, stored in **your own Telegra
 ## What it does
 
 - **Folder backup from a PC** (Chrome/Edge): pick folders once; Shinduk remembers them, uploads new and changed files while it is open, and keeps the folder layout.
+- **By itself**: the desktop app (Windows, macOS, Linux) and the Android app back up chosen folders with no window open, and carry on after the internet or the device was off ([docs/apps.md](docs/apps.md)).
 - **Phone backup**: pick photos and videos (sorted into `year/month`), or share files into the installed app from the share sheet.
 - **Organised library**: one private Telegram group "Shinduk Library" with a topic per source; the browser keeps an index (folders, dates, thumbnails) and backs it up to Telegram, so a new device restores it.
 - **Browse**: folder view with search, filters and sorting; a photo timeline by month; a viewer for photos (HEIC too), video (streamed), audio, PDF and text.
@@ -57,14 +58,17 @@ src/
     share/               encrypted links, share dialog, shares screen, public download
     shell/               app shell, upload dock, overview, settings
   infrastructure/telegram/  the only place that talks to mtcute
+  infrastructure/native/    what the installed apps give the page
   config/  content/  i18n/  components/  hooks/  lib/
+desktop/                 Electron app
+android/                 Android app
 relay/                   Cloudflare Worker for share links and invites
 scripts/                 build helpers (assets, service worker, CSP, .htaccess)
 ```
 
 ## Docs
 
-[Product spec](docs/01-product-spec.md) · [Design direction](docs/05-design-direction.md) · [Configuration](docs/configuration.md) · [Structure](docs/structure.md) · [Design system](docs/design-system.md) · [Security](docs/security.md) · [Deploy](docs/deploy.md) · [ADRs](docs/adr/) · [AGENTS.md](AGENTS.md)
+[Product spec](docs/01-product-spec.md) · [Design direction](docs/05-design-direction.md) · [Configuration](docs/configuration.md) · [Structure](docs/structure.md) · [Design system](docs/design-system.md) · [Security](docs/security.md) · [Deploy](docs/deploy.md) · [Apps](docs/apps.md) · [ADRs](docs/adr/) · [AGENTS.md](AGENTS.md)
 
 ## Bangla quick guide
 

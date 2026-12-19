@@ -1,0 +1,64 @@
+# Installable apps
+
+The web app does the backing up. The apps around it keep it running when no browser is open ([ADR 0012](adr/0012-auto-sync.md)). They open the live site, so a change to the web app reaches them without a new installer.
+
+## Desktop (`desktop/`)
+
+Electron, for Windows, macOS and Linux. It is a package of its own with its own lock file.
+
+| File                   | What it does                                                              |
+| ---------------------- | ------------------------------------------------------------------------- |
+| `src/main.mjs`         | Window, tray, permissions, updates, retry while offline                   |
+| `src/policy.mjs`       | The rules: which site, which permissions, which folders (tested)          |
+| `src/autostart.mjs`    | Starting with the computer, hidden in the tray                            |
+| `src/preload.cjs`      | What the page gets: `window.shindukDesktop` (`src/infrastructure/native`) |
+| `src/strings.mjs`      | Tray and dialog texts, English and Bangla                                 |
+| `electron-builder.yml` | Installers and file names                                                 |
+
+```powershell
+pnpm -C desktop install
+pnpm -C desktop test
+$env:SHINDUK_URL = "http://localhost:3000"; pnpm -C desktop start
+```
+
+Without `SHINDUK_URL` it opens the live site. An installed app ignores that variable.
+
+Rules worth knowing:
+
+- The page may read a folder only after the person chose it in the system's folder window; that lasts between starts. Deleting files ("Free up space") asks in a window of the app and is allowed for ten minutes, in that folder only.
+- Closing the window keeps Shinduk in the tray. Quit is in the tray menu.
+- On a plugged-in computer, sleep waits while files are going up.
+- Windows and the Linux AppImage update themselves. macOS allows that only for signed apps, so there the tray offers the download page; the `.deb` is updated by hand too.
+- The AppImage needs FUSE 2. Newer Ubuntu leaves it out: `sudo apt install libfuse2t64`, or use the `.deb`.
+- Nothing is signed with a paid certificate. Windows SmartScreen and macOS Gatekeeper ask once; the download card says what to press.
+
+## Android (`android/`)
+
+A WebView around the live site, in Kotlin. It is installed by hand from the download card; it isn't in the Play Store. Android 10 or later.
+
+| File              | What it does                                                                         |
+| ----------------- | ------------------------------------------------------------------------------------ |
+| `Page.kt`         | The one WebView, shared by the window and the background work                        |
+| `Bridge.kt`       | What the page may ask of the phone; describes the messages                           |
+| `Files.kt`        | Listing and reading chosen folders, hashes, dates and thumbnails                     |
+| `Saves.kt`        | Saving to Downloads/Shinduk and sharing                                              |
+| `Schedule.kt`     | When to look: new photos, every so often, after a restart, when the internet is back |
+| `Workers.kt`      | The background work itself, with its notification                                    |
+| `MainActivity.kt` | The window, the folder window, the permission questions                              |
+
+The page's side is `src/infrastructure/native/android*.ts`. It gives the phone's folders the shape of the browser's own, so the upload engine is the same one. The app offers its bridge only to the Shinduk site, and reads only the folders the person chose.
+
+There is no Android SDK to install: GitHub builds it. `android/test/background.py` runs it on an emulator with a small page in place of the web app, and checks that work goes on with the app closed, the screen off, no network and after a restart. Phone makers add battery savers of their own that an emulator doesn't have; the card on the Backup screen asks for leave to run in the background.
+
+### Signing
+
+Android installs an update only if the same key signed it. A lost key means everybody has to uninstall first, so keep a copy somewhere safe. The key is never in the repository. The release reads two GitHub secrets: `ANDROID_KEYSTORE_BASE64` (a PKCS12 file with the alias `shinduk`) and `ANDROID_KEYSTORE_PASSWORD`.
+
+## Releasing
+
+1. Raise `version` in `desktop/package.json`, and `versionCode` and `versionName` in `android/app/build.gradle.kts`. Commit.
+2. Push a tag with the same number: `git tag v0.2.0`, then `git push origin v0.2.0`.
+
+3. When the release is out, set `site.apps.androidVersion` to the new `versionCode` and deploy the site: older Android apps then offer the download.
+
+`.github/workflows/apps.yml` builds everything on GitHub's runners and publishes a release. The download links (`site.apps` in `src/config/site.ts`) always point at the latest one, so keep the file names. Pull requests that touch an app build it without publishing.

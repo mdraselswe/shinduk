@@ -3,8 +3,9 @@
 import { listenForRangeRequests, syncCaptions } from "@/features/files";
 import { backupIndex, getMeta, libraryDb, META, syncFromOtherDevices } from "@/features/library";
 import { startPeopleIndexer } from "@/features/people";
-import { startFolderSync, uploadEngine } from "@/features/uploader";
+import { startFolderSync, syncFoldersNow, uploadEngine } from "@/features/uploader";
 import { vaultCipher } from "@/features/vault";
+import { androidShell } from "@/infrastructure/native";
 import { isLeader } from "./session-store";
 
 /**
@@ -16,6 +17,15 @@ import { isLeader } from "./session-store";
 const BACKUP_DELAY = 60_000;
 const OTHER_DEVICES_EVERY = 10 * 60_000;
 const OTHER_DEVICES_MIN_GAP = 2 * 60_000;
+
+/** Nothing is uploading any more, or the queue waits for something outside Shinduk. */
+async function uploadsSettled(): Promise<void> {
+  do {
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+    const { running, holding, paused } = uploadEngine.getSnapshot();
+    if (!running || holding || paused) return;
+  } while (true);
+}
 
 /**
  * Runs in every tab: keeps the upload queue moving. The leader tab always may;
@@ -120,6 +130,33 @@ export function startBackground(): () => void {
 
   // Folders that keep in sync: changes on the disk go into the upload queue by themselves.
   stops.push(startFolderSync());
+
+  // The Android app wakes this page without a window, and closes it soon after the answer.
+  const phone = androidShell();
+  if (phone) {
+    const failed = (error: unknown) => console.warn("Phone folders:", error);
+    let answering = false;
+    const answer = async () => {
+      // Asked again every few seconds until it is answered.
+      if (answering) return;
+      answering = true;
+      try {
+        await uploadEngine.retryNow();
+        if (!(await syncFoldersNow())) return;
+        await uploadsSettled();
+        // The usual minute before saving the index would come after the page is gone.
+        if (navigator.onLine && (await getMeta<number | null>(META.dirtySince)))
+          await backupIndex().catch(failed);
+        await phone.call("synced");
+      } finally {
+        answering = false;
+      }
+    };
+    stops.push(
+      phone.on("sync", () => void answer().catch(failed)),
+      phone.on("changed", () => void syncFoldersNow().catch(failed)),
+    );
+  }
 
   return () => {
     for (const stop of stops) stop();

@@ -4,10 +4,14 @@ import { useEffect, type ReactNode } from "react";
 import { AppGate, startBackground, startQueueWatch, startSession, useSession } from "@/features/session";
 import { useRootFlag } from "@/hooks/use-root-flag";
 import { useT } from "@/i18n/client";
+import { prepareAndroid } from "@/infrastructure/native";
 import { CommandPalette } from "./command-palette-host";
+import { ShellStatus } from "./shell-status";
 import { Sidebar } from "./sidebar";
 import { TabBar } from "./tab-bar";
 import { UploadDock } from "./upload-dock";
+
+prepareAndroid();
 
 /**
  * The signed-in frame. Phones get bottom tabs, desktops a sidebar; each
@@ -40,6 +44,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       </div>
       <UploadDock />
       <TabBar />
+      <ShellStatus />
       <CommandPalette />
     </div>
   );

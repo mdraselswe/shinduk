@@ -1,4 +1,5 @@
 import { diskPathOf, libraryDb, type FileEntry } from "@/features/library";
+import { desktopShell } from "@/infrastructure/native";
 import { fullHash } from "./hashing";
 
 /**
@@ -70,6 +71,9 @@ export async function deleteLocalFiles(
   const row = await libraryDb().handles.get(sourceId);
   if (!row) return { count: 0, bytes: 0 };
   const root = row.handle as WritableDir;
+  // The desktop app asks in its own window; after a yes the folder may be changed for a while.
+  const shell = desktopShell();
+  if (shell && !(await shell.allowDeleting(root.name))) throw new Error("permission");
   if (root.requestPermission && (await root.queryPermission?.({ mode: "readwrite" })) !== "granted") {
     if ((await root.requestPermission({ mode: "readwrite" })) !== "granted") throw new Error("permission");
   }

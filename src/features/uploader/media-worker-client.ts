@@ -1,3 +1,4 @@
+import { AndroidFile } from "@/infrastructure/native";
 import { fullHash } from "./hashing";
 import { imageInfo } from "./image-thumb";
 import type { MediaInfo } from "./media-info";
@@ -111,6 +112,8 @@ export async function hashOffThread(
   file: Blob,
   options: { signal?: AbortSignal; onProgress?: (done: number) => void } = {},
 ): Promise<string> {
+  // A file in the Android app can't travel to a worker, and the phone does this faster itself.
+  if (file instanceof AndroidFile) return file.hash();
   const job = ask<string>({ type: "hash", file }, HASH_SILENCE_MS, options);
   if (!job) return fullHash(file, options);
   try {

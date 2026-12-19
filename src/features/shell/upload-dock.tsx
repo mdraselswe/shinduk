@@ -9,38 +9,16 @@ import { ButtonLink } from "@/components/ui/button-link";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { intlLocale } from "@/config/locale";
 import { ROUTES } from "@/config/routes";
-import { formatBytes, libraryDb, useLive } from "@/features/library";
+import { formatBytes, useLive } from "@/features/library";
 import { HOLD_TEXT, resumeText, uploadEngine, useUploadEngine } from "@/features/uploader";
 import { usePhone } from "@/hooks/use-media";
 import { useRootFlag } from "@/hooks/use-root-flag";
 import { useFormatter, useLocale, useT } from "@/i18n/client";
+import { inApp } from "@/infrastructure/native";
 import { localeHref } from "@/lib/locale-href";
 import { cn } from "@/lib/utils";
 import { useActive } from "./nav";
-
-interface QueueSummary {
-  total: number;
-  finished: number;
-  pending: number;
-  failed: number;
-  bytesLeft: number;
-}
-
-const EMPTY: QueueSummary = { total: 0, finished: 0, pending: 0, failed: 0, bytesLeft: 0 };
-
-async function summarise(): Promise<QueueSummary> {
-  const s = { ...EMPTY };
-  await libraryDb().queue.each((q) => {
-    s.total += 1;
-    if (q.state === "done" || q.state === "skipped") s.finished += 1;
-    else if (q.state === "failed") s.failed += 1;
-    else {
-      s.pending += 1;
-      s.bytesLeft += Math.max(0, q.size - q.uploaded);
-    }
-  });
-  return s;
-}
+import { NO_UPLOADS, summariseQueue } from "./queue-summary";
 
 function duration(seconds: number, locale: string): string {
   const fmt = (value: number, unit: "hour" | "minute" | "second") =>
@@ -63,7 +41,10 @@ export function UploadDock() {
   const phone = usePhone();
   const onBackup = useActive()(ROUTES.upload);
   const engine = useUploadEngine();
-  const { data: q } = useLive("dock-queue", summarise, EMPTY, { tables: ["queue"], throttleMs: 700 });
+  const { data: q } = useLive("dock-queue", summariseQueue, NO_UPLOADS, {
+    tables: ["queue"],
+    throttleMs: 700,
+  });
   const [open, setOpen] = useState(false);
   const [celebrate, setCelebrate] = useState(0);
   const wasPending = useRef(false);
@@ -156,7 +137,7 @@ export function UploadDock() {
       {engine.lastError?.startsWith("flood:") ? (
         <p className="text-sm text-pretty">{t("upload.err.flood", { seconds: engine.lastError.slice(6) })}</p>
       ) : null}
-      {q.pending > 0 ? (
+      {q.pending > 0 && !inApp() ? (
         <p className="text-[0.8125rem] text-pretty text-muted-foreground">{t("upload.keepOpen")}</p>
       ) : null}
       <div className="flex flex-wrap gap-2 max-md:*:flex-1">

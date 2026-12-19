@@ -6,6 +6,7 @@ import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { useMounted } from "@/hooks/use-mounted";
 import { useT } from "@/i18n/client";
+import { androidShell } from "@/infrastructure/native";
 import { uploadEngine } from "../engine";
 import { connectionType, setUploadPrefs, useUploadPrefs } from "../upload-prefs";
 
@@ -77,12 +78,15 @@ export function BackupPrefs() {
         label={t("backupPrefs.battery")}
         hint={t("backupPrefs.batteryHint")}
       />
-      <Pref
-        checked={prefs.notify}
-        onChange={(notify) => void setNotify(notify)}
-        label={t("backupPrefs.notify")}
-        hint={t("backupPrefs.notifyHint")}
-      />
+      {/* The Android app has its own notification, with how much is left. */}
+      {mounted && androidShell() ? null : (
+        <Pref
+          checked={prefs.notify}
+          onChange={(notify) => void setNotify(notify)}
+          label={t("backupPrefs.notify")}
+          hint={t("backupPrefs.notifyHint")}
+        />
+      )}
     </>
   );
 }

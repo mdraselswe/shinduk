@@ -29,7 +29,16 @@ Vault files are encrypted afresh each time and always start again. They are pick
 - drops waiting files that are gone from the disk;
 - goes past a subfolder it may not open instead of stopping there.
 
+**Computers get an Electron app, Android phones a WebView app** ([docs/apps.md](../apps.md)). Both open the live site. Electron because Chromium's folder handles and workers behave there exactly as in the browser the engine was written for. The phone app hands its folders to the page in the shape of the browser's own (`src/infrastructure/native`), so nothing in the engine forks; hashing and thumbnails are done by the phone.
+
+**iPhones have no app.** Installing one outside the App Store needs a paid Apple account or a new signature every week. They keep the web app, which backs up while it is open.
+
+**Apps are downloaded from GitHub releases**, unsigned on computers, and not through any store.
+
 ## Consequences
+
+- Windows, macOS and Android warn once about an app they don't know.
+- A phone maker's battery saver can still stop the Android app. What was missed is sent the next time it runs.
 
 - Retry buttons remain for phone picks, which have no folder to look at again.
 - Pieces of 256 MiB show as `name.part1of6` in Telegram itself; inside Shinduk it is one file, as with any split file.

@@ -1,5 +1,6 @@
 import { isPlausibleDate, mp4CreationTime } from "@/features/library/dates";
 import type { FileKind } from "@/features/library/kinds";
+import { AndroidFile } from "@/infrastructure/native";
 import { tintOf, toJpeg } from "./image-thumb";
 import { imageInfoOffThread } from "./media-worker-client";
 
@@ -84,6 +85,20 @@ function videoInfo(file: Blob): Promise<Omit<MediaInfo, "takenAt">> {
   });
 }
 
+/** In the Android app the phone reads all this; only the colour is taken from its thumbnail here. */
+async function androidInfo(file: AndroidFile, kind: FileKind): Promise<MediaInfo> {
+  if (kind !== "photo" && kind !== "video") return { takenAt: null };
+  const { takenAt, thumb: encoded, ...size } = await file.info(kind);
+  const info: MediaInfo = { takenAt: takenAt && isPlausibleDate(takenAt) ? takenAt : null, ...size };
+  if (!encoded) return info;
+  const bytes = Uint8Array.from(atob(encoded), (c) => c.charCodeAt(0));
+  const thumb = new Blob([bytes], { type: "image/jpeg" });
+  const bitmap = await createImageBitmap(thumb).catch(() => null);
+  const tint = bitmap ? tintOf(bitmap) : undefined;
+  bitmap?.close();
+  return { ...info, thumb, ...(tint ? { tint } : {}) };
+}
+
 /** Dates, size and thumbnail are nice to have: a file never waits longer than this for them. */
 export const MEDIA_INFO_LIMIT_MS = 30_000;
 
@@ -110,6 +125,7 @@ export function readMediaInfo(file: File | Blob, name: string, kind: FileKind): 
 
 async function mediaInfo(file: File | Blob, name: string, kind: FileKind): Promise<MediaInfo> {
   const lower = name.toLowerCase();
+  if (file instanceof AndroidFile) return androidInfo(file, kind);
   if (kind === "photo") {
     // Decoding a 12-megapixel photo takes the main thread a while: do it in the media worker.
     const [takenAt, info] = await Promise.all([imageDate(file), imageInfoOffThread(file)]);

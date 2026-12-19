@@ -1,6 +1,7 @@
 import { diskPathOf, kindOf, libraryDb, logActivity, type QueueItem, type Source } from "@/features/library";
 import { compileExcludes, DEFAULT_EXCLUDES } from "./exclude";
 import { quickFingerprint } from "./hashing";
+import { forgetFolder, reviveFolder } from "@/infrastructure/native";
 import { mapLimit, yieldToMain } from "@/lib/concurrency";
 import { heldFile, holdFile, KEEP_COPY_LIMIT } from "./picked";
 
@@ -50,7 +51,11 @@ export async function addFolderSource(
 ): Promise<Source> {
   const db = libraryDb();
   for (const existing of await db.handles.toArray()) {
-    if (await existing.handle.isSameEntry(handle).catch(() => false)) {
+    if (
+      await reviveFolder(existing.handle)
+        .isSameEntry(handle)
+        .catch(() => false)
+    ) {
       const source = await db.sources.get(existing.sourceId);
       if (source) {
         // Picked again: this object has access now, and the stored one may not.
@@ -119,7 +124,8 @@ const fileKey = (sourceId: string, path: string) => `${sourceId}\u0000${path}`;
 async function folderHandle(sourceId: string): Promise<FileSystemDirectoryHandle | null> {
   const live = liveFolders.get(sourceId);
   if (live) return live;
-  return (await libraryDb().handles.get(sourceId))?.handle ?? null;
+  const stored = (await libraryDb().handles.get(sourceId))?.handle;
+  return stored ? reviveFolder(stored) : null;
 }
 
 export async function folderPermission(sourceId: string, ask = false): Promise<PermissionStatus> {
@@ -145,7 +151,11 @@ export async function reconnectFolder(sourceId: string): Promise<"granted" | "ca
   if (!source) return "cancelled";
   const handle = await pickFolder();
   if (!handle) return "cancelled";
-  const same = row ? await row.handle.isSameEntry(handle).catch(() => false) : false;
+  const same = row
+    ? await reviveFolder(row.handle)
+        .isSameEntry(handle)
+        .catch(() => false)
+    : false;
   // Android can hand back a different object for the same folder: its name is the next best check.
   if (!same && handle.name !== (row?.handle.name ?? source.label)) return "different";
   await db.handles.put({ sourceId, handle });
@@ -248,9 +258,31 @@ async function* walk(
  * judged by size + modified time against the index, so a rescan of an
  * unchanged folder reads no file contents at all.
  */
-export async function scanFolderSource(
+export function scanFolderSource(
   sourceId: string,
   options: { onProgress?: (p: ScanProgress) => void; signal?: AbortSignal } = {},
+): Promise<ScanResult> {
+  return oneScanAtATime(sourceId, () => scan(sourceId, options));
+}
+
+const scans = new Map<string, Promise<unknown>>();
+
+/**
+ * Two looks at one folder at the same time (the screen's and the background's)
+ * would both find the same new file and queue it twice: the second waits for
+ * the first, also when that one runs in another tab.
+ */
+function oneScanAtATime<T>(sourceId: string, run: () => Promise<T>): Promise<T> {
+  if (typeof navigator !== "undefined" && "locks" in navigator)
+    return navigator.locks.request(`shinduk-scan-${sourceId}`, run) as Promise<T>;
+  const next = (scans.get(sourceId) ?? Promise.resolve()).then(run, run);
+  scans.set(sourceId, next);
+  return next;
+}
+
+async function scan(
+  sourceId: string,
+  options: { onProgress?: (p: ScanProgress) => void; signal?: AbortSignal },
 ): Promise<ScanResult> {
   const db = libraryDb();
   const source = await db.sources.get(sourceId);
@@ -594,6 +626,8 @@ export async function queuePickedFiles(
 
 export async function removeSource(sourceId: string): Promise<void> {
   const db = libraryDb();
+  const stored = await db.handles.get(sourceId);
+  if (stored) await forgetFolder(stored.handle).catch(() => undefined);
   await db.transaction("rw", [db.sources, db.handles, db.queue], async () => {
     await db.queue.where("sourceId").equals(sourceId).delete();
     await db.handles.delete(sourceId);

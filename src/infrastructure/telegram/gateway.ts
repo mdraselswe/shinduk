@@ -539,15 +539,18 @@ function fail(message: string): never {
 
 function deviceModel(): string {
   const ua = navigator.userAgent;
-  const browser = /Edg\//.test(ua)
-    ? "Edge"
-    : /Chrome\//.test(ua)
-      ? "Chrome"
-      : /Firefox\//.test(ua)
-        ? "Firefox"
-        : /Safari\//.test(ua)
-          ? "Safari"
-          : "Browser";
+  // How the desktop and the Android app call themselves.
+  const browser = /Electron\/|ShindukAndroid\//.test(ua)
+    ? "App"
+    : /Edg\//.test(ua)
+      ? "Edge"
+      : /Chrome\//.test(ua)
+        ? "Chrome"
+        : /Firefox\//.test(ua)
+          ? "Firefox"
+          : /Safari\//.test(ua)
+            ? "Safari"
+            : "Browser";
   const os = /Android/.test(ua)
     ? "Android"
     : /iPhone|iPad/.test(ua)

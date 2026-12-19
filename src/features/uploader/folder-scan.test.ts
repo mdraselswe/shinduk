@@ -118,6 +118,14 @@ describe("looking through a folder again", () => {
   });
 });
 
+describe("two looks at once", () => {
+  it("queue a new file only once", async () => {
+    const db = await library({ "a.jpg": { size: 10 } });
+    await Promise.all([scanFolderSource("pc"), scanFolderSource("pc")]);
+    expect((await db.queue.toArray()).map((q) => q.path)).toEqual(["a.jpg"]);
+  });
+});
+
 describe("wokeUp", () => {
   it("notices a computer that slept, not a slow timer", () => {
     expect(wokeUp(0, 30_000)).toBe(false);

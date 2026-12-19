@@ -21,6 +21,7 @@ const { deleteMessages, Expired } = vi.hoisted(() => ({
 }));
 
 vi.mock("@/infrastructure/telegram", () => ({
+  RESUMABLE_FROM: 10 * 1024 * 1024,
   telegram: () => ({ sendDocument, deleteMessages }),
   UploadExpiredError: Expired,
   TgAuthError: class TgAuthError extends Error {

@@ -98,6 +98,16 @@ export const siteSchema = z.object({
     phone: z.string().optional(),
     address: z.string().optional(),
   }),
+  /** The installable apps (docs/apps.md): where the newest files are, and each file's name there. */
+  apps: z.object({
+    downloads: z.url(),
+    windows: z.string().min(1),
+    mac: z.string().min(1),
+    linux: z.string().min(1),
+    android: z.string().min(1),
+    /** `versionCode` of the newest Android app: an older one offers the download. */
+    androidVersion: z.number().int().positive(),
+  }),
   socials: z.array(z.object({ kind: z.enum(SOCIAL_KINDS), url: z.url() })),
   seo: z.object({
     /** Default page title (home page). */

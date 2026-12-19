@@ -9,10 +9,11 @@ export {
 export { compileExcludes, DEFAULT_EXCLUDES, parseExcludeText } from "./exclude";
 export { maxPartSize, PART_LIMIT_FREE, PART_LIMIT_PREMIUM } from "./parts";
 export * from "./sources";
-export { startFolderSync } from "./folder-sync";
+export { startFolderSync, syncFoldersNow } from "./folder-sync";
 export { useUploadEngine } from "./use-upload-engine";
 export { findFreeable, deleteLocalFiles, type FreeableFile } from "./free-space";
 export { UploadScreen } from "./components/upload-screen";
 export { BackupStatus, BackupStatusSkeleton, type BackupHealth } from "./components/backup-status";
 export { BackupPrefs } from "./components/backup-prefs";
+export { useUploadPrefs } from "./upload-prefs";
 export { takeSharedFiles } from "./inbox";

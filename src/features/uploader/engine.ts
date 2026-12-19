@@ -21,7 +21,14 @@ import {
 } from "@/features/library";
 import { site } from "@/config";
 import { formatter, translator } from "@/i18n";
-import { telegram, TgAuthError, UploadExpiredError, type UploadCheckpoint } from "@/infrastructure/telegram";
+import {
+  RESUMABLE_FROM,
+  telegram,
+  TgAuthError,
+  UploadExpiredError,
+  type UploadCheckpoint,
+} from "@/infrastructure/telegram";
+import { inMemory } from "@/infrastructure/native";
 import { encryptBlob, encryptedSize } from "@/lib/crypto";
 import { quickFingerprint } from "./hashing";
 import { hashOffThread } from "./media-worker-client";
@@ -658,7 +665,9 @@ class UploadEngine {
       const storedName = vault ? await vault.encryptName(path) : path;
 
       for (const part of plain.slice(parts.length)) {
-        const slice = file.slice(part.start, part.end);
+        const cut = file.slice(part.start, part.end);
+        // Small files go out in one piece through Telegram's library, which needs a real Blob.
+        const slice = vault || cut.size <= RESUMABLE_FROM ? await inMemory(cut) : cut;
         const body = vault ? encryptBlob(slice, vault.key) : slice;
         const size = vault ? encryptedSize(part.size) : part.size;
         const fileName = vault ? `${id}.${String(part.index + 1)}.shk` : partFileName(item.name, part);
