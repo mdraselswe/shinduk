@@ -15,7 +15,7 @@ Phone and desktop share tokens, components and words, not layouts.
 | Home      | Status, kinds of files, recent rail, shortcuts, storage             | A grid of 12: status + storage, four kinds, recent mosaic + activity     |
 | Choose    | Hold to select; a floating action bar replaces the tabs             | Hover checkbox, shift-click, `Ctrl A`, right-click menu, `Delete`, `Esc` |
 | Menus     | Bottom sheets that follow the finger                                | Menus at the pointer, dialogs in the centre                              |
-| Photos    | Edge to edge, 3 columns, 4px gaps, rounded tiles                    | Rounded tiles with 10px gaps, month list on the right                    |
+| Photos    | 3 columns, 4px gaps, the same side margin as every other screen     | Rounded tiles with 10px gaps, month list on the right                    |
 | Files     | Rows with 44px targets on one card                                  | Table with sortable columns on one card                                  |
 | A picture | Swipe for the next, pull down to close, pinch or double-tap to zoom | Arrow keys, toolbar, details panel                                       |
 
@@ -24,8 +24,8 @@ Phone and desktop share tokens, components and words, not layouts.
 - **Surfaces, back to front:** page with two soft lights at the top (`glow`), card, muted fills inside a card, floating bars, menus and dialogs. Light mode separates them with soft shadows, dark mode with a lighter surface and a thin light edge. No hairline boxes; a line only divides rows inside a card.
 - **Colour:** cool greys and one brand face, a teal gradient (`face`), for the one strong thing in view: the page you are on, the main button. The hero wears `--hero`. Five pastel tones with their inks (`tone-1…5` / `ink-1…5`, through `IconTile`) tell things apart; they never carry meaning alone. Status colours only for status.
 - **Type:** Plus Jakarta Sans and Anek Bangla, weights 400, 600, 700, 800. Sizes 12.5, 14.5, 17 (section titles), 20, 28 (screen titles), 34 (hero). Sentence case. Tabular numbers wherever they change.
-- **Shape:** controls are pills (42px with a mouse, 44px with a finger); cards, sheets and dialogs 28px or so; tiles inside a card 12 to 18px.
-- **Motion:** a card lifts a little under the pointer, a press shrinks a little, small cards arrive one after another (`rise`). Only opacity, transform and colour. The largest element on a page never animates at load. Reduced motion removes movement.
+- **Shape:** gently rounded, never bubbly: controls 8px (42px high with a mouse, 44px with a finger), large cards about 18px, smaller cards and floating bars 11 to 18px, tiles inside a card 8 to 11px. Only faces, dots, switches and progress bars are fully round. A picture in a file or album card runs to the card's edges.
+- **Motion:** a card lifts a little under the pointer, a press shrinks a little, small cards arrive one after another (`rise`). Opening a screen fades and lifts its content in (`screen-in`), and the phone's tab face slides to the new tab. A screen you come back to shows its last data at once (`useLive` with `keep`) instead of a skeleton; the first time, the skeleton hands over with `appear`. Only opacity, transform and colour. The largest element on a page never animates at load. Reduced motion removes movement.
 - **Icons:** Lucide; 20px on a 40px tile in lists.
 
 ## Not here

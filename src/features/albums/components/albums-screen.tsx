@@ -94,7 +94,9 @@ function AlbumList() {
           }
         />
       ) : (
-        <AlbumGrid albums={data.data} />
+        <div className="appear">
+          <AlbumGrid albums={data.data} />
+        </div>
       )}
       <AlbumNameDialog
         open={creating}
@@ -121,11 +123,11 @@ function AlbumGrid({ albums }: { albums: readonly AlbumSummary[] }) {
         <li key={album.id}>
           <Link
             href={href(album.id)}
-            className="group block rounded-3xl bg-card p-2 shadow-(--shadow-card) transition-[translate,box-shadow,scale] duration-(--motion-base) ease-(--ease-ui) outline-none focus-visible:ring-2 focus-visible:ring-ring active:scale-[0.98] md:hover:-translate-y-1 md:hover:shadow-(--shadow-card-hover)"
+            className="group block overflow-hidden rounded-2xl bg-card shadow-(--shadow-card) transition-[translate,box-shadow,scale] duration-(--motion-base) ease-(--ease-ui) outline-none focus-visible:ring-2 focus-visible:ring-ring active:scale-[0.98] md:hover:-translate-y-1 md:hover:shadow-(--shadow-card-hover)"
           >
-            <AlbumCover cover={cover} className="aspect-square w-full rounded-2xl" />
-            <span className="block truncate px-2 pt-3 text-[0.9375rem] font-bold">{album.name}</span>
-            <span className="block px-2 pb-2 text-xs text-muted-foreground nums">
+            <AlbumCover cover={cover} className="aspect-square w-full rounded-none" />
+            <span className="block truncate px-3 pt-3 text-[0.9375rem] font-bold">{album.name}</span>
+            <span className="block px-3 pb-3 text-xs text-muted-foreground nums">
               {t("albums.count", { count })}
             </span>
           </Link>
@@ -140,10 +142,10 @@ function AlbumGridSkeleton() {
   return (
     <div role="status" aria-label={t("app.loading")} className={GRID}>
       {Array.from({ length: 6 }, (_, i) => (
-        <div key={i} className="grid gap-2 rounded-3xl bg-card p-2 shadow-(--shadow-card)">
-          <Skeleton className="aspect-square w-full rounded-2xl" />
-          <Skeleton className="mx-2 h-4 w-24 rounded" />
-          <Skeleton className="mx-2 mb-2 h-3 w-12 rounded" />
+        <div key={i} className="grid gap-2 overflow-hidden rounded-2xl bg-card shadow-(--shadow-card)">
+          <Skeleton className="aspect-square w-full rounded-none" />
+          <Skeleton className="mx-3 mt-1 h-4 w-24 rounded" />
+          <Skeleton className="mx-3 mb-3 h-3 w-12 rounded" />
         </div>
       ))}
     </div>

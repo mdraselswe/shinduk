@@ -136,7 +136,7 @@ function IconButton({
       title={label}
       onClick={onClick}
       className={cn(
-        "grid size-11 place-items-center rounded-full text-scrim-foreground transition-colors duration-(--motion-fast) outline-none hover:bg-scrim-foreground/12 focus-visible:ring-2 focus-visible:ring-scrim-foreground active:bg-scrim-foreground/20 md:size-10 pointer-coarse:size-11",
+        "grid size-11 place-items-center rounded-(--control-radius) text-scrim-foreground transition-colors duration-(--motion-fast) outline-none hover:bg-scrim-foreground/12 focus-visible:ring-2 focus-visible:ring-scrim-foreground active:bg-scrim-foreground/20 md:size-10 pointer-coarse:size-11",
         className,
       )}
     >
@@ -242,7 +242,7 @@ function Viewer({
             {fmt.dateTime(entry.date)}, {formatBytes(entry.size)}
           </p>
         </div>
-        <div className="hidden items-center gap-0.5 rounded-full bg-scrim-foreground/10 p-1 md:flex">
+        <div className="hidden items-center gap-0.5 rounded-xl bg-scrim-foreground/10 p-1 md:flex">
           {image ? (
             <>
               <IconButton icon={ZoomOut} label={t("viewer.zoomOut")} onClick={() => zoomBy(1 / 1.5)} />
@@ -276,7 +276,7 @@ function Viewer({
       <div
         className={cn(
           bar,
-          "inset-x-4 bottom-[calc(var(--safe-b)+0.75rem)] mx-auto max-w-md justify-around rounded-full bg-bar p-1.5 shadow-(--shadow-overlay) md:hidden",
+          "inset-x-4 bottom-[calc(var(--safe-b)+0.75rem)] mx-auto max-w-md justify-around rounded-2xl bg-bar p-1.5 shadow-(--shadow-overlay) md:hidden",
         )}
       >
         {buttons}

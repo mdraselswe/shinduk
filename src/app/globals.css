@@ -864,10 +864,21 @@ svg.lucide {
 }
 /* Appearing things that aren't in a Base UI popup. */
 @utility appear {
-  animation: appear var(--motion-base) var(--ease-out-quart) both;
+  animation: appear var(--motion-base) var(--ease-out-quart) backwards;
 }
 @utility appear-up {
-  animation: appear-up var(--motion-slow) var(--ease-out-expo) both;
+  animation: appear-up var(--motion-slow) var(--ease-out-expo) backwards;
+}
+/* A screen arriving after a tap in the menu. Backwards only: once it has run,
+   nothing is left on the element that fixed or sticky parts inside could feel. */
+@utility screen-in {
+  animation: screen-in var(--motion-slow) var(--ease-out-quart) backwards;
+}
+@keyframes screen-in {
+  from {
+    opacity: 0;
+    translate: 0 0.625rem;
+  }
 }
 @keyframes appear {
   from {

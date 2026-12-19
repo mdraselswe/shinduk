@@ -156,7 +156,7 @@ export function BackupStatus({
       )}
     >
       <div className="grid min-w-0 flex-1 content-center justify-items-start gap-3 md:gap-4">
-        <p className="flex max-w-full items-center gap-2 rounded-full bg-card py-1.5 pr-3.5 pl-2 text-xs font-semibold shadow-(--shadow-control)">
+        <p className="flex max-w-full items-center gap-2 rounded-lg bg-card py-1.5 pr-3.5 pl-2 text-xs font-semibold shadow-(--shadow-control)">
           <Icon
             aria-hidden="true"
             className={cn(
@@ -221,9 +221,9 @@ export function BackupStatusSkeleton({ tall }: { tall?: boolean }) {
         tall && "md:min-h-76",
       )}
     >
-      <Skeleton className="h-8 w-44 rounded-full bg-card" />
+      <Skeleton className="h-8 w-44 rounded-lg bg-card" />
       <Skeleton className="h-8 w-3/5 rounded-xl bg-card md:h-10" />
-      <Skeleton className="h-(--control-h) w-32 rounded-full bg-card" />
+      <Skeleton className="h-(--control-h) w-32 rounded-(--control-radius) bg-card" />
     </div>
   );
 }

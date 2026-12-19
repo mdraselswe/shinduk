@@ -150,7 +150,7 @@ function SortHead({
       aria-pressed={on}
       onClick={() => onSort(nextSort(sort, name))}
       className={cn(
-        "flex h-9 items-center gap-1 rounded-full text-xs font-semibold outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring",
+        "flex h-9 items-center gap-1 rounded-(--control-radius) text-xs font-semibold outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring",
         on ? "text-foreground" : "text-muted-foreground",
         className,
       )}
@@ -169,25 +169,25 @@ function GridCard(props: ItemProps) {
   return (
     <li
       {...item}
-      className="group relative min-w-0 rounded-3xl bg-card p-2 shadow-(--shadow-card) transition-[translate,box-shadow] duration-(--motion-base) ease-(--ease-ui) [contain-intrinsic-size:auto_220px] [content-visibility:auto] md:hover:-translate-y-0.5 md:hover:shadow-(--shadow-card-hover)"
+      className="group relative min-w-0 overflow-hidden rounded-2xl bg-card shadow-(--shadow-card) transition-[translate,box-shadow] duration-(--motion-base) ease-(--ease-ui) [contain-intrinsic-size:auto_220px] [content-visibility:auto] md:hover:-translate-y-0.5 md:hover:shadow-(--shadow-card-hover)"
     >
       <button
         type="button"
         {...press}
         aria-label={name}
-        className="block w-full rounded-2xl text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        className="block w-full text-left outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
       >
         <span
           className={cn(
-            "relative block overflow-hidden rounded-2xl transition-[scale] duration-(--motion-fast)",
-            selected && "scale-[0.94] ring-3 ring-primary",
+            "relative block overflow-hidden transition-[scale,border-radius] duration-(--motion-fast)",
+            selected && "scale-[0.92] rounded-lg ring-3 ring-primary",
           )}
         >
           <FileThumb entry={entry} className="aspect-4/3 w-full" iconClassName="size-8" />
           <VideoMark entry={entry} />
         </span>
       </button>
-      <div className="flex items-center gap-1 pt-2 pb-0.5 pl-2">
+      <div className="flex items-center gap-1 py-1.5 pr-1.5 pl-3">
         <div className="min-w-0 flex-1">
           <p aria-hidden="true" className="truncate text-[0.8125rem] font-semibold">
             {name}
@@ -210,7 +210,7 @@ function GridCard(props: ItemProps) {
         onToggle={onToggle}
         onPicture={entry.kind === "photo" || entry.kind === "video"}
         className={cn(
-          "absolute top-2.5 left-2.5",
+          "absolute top-1 left-1",
           !selecting &&
             "opacity-0 group-focus-within:opacity-100 group-hover:opacity-100 pointer-coarse:hidden",
         )}
@@ -218,7 +218,7 @@ function GridCard(props: ItemProps) {
       {entry.favorite ? (
         <Star
           aria-hidden="true"
-          className="pointer-events-none absolute top-4.5 right-4.5 size-4 fill-highlight text-highlight"
+          className="pointer-events-none absolute top-3 right-3 size-4 fill-highlight text-highlight"
         />
       ) : null}
     </li>
@@ -397,10 +397,10 @@ export function FileListSkeleton({ view = "list", count = 10 }: { view?: ViewMod
       {view === "grid" ? (
         <div className={GRID}>
           {Array.from({ length: count }, (_, i) => (
-            <div key={i}>
-              <Skeleton className="aspect-4/3 w-full rounded-3xl" />
-              <Skeleton className="mt-2 h-3.5 w-3/4 rounded" />
-              <Skeleton className="mt-1.5 h-3 w-1/3 rounded" />
+            <div key={i} className="overflow-hidden rounded-2xl bg-card shadow-(--shadow-card)">
+              <Skeleton className="aspect-4/3 w-full rounded-none" />
+              <Skeleton className="mt-3 ml-3 h-3.5 w-3/5 rounded" />
+              <Skeleton className="mt-1.5 mb-3 ml-3 h-3 w-1/3 rounded" />
             </div>
           ))}
         </div>

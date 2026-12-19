@@ -47,7 +47,7 @@ function Sheet({ className, children, ...props }: DrawerPrimitive.Popup.Props) {
             data-slot="dialog-content"
             data-sheet=""
             className={cn(
-              "-mb-12 max-h-[calc(100dvh-var(--safe-t)-0.5rem)] w-full [transform:translateY(var(--drawer-swipe-movement-y,0px))] touch-auto overflow-y-auto overscroll-contain rounded-t-[1.75rem] bg-popover text-sm text-popover-foreground shadow-(--shadow-overlay) transition-transform duration-[380ms] ease-(--ease-sheet) will-change-transform outline-none data-ending-style:[transform:translateY(100%)] data-ending-style:duration-[calc(var(--drawer-swipe-strength,1)*300ms)] data-starting-style:[transform:translateY(100%)] data-swiping:duration-0 data-swiping:select-none",
+              "-mb-12 max-h-[calc(100dvh-var(--safe-t)-0.5rem)] w-full [transform:translateY(var(--drawer-swipe-movement-y,0px))] touch-auto overflow-y-auto overscroll-contain rounded-t-4xl bg-popover text-sm text-popover-foreground shadow-(--shadow-overlay) transition-transform duration-[380ms] ease-(--ease-sheet) will-change-transform outline-none data-ending-style:[transform:translateY(100%)] data-ending-style:duration-[calc(var(--drawer-swipe-strength,1)*300ms)] data-starting-style:[transform:translateY(100%)] data-swiping:duration-0 data-swiping:select-none",
               className,
               "max-w-none",
             )}

@@ -10,11 +10,11 @@ import { designSchema, type DesignConfig } from "./schema.ts";
  */
 const design: DesignConfig = {
   // Shinduk "Soft Bento" (docs/05-design-direction.md): white rounded cards
-  // floating on a softly lit page, pill controls, pastel tiles, one teal face.
+  // floating on a softly lit page, gently rounded controls, pastel tiles, one teal face.
   // Depth comes from shadows, not lines. Values the knobs can't express are at
   // the end of globals.css.
-  radius: "0.875rem",
-  controlShape: "pill",
+  radius: "0.5rem",
+  controlShape: "rounded",
   border: "none",
   elevation: "soft",
   density: "comfortable",

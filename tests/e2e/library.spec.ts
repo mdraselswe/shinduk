@@ -159,4 +159,38 @@ test.describe("library", () => {
     await expect(page.getByRole("heading", { level: 1, name: `Photos ${year}` })).toBeVisible();
     await expect(page).toHaveURL(/path=Photos/);
   });
+
+  test("a folder ZIP asks first, with the number of files", async ({ page }) => {
+    const year = String(new Date().getUTCFullYear());
+    await page.goto(`${url("/app/files")}?source=phone&path=${year}`);
+    await page.getByRole("button", { name: m["files.downloadFolder"] }).click();
+    const dialog = page.getByRole("dialog");
+    await expect(dialog.getByRole("heading")).toContainText(year);
+    await expect(dialog).toContainText(/\d+ files?, /);
+    expect(await axe(page)).toEqual([]);
+    await dialog.getByRole("button", { name: m["common.cancel"] }).click();
+    await expect(dialog).toBeHidden();
+  });
+
+  test("a screen you come back to is there at once", async ({ page }) => {
+    await page.goto(url("/app/photos"));
+    const photo = page.getByRole("button", { name: new RegExp(`^${m["files.open"]}`) }).first();
+    await expect(photo).toBeVisible();
+    const menu = page
+      .getByRole("navigation", { name: m["nav.mobile"] })
+      .or(page.getByRole("navigation", { name: m["app.nav"] }));
+    await menu.getByRole("link", { name: m["app.files"] }).click();
+    await expect(page.getByRole("heading", { level: 1, name: m["files.title"] })).toBeVisible();
+    // Counts every loading placeholder that appears from here on.
+    await page.evaluate((label) => {
+      const w = window as unknown as { seen: number };
+      w.seen = 0;
+      new MutationObserver(() => {
+        if (document.querySelector(`main [role="status"][aria-label="${label}"]`)) w.seen += 1;
+      }).observe(document.body, { childList: true, subtree: true });
+    }, m["app.loading"]);
+    await menu.getByRole("link", { name: m["app.photos"] }).click();
+    await expect(photo).toBeVisible();
+    expect(await page.evaluate(() => (window as unknown as { seen: number }).seen)).toBe(0);
+  });
 });

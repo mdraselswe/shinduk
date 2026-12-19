@@ -670,6 +670,9 @@ export const en = {
   "files.zipTooBig":
     "Too big to ZIP in this browser (over 1.5 GB). Choose fewer files, or use Chrome or Edge on a PC.",
   "files.downloadFolder": "Download folder (ZIP)",
+  "files.zipConfirmTitle": "Download “{name}” as a ZIP?",
+  "files.zipConfirmBody":
+    "{count} {count|file|files}, {size}. Shinduk gets {count|it|them} from your Telegram and puts {count|it|them} in one ZIP on this device.",
   "files.moveShort": "Move",
   "files.moveTo": "Move to",
   "files.moveTitle": "Move {count} {count|item|items}",

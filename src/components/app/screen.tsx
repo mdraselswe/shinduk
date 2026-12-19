@@ -10,7 +10,8 @@ import { cn } from "@/lib/utils";
  * The frame of every app screen.
  * One bar with a large title beside the screen's buttons, clear at the top of
  * the page (the light behind it shows) and solid with a soft shadow once the
- * content scrolls under it. On a phone the title shrinks then.
+ * content scrolls under it. On a phone the title shrinks then. Opening a
+ * screen fades its content in and lets it rise a little.
  */
 export function Screen({
   title,
@@ -61,7 +62,7 @@ export function Screen({
           folded && "bg-background shadow-[0_10px_20px_-18px_oklch(0.2_0.03_260/0.5)]",
         )}
       >
-        <div className="flex h-15 items-center gap-2 px-2.5 md:h-(--bar-h) md:gap-4 md:px-8 lg:pl-5">
+        <div className="flex h-15 appear items-center gap-2 px-2.5 md:h-(--bar-h) md:gap-4 md:px-8 lg:pl-5">
           {onBack ? (
             <Button
               variant="ghost"
@@ -94,7 +95,7 @@ export function Screen({
       </header>
       <div
         className={cn(
-          "w-full px-4 pb-8 md:px-8 md:pt-1 lg:pl-5",
+          "w-full screen-in px-4 pb-8 md:px-8 md:pt-1 lg:pl-5",
           width === "wide" && "max-w-[86rem]",
           width === "narrow" && "max-w-4xl",
           flush && "max-md:px-0",

@@ -42,7 +42,7 @@ export function Sidebar({ name }: { name: string }) {
         type="button"
         onClick={openPalette}
         aria-label={t("palette.open")}
-        className="mt-2 mb-4 flex h-11 shrink-0 items-center gap-2.5 rounded-full bg-muted px-4 text-sm font-medium text-muted-foreground transition-colors duration-(--motion-fast) outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring max-lg:mx-auto max-lg:w-11 max-lg:justify-center max-lg:px-0"
+        className="mt-2 mb-4 flex h-11 shrink-0 items-center gap-2.5 rounded-(--control-radius) bg-muted px-4 text-sm font-medium text-muted-foreground transition-colors duration-(--motion-fast) outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring max-lg:mx-auto max-lg:w-11 max-lg:justify-center max-lg:px-0"
       >
         <Search aria-hidden="true" className="size-4 shrink-0" />
         <span className="max-lg:hidden">{t("palette.short")}</span>

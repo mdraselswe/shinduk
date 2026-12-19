@@ -7,6 +7,7 @@ import { ROUTES } from "@/config/routes";
 import { useLocale, useT } from "@/i18n/client";
 import { localeHref } from "@/lib/locale-href";
 import { usePeople, usePeopleOn, useSinglePeople } from "../use-people";
+import { Skeleton } from "@/components/ui/skeleton";
 import { FaceAvatar } from "./face-avatar";
 
 const SHOWN = 12;
@@ -25,7 +26,7 @@ function Strip() {
   const singles = useSinglePeople();
   // A small library may have nobody in two photos yet: then the clear single faces lead.
   const data = main.data.length ? [...main.data, ...singles.data] : singles.data;
-  if (data.length === 0) return null;
+  if (data.length === 0) return main.loading || singles.loading ? <StripSkeleton /> : null;
   const base = localeHref(locale, ROUTES.people);
   return (
     <section aria-labelledby="people-h" className="pt-1 pb-2 md:pb-4">
@@ -35,7 +36,7 @@ function Strip() {
         </h2>
         <Link
           href={base as Route}
-          className="-mr-2 flex h-9 items-center gap-0.5 rounded-full px-2 text-[0.8125rem] font-semibold text-primary outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring"
+          className="-mr-2 flex h-9 items-center gap-0.5 rounded-(--control-radius) px-2 text-[0.8125rem] font-semibold text-primary outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring"
         >
           {t("people.all")}
           <ChevronRight aria-hidden="true" className="size-4" />
@@ -46,7 +47,7 @@ function Strip() {
           <li key={person.id} className="shrink-0 snap-start">
             <Link
               href={`${base}?id=${person.id}` as Route}
-              className="group flex items-center gap-2.5 rounded-full bg-card p-1.5 pr-5 shadow-(--shadow-control) transition-[translate,box-shadow,scale] duration-(--motion-base) ease-(--ease-ui) outline-none hover:shadow-(--shadow-control-hover) focus-visible:ring-2 focus-visible:ring-ring active:scale-[0.97] md:hover:-translate-y-0.5"
+              className="group flex items-center gap-2.5 rounded-xl bg-card p-1.5 pr-4 shadow-(--shadow-control) transition-[translate,box-shadow,scale] duration-(--motion-base) ease-(--ease-ui) outline-none hover:shadow-(--shadow-control-hover) focus-visible:ring-2 focus-visible:ring-ring active:scale-[0.97] md:hover:-translate-y-0.5"
             >
               <FaceAvatar face={cover} className="size-11 shrink-0" />
               <span className="grid max-w-32 text-sm leading-tight">
@@ -60,5 +61,21 @@ function Strip() {
         ))}
       </ul>
     </section>
+  );
+}
+
+/** Keeps the row's place, so the photos below don't jump when the people arrive. */
+function StripSkeleton() {
+  return (
+    <div aria-hidden="true" className="pt-1 pb-2 md:pb-4">
+      <div className="mb-1.5 flex h-9 items-center px-4 md:px-0">
+        <Skeleton className="h-5 w-24 rounded" />
+      </div>
+      <div className="flex gap-2.5 overflow-hidden px-4 py-1.5 pb-3 md:-mx-1 md:px-1">
+        {Array.from({ length: 6 }, (_, i) => (
+          <Skeleton key={i} className="h-14 w-36 shrink-0 rounded-xl" />
+        ))}
+      </div>
+    </div>
   );
 }

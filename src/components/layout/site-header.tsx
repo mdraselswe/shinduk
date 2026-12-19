@@ -43,7 +43,7 @@ export function SiteHeader() {
 
   return (
     <header className="sticky top-0 z-40 px-3 pt-3 [view-transition-name:site-header] md:px-6">
-      <div className="mx-auto flex h-16 w-full max-w-[70rem] items-center gap-4 rounded-full bg-card pr-2.5 pl-3.5 shadow-(--shadow-card)">
+      <div className="mx-auto flex h-16 w-full max-w-[70rem] items-center gap-4 rounded-3xl bg-card pr-2.5 pl-3.5 shadow-(--shadow-card)">
         <Link href={localeHref(locale, ROUTES.home)} aria-label={site.name} className="flex rounded-md">
           <Logo name={site.name} />
         </Link>

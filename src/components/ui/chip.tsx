@@ -17,7 +17,7 @@ export function Chip({
       type="button"
       aria-pressed={on}
       className={cn(
-        "inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full px-4 text-[0.84375rem] font-semibold whitespace-nowrap shadow-(--shadow-control) transition-[background-color,color,scale] duration-(--motion-fast) outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background active:scale-95 pointer-coarse:h-10 pointer-coarse:px-4.5",
+        "inline-flex h-9 shrink-0 items-center gap-1.5 rounded-(--control-radius) px-4 text-[0.84375rem] font-semibold whitespace-nowrap shadow-(--shadow-control) transition-[background-color,color,scale] duration-(--motion-fast) outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background active:scale-95 pointer-coarse:h-10 pointer-coarse:px-4.5",
         on
           ? "bg-foreground text-background"
           : "bg-card text-muted-foreground hover:text-foreground in-data-[slot=dialog-content]:bg-muted in-data-[slot=dialog-content]:shadow-none in-data-[slot=popover-content]:bg-muted in-data-[slot=popover-content]:shadow-none",

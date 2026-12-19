@@ -61,11 +61,16 @@ export function SettingsScreen() {
   const ago = useRelativeTime();
   const user = currentUser();
   const { mode, setMode } = useTheme();
-  const { data } = useLive("settings", loadSettings, {
-    lastBackupAt: null,
-    inviteCode: null,
-    activity: [] as ActivityEntry[],
-  });
+  const { data } = useLive(
+    "settings",
+    loadSettings,
+    {
+      lastBackupAt: null,
+      inviteCode: null,
+      activity: [] as ActivityEntry[],
+    },
+    { keep: true },
+  );
   const [busy, setBusy] = useState<"backup" | "rebuild" | null>(null);
   const [signingOut, setSigningOut] = useState(false);
   const [erase, setErase] = useState(false);

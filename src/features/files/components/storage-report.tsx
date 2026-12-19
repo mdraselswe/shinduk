@@ -208,7 +208,7 @@ export function KindStats({ report, loading }: { report: StorageReport; loading:
               <span className="flex items-start justify-between gap-2">
                 <span
                   className={cn(
-                    "grid size-11 shrink-0 place-items-center rounded-full bg-card shadow-(--shadow-control) md:size-12",
+                    "grid size-11 shrink-0 place-items-center rounded-lg bg-card shadow-(--shadow-control) md:size-12",
                     INK[tone],
                   )}
                 >
@@ -218,7 +218,7 @@ export function KindStats({ report, loading }: { report: StorageReport; loading:
                   />
                 </span>
                 {loading ? null : (
-                  <span className="rounded-full bg-card px-2.5 py-1 text-xs font-semibold whitespace-nowrap nums shadow-(--shadow-control) max-lg:hidden">
+                  <span className="rounded-md bg-card px-2 py-1 text-xs font-semibold whitespace-nowrap nums shadow-(--shadow-control) max-lg:hidden">
                     {formatBytes(bytes)}
                   </span>
                 )}

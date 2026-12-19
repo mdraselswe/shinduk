@@ -99,7 +99,7 @@ function Body({ input, onClose }: { input: RefObject<HTMLInputElement | null>; o
 
   return (
     <>
-      <div className="flex items-center gap-3 rounded-full bg-muted px-4 md:rounded-none md:border-b md:bg-transparent md:px-5">
+      <div className="flex items-center gap-3 rounded-(--control-radius) bg-muted px-4 md:rounded-none md:border-b md:bg-transparent md:px-5">
         <Search aria-hidden="true" className="size-4.5 shrink-0 text-muted-foreground" />
         <input
           ref={input}

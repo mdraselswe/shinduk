@@ -65,7 +65,7 @@ export function SelectionBar({ selection, actions }: { selection: Selection; act
       </div>
       {/* Desktop */}
       <div className="pointer-events-none fixed right-0 bottom-6 left-(--side-w) z-40 hidden justify-center px-4 md:flex">
-        <div className="pointer-events-auto flex appear-up items-center gap-1 rounded-full bg-popover p-2 shadow-(--shadow-overlay)">
+        <div className="pointer-events-auto flex appear-up items-center gap-1 rounded-2xl bg-popover p-2 shadow-(--shadow-overlay)">
           <Button
             variant="ghost"
             size="icon-sm"
@@ -75,7 +75,7 @@ export function SelectionBar({ selection, actions }: { selection: Selection; act
           >
             <X aria-hidden="true" />
           </Button>
-          <p className="flex h-(--control-h-sm) items-center rounded-full face px-4 text-sm font-semibold whitespace-nowrap nums">
+          <p className="flex h-(--control-h-sm) items-center rounded-(--control-radius) face px-4 text-sm font-semibold whitespace-nowrap nums">
             {t("files.selected", { count })}
             <span className="ml-2 font-medium">{size}</span>
           </p>

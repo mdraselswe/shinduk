@@ -251,6 +251,7 @@ export function OverviewScreen() {
   const { data, loading } = useLive("overview", loadOverview, EMPTY, {
     tables: ["files", "sources", "queue", "meta", "activity"],
     throttleMs: 1500,
+    keep: true,
   });
   const empty = !loading && data.report.files === 0 && data.health.waiting === 0;
   const now = useNow();
@@ -354,7 +355,7 @@ export function OverviewScreen() {
               </h2>
               <Link
                 href={to(ROUTES.files)}
-                className="-mr-2 flex min-h-9 items-center rounded-full px-2 text-[0.8125rem] font-semibold text-primary outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring"
+                className="-mr-2 flex min-h-9 items-center rounded-(--control-radius) px-2 text-[0.8125rem] font-semibold text-primary outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring"
               >
                 {t("overview.seeAll")}
                 <ChevronRight aria-hidden="true" className="size-4" />

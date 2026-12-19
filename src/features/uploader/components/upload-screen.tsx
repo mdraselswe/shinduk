@@ -82,14 +82,14 @@ export function UploadScreen() {
     "upload-queue",
     loadQueueOverview,
     { sources: [], queue: [], counts: { waiting: 0, failed: 0, finished: 0 }, lost: 0 },
-    { tables: ["queue", "sources"], throttleMs: 1000 },
+    { tables: ["queue", "sources"], throttleMs: 1000, keep: true },
   );
   // Walks every file in the library: during uploads it refreshes every few seconds, not every second.
   const { data: library, loading: libraryLoading } = useLive(
     "upload-library",
     loadLibraryStats,
     { stats: {}, lastUploadAt: null },
-    { tables: ["files"], throttleMs: 8000 },
+    { tables: ["files"], throttleMs: 8000, keep: true },
   );
   const [dragging, setDragging] = useState(false);
   const [freeing, setFreeing] = useState<Source | null>(null);

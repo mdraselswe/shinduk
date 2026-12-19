@@ -69,7 +69,7 @@ function Progress() {
   if (data.total === 0) return null;
   const done = data.done >= data.total;
   return (
-    <p className="mb-4 flex w-fit items-center gap-2 rounded-full bg-tint px-4 py-2 text-[0.8125rem] font-medium">
+    <p className="mb-4 flex w-fit items-center gap-2 rounded-(--control-radius) bg-tint px-4 py-2 text-[0.8125rem] font-medium">
       {running && !done ? <Loader2 aria-hidden="true" className="size-3.5 animate-spin" /> : null}
       <span className="nums" aria-live="polite">
         {done
@@ -126,7 +126,7 @@ function PeopleList({ on }: { on: boolean }) {
               {...(showHidden ? {} : { body: t("people.emptyBody") })}
             />
           ) : (
-            <>
+            <div className="appear">
               {data.length ? <PeopleGrid people={data} /> : null}
               {once.length ? (
                 <section aria-labelledby="once-h" className="pt-2">
@@ -139,7 +139,7 @@ function PeopleList({ on }: { on: boolean }) {
                   <PeopleGrid people={once} />
                 </section>
               ) : null}
-            </>
+            </div>
           )}
         </>
       )}
@@ -316,7 +316,7 @@ function PersonView({ id }: { id: string }) {
             {similar.map((o) => (
               <li
                 key={o.person.id}
-                className="flex shrink-0 items-center gap-2.5 rounded-full bg-card p-1.5 shadow-(--shadow-control)"
+                className="flex shrink-0 items-center gap-2.5 rounded-xl bg-card p-1.5 shadow-(--shadow-control)"
               >
                 <FaceAvatar face={o.cover} className="size-9" />
                 <span className="max-w-24 truncate text-sm font-semibold">
@@ -325,7 +325,6 @@ function PersonView({ id }: { id: string }) {
                 <Button
                   size="sm"
                   variant="secondary"
-                  className="rounded-full"
                   onClick={() => void mergeWithUndo(person.id, o.person.id)}
                 >
                   {t("people.sameYes")}

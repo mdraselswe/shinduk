@@ -454,7 +454,7 @@ function VaultFiles() {
       sub={t("vault.sub")}
       actions={
         <>
-          <div className="hidden rounded-full bg-card shadow-(--shadow-control) md:block">
+          <div className="hidden rounded-(--control-radius) bg-card shadow-(--shadow-control) md:block">
             <ViewToggle view={view} onChange={setView} />
           </div>
           <Button

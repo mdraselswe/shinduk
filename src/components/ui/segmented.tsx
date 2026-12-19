@@ -20,7 +20,11 @@ export function Segmented<T extends string>({
   className?: string;
 }) {
   return (
-    <div role="group" aria-label={label} className={cn("flex rounded-full bg-muted p-1", className)}>
+    <div
+      role="group"
+      aria-label={label}
+      className={cn("flex rounded-(--control-radius) bg-muted p-1", className)}
+    >
       {options.map(({ value: v, label: text, icon: Icon }) => {
         const on = v === value;
         return (
@@ -32,7 +36,7 @@ export function Segmented<T extends string>({
             title={iconOnly ? text : undefined}
             onClick={() => onChange(v)}
             className={cn(
-              "flex h-[calc(var(--control-h)-0.5rem)] flex-1 items-center justify-center gap-1.5 rounded-full text-[0.84375rem] font-semibold whitespace-nowrap transition-[background-color,color,box-shadow] duration-(--motion-fast) outline-none focus-visible:ring-2 focus-visible:ring-ring",
+              "flex h-[calc(var(--control-h)-0.5rem)] flex-1 items-center justify-center gap-1.5 rounded-[calc(var(--control-radius)-3px)] text-[0.84375rem] font-semibold whitespace-nowrap transition-[background-color,color,box-shadow] duration-(--motion-fast) outline-none focus-visible:ring-2 focus-visible:ring-ring",
               iconOnly ? "w-10" : "px-3.5",
               on
                 ? "bg-card text-foreground shadow-(--shadow-control) dark:bg-accent"

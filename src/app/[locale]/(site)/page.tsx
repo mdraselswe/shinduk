@@ -43,7 +43,7 @@ export default async function HomePage() {
               {c.hero.secondaryCta}
             </ButtonLink>
           </div>
-          <p className="flex items-center gap-2.5 rounded-full bg-card py-2 pr-4 pl-3 text-[0.8125rem] font-semibold shadow-(--shadow-control)">
+          <p className="flex items-center gap-2.5 rounded-lg bg-card py-2 pr-4 pl-3 text-[0.8125rem] font-semibold shadow-(--shadow-control)">
             <span aria-hidden="true" className="size-2.5 rounded-full bg-success ring-4 ring-success/20" />
             {c.hero.note}
           </p>

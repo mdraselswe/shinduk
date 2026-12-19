@@ -48,7 +48,11 @@ async function loadMedia(): Promise<FileEntry[]> {
 export function PhotosScreen({ people }: { people?: ReactNode } = {}) {
   const t = useT();
   const locale = useLocale();
-  const { data, loading } = useLive("photos", loadMedia, [], { tables: ["files"], throttleMs: 1000 });
+  const { data, loading } = useLive("photos", loadMedia, [], {
+    tables: ["files"],
+    throttleMs: 1000,
+    keep: true,
+  });
   const [show, setShow] = useState<Shown>("all");
   const [viewing, setViewing] = useState<string | null>(null);
   const [picking, setPicking] = useState(false);
@@ -89,7 +93,7 @@ export function PhotosScreen({ people }: { people?: ReactNode } = {}) {
       flush
       tools={
         empty ? undefined : (
-          <div className="ml-2 rounded-full bg-card shadow-(--shadow-control)">{filter}</div>
+          <div className="ml-2 rounded-(--control-radius) bg-card shadow-(--shadow-control)">{filter}</div>
         )
       }
       actions={
@@ -121,7 +125,7 @@ export function PhotosScreen({ people }: { people?: ReactNode } = {}) {
           }
         />
       ) : (
-        <>
+        <div className="appear">
           <div className="px-4 pb-3 md:hidden">{filter}</div>
           {show === "all" ? people : null}
           {show === "all" && memories.length > 0 ? (
@@ -138,7 +142,7 @@ export function PhotosScreen({ people }: { people?: ReactNode } = {}) {
           ) : (
             <EmptyState title={t(show === "videos" ? "photos.noVideos" : "photos.noFavorites")} />
           )}
-        </>
+        </div>
       )}
 
       <MonthPicker
@@ -270,12 +274,12 @@ function TimelineSkeleton() {
   return (
     <div role="status" aria-label={t("app.loading")}>
       <div className="px-4 pb-3 md:hidden">
-        <Skeleton className="h-13 w-full rounded-full" />
+        <Skeleton className="h-13 w-full rounded-(--control-radius)" />
       </div>
       <div className="flex h-12 items-center px-4 md:px-0">
-        <Skeleton className="h-9 w-44 rounded-full" />
+        <Skeleton className="h-9 w-44 rounded-(--control-radius)" />
       </div>
-      <div className="grid grid-cols-3 gap-1 sm:grid-cols-[repeat(auto-fill,minmax(10.25rem,1fr))] sm:gap-2.5">
+      <div className="grid grid-cols-3 gap-1 max-md:mx-4 sm:grid-cols-[repeat(auto-fill,minmax(10.25rem,1fr))] sm:gap-2.5">
         {Array.from({ length: 28 }, (_, i) => (
           <Skeleton key={i} className="aspect-square rounded-md md:rounded-xl" />
         ))}

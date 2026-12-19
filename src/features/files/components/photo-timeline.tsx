@@ -106,7 +106,7 @@ export function PhotoTimeline({
   });
 
   return (
-    <div ref={ref} className="relative" style={{ height: width ? layout.height : "100dvh" }}>
+    <div ref={ref} className="relative max-md:mx-4" style={{ height: width ? layout.height : "100dvh" }}>
       {width
         ? visibleMonths(layout, view.from, view.to).map((m) => (
             <Month
@@ -152,12 +152,12 @@ function Month({
       style={{ top: section.top, height: section.height }}
     >
       {/* A label that floats over the photos, so there is no bar to paint behind it. */}
-      <div className="group/month pointer-events-none sticky top-[calc(var(--safe-t)+3.75rem)] z-10 flex h-12 items-center gap-1 px-3 md:top-(--bar-h) md:px-0">
-        <div className="pointer-events-auto flex h-9 items-center gap-2.5 rounded-full bg-card pr-1.5 pl-4 shadow-(--shadow-control)">
+      <div className="group/month pointer-events-none sticky top-[calc(var(--safe-t)+3.75rem)] z-10 flex h-12 items-center gap-1 md:top-(--bar-h)">
+        <div className="pointer-events-auto flex h-9 items-center gap-2.5 rounded-(--control-radius) bg-card pr-1.5 pl-3 shadow-(--shadow-control)">
           <h2 id={`month-${section.key}`} className="text-sm font-bold">
             {label}
           </h2>
-          <p className="rounded-full bg-tint px-2.5 py-0.5 text-xs font-semibold text-foreground nums">
+          <p className="rounded-md bg-tint px-2 py-0.5 text-xs font-semibold text-foreground nums">
             {t("photos.count", { count: section.items.length })}
           </p>
         </div>
@@ -166,7 +166,7 @@ function Month({
           label={t("files.select", { name: label })}
           onToggle={() => selection.toggleGroup(section.items.map((f) => f.id))}
           className={cn(
-            "pointer-events-auto rounded-full bg-card shadow-(--shadow-control) max-md:ml-auto",
+            "pointer-events-auto rounded-(--control-radius) bg-card shadow-(--shadow-control) max-md:ml-auto",
             !selecting &&
               "opacity-0 group-hover/month:opacity-100 focus-visible:opacity-100 pointer-coarse:hidden",
           )}
@@ -350,7 +350,7 @@ function Scrubber({
       >
         <span
           ref={bubble}
-          className="absolute right-12 rounded-full bg-foreground px-3.5 py-2 text-sm font-medium whitespace-nowrap text-background nums opacity-0 transition-opacity duration-(--motion-fast) group-data-grabbed/rail:opacity-100"
+          className="absolute right-12 rounded-(--control-radius) bg-foreground px-3.5 py-2 text-sm font-medium whitespace-nowrap text-background nums opacity-0 transition-opacity duration-(--motion-fast) group-data-grabbed/rail:opacity-100"
         />
         <span className="grid h-12 w-7 place-items-center rounded-l-full bg-popover text-muted-foreground shadow-(--shadow-overlay)">
           <ChevronsUpDown className="size-4" />

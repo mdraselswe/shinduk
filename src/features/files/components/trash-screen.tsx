@@ -29,7 +29,7 @@ async function loadTrash(): Promise<FileEntry[]> {
 
 export function TrashScreen() {
   const t = useT();
-  const { data: items, loading } = useLive("trash", loadTrash, []);
+  const { data: items, loading } = useLive("trash", loadTrash, [], { keep: true });
   const [view, setView] = useViewMode();
   const [viewing, setViewing] = useState<string | null>(null);
   const [doomed, setDoomed] = useState<readonly FileEntry[] | null>(null);
@@ -93,7 +93,7 @@ export function TrashScreen() {
             <Button variant="destructive" onClick={() => setDoomed(items)}>
               {t("trash.emptyAll")}
             </Button>
-            <div className="hidden rounded-full bg-card shadow-(--shadow-control) md:block">
+            <div className="hidden rounded-(--control-radius) bg-card shadow-(--shadow-control) md:block">
               <ViewToggle view={view} onChange={setView} />
             </div>
           </>

@@ -13,10 +13,19 @@ import { MORE, TABS, useActive } from "./nav";
 import { AccountAvatar } from "./sidebar";
 
 const TAB =
-  "group/tab flex h-12 items-center justify-center gap-2 rounded-full text-[0.8125rem] font-semibold outline-none transition-[background-color,color] duration-(--motion-base) focus-visible:ring-2 focus-visible:ring-bar-foreground [&_svg]:size-5.5 [&_svg]:shrink-0";
+  "group/tab absolute top-0 left-0 flex h-12 items-center justify-center gap-2 rounded-xl text-[0.8125rem] font-semibold outline-none transition-[translate,color] duration-(--motion-slow) ease-(--ease-ui) focus-visible:ring-2 focus-visible:ring-bar-foreground [&_svg]:size-5.5 [&_svg]:shrink-0";
 
-/** The tab you are on shows its name; the others keep theirs for screen readers. */
-const look = (on: boolean) => (on ? "face min-w-0 flex-1 px-3.5" : "w-12 shrink-0 text-bar-foreground");
+/**
+ * The tab you are on is wide and shows its name; the others are 3rem squares,
+ * 0.25rem apart. Places are set with `translate`, so when the tab changes the
+ * coloured face and the icons slide instead of jumping.
+ */
+const WIDE = "100cqw - 13rem";
+const place = (i: number, active: number) => ({
+  translate: `calc(${String(i * 3.25)}rem + ${i > active ? `${WIDE} - 3rem` : "0rem"}) 0`,
+});
+const look = (on: boolean) =>
+  on ? "w-[calc(100cqw-13rem)] px-3.5 text-primary-foreground" : "w-12 text-bar-foreground";
 
 function TabFace({ on, icon, label }: { on: boolean; icon: ReactNode; label: string }) {
   return (
@@ -24,7 +33,7 @@ function TabFace({ on, icon, label }: { on: boolean; icon: ReactNode; label: str
       <span className="transition-[scale] duration-(--motion-fast) ease-(--ease-ui) group-active/tab:scale-85">
         {icon}
       </span>
-      <span className={on ? "truncate" : "sr-only"}>{label}</span>
+      <span className={on ? "appear truncate" : "sr-only"}>{label}</span>
     </>
   );
 }
@@ -35,7 +44,10 @@ export function TabBar() {
   const locale = useLocale();
   const active = useActive();
   const [open, setOpen] = useState(false);
-  const moreOn = MORE.some((n) => active(n.href));
+  const tab = TABS.findIndex((n) => active(n.href));
+  // Anything that isn't a tab of its own is behind "More", the last place.
+  const at = tab === -1 ? TABS.length : tab;
+  const moreOn = tab === -1;
   const user = currentUser();
   const name = user ? [user.firstName, user.lastName].filter(Boolean).join(" ") : "";
   return (
@@ -47,10 +59,15 @@ export function TabBar() {
       />
       <nav
         aria-label={t("nav.mobile")}
-        className="fixed inset-x-4 bottom-[calc(var(--safe-b)+0.75rem)] z-40 mx-auto max-w-md rounded-full bg-bar p-2 shadow-(--shadow-overlay) md:hidden"
+        className="fixed inset-x-4 bottom-[calc(var(--safe-b)+0.75rem)] z-40 mx-auto max-w-md rounded-3xl bg-bar p-2 shadow-(--shadow-overlay) md:hidden"
       >
-        <div className="flex justify-between gap-1">
-          {TABS.map((item) => {
+        <div className="@container relative h-12">
+          <span
+            aria-hidden="true"
+            style={place(at, at)}
+            className="absolute top-0 left-0 h-12 w-[calc(100cqw-13rem)] rounded-xl face transition-[translate] duration-(--motion-slow) ease-(--ease-ui)"
+          />
+          {TABS.map((item, i) => {
             const on = active(item.href);
             const Icon = item.icon;
             return (
@@ -64,6 +81,7 @@ export function TabBar() {
                   e.preventDefault();
                   window.scrollTo({ top: 0, behavior: "smooth" });
                 }}
+                style={place(i, at)}
                 className={cn(TAB, look(on))}
               >
                 <TabFace on={on} icon={<Icon aria-hidden="true" />} label={t(item.label)} />
@@ -75,6 +93,7 @@ export function TabBar() {
             aria-haspopup="dialog"
             aria-expanded={open}
             onClick={() => setOpen(true)}
+            style={place(TABS.length, at)}
             className={cn(TAB, look(moreOn))}
           >
             <TabFace on={moreOn} icon={<Ellipsis aria-hidden="true" />} label={t("app.more")} />

@@ -17,6 +17,7 @@ import type { Route } from "next";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useDeferredValue, useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react";
 import { toast } from "sonner";
+import { ConfirmDialog } from "@/components/app/confirm-dialog";
 import { EmptyState } from "@/components/app/empty-state";
 import { Screen } from "@/components/app/screen";
 import { EmptyBox } from "@/components/illustrations/empty-box";
@@ -37,6 +38,7 @@ import { Segmented } from "@/components/ui/segmented";
 import { ROUTES } from "@/config/routes";
 import {
   FILE_KINDS,
+  formatBytes,
   libraryDb,
   listFolder,
   useLive,
@@ -146,7 +148,7 @@ export function FilesScreen() {
     "files-screen",
     loadAll,
     { files: [], sources: [] },
-    { tables: ["files", "sources"], throttleMs: 800 },
+    { tables: ["files", "sources"], throttleMs: 800, keep: true },
   );
   const [query, setQuery] = useState("");
   const [show, setShow] = useState<Show>(() => CHIPS.find((c) => c === params.get("show")) ?? "all");
@@ -166,6 +168,8 @@ export function FilesScreen() {
   const now = useNow();
 
   const [renaming, setRenaming] = useState(false);
+  /** The files the folder ZIP would hold, while it asks. */
+  const [zipping, setZipping] = useState<readonly FileEntry[] | null>(null);
   const go = (next: { source?: string; path?: string }, options: { replace?: boolean } = {}) => {
     const search = new URLSearchParams();
     if (next.source) search.set("source", next.source);
@@ -227,10 +231,8 @@ export function FilesScreen() {
     ? () => go(crumbs.length ? { source: source.id, path: crumbs.slice(0, -1).join("/") } : {})
     : undefined;
 
-  const downloadFolder = () => {
-    if (!source) return;
-    const inside = data.files.filter((f) => f.sourceId === source.id && f.path.startsWith(prefix));
-    if (inside.length === 0) return;
+  const inFolder = () => data.files.filter((f) => f.sourceId === source?.id && f.path.startsWith(prefix));
+  const downloadFolder = (inside: readonly FileEntry[]) => {
     void actions.downloadZip(
       inside,
       `${title}.zip`,
@@ -281,7 +283,7 @@ export function FilesScreen() {
               <Button
                 variant="outline"
                 size="icon"
-                onClick={downloadFolder}
+                onClick={() => setZipping(inFolder())}
                 aria-label={t("files.downloadFolder")}
                 title={t("files.downloadFolder")}
               >
@@ -295,7 +297,7 @@ export function FilesScreen() {
                 {...(phone ? { sort, onSort: setSort, view, onView: setView } : {})}
               />
             </FilterButton>
-            <div className="hidden rounded-full bg-card shadow-(--shadow-control) md:block">
+            <div className="hidden rounded-(--control-radius) bg-card shadow-(--shadow-control) md:block">
               <ViewToggle view={view} onChange={setView} />
             </div>
           </>
@@ -348,7 +350,7 @@ export function FilesScreen() {
           {loading ? (
             <FileListSkeleton view={view} />
           ) : (
-            <>
+            <div key={`${sourceId}/${path}`} className="appear">
               {atRoot || shown.length === 0 ? folderList : null}
               {atRoot && shown.length ? (
                 <h2 className="mb-3 text-[1.0625rem] font-bold">{t("overview.recent")}</h2>
@@ -379,7 +381,7 @@ export function FilesScreen() {
               {files.length > shown.length ? (
                 <LoadMore key={limit} onReach={() => setLimit(limit + PAGE)} />
               ) : null}
-            </>
+            </div>
           )}
         </>
       )}
@@ -387,6 +389,21 @@ export function FilesScreen() {
       <SelectionBar selection={selection} actions={bulk} />
       {move.dialog}
       {menu.menu}
+      <ConfirmDialog
+        open={zipping !== null}
+        onOpenChange={(open) => !open && setZipping(null)}
+        title={t("files.zipConfirmTitle", { name: title })}
+        body={t("files.zipConfirmBody", {
+          count: zipping?.length ?? 0,
+          size: formatBytes(zipping?.reduce((sum, f) => sum + f.size, 0) ?? 0),
+        })}
+        confirmLabel={t("files.download")}
+        cancelLabel={t("common.cancel")}
+        confirmDisabled={!zipping?.length}
+        onConfirm={() => {
+          if (zipping) downloadFolder(zipping);
+        }}
+      />
       {source ? (
         <RenameFolderDialog
           open={renaming}
@@ -443,7 +460,7 @@ function SearchField({ value, onChange }: { value: string; onChange: (value: str
         onChange={(e) => onChange(e.target.value)}
         placeholder={t("files.searchPlaceholder")}
         aria-label={t("files.searchPlaceholder")}
-        className="h-11 w-full rounded-full bg-card pr-11 pl-11 text-base font-medium shadow-(--shadow-control) transition-shadow duration-(--motion-fast) outline-none placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring md:text-sm"
+        className="h-11 w-full rounded-(--control-radius) bg-card pr-11 pl-11 text-base font-medium shadow-(--shadow-control) transition-shadow duration-(--motion-fast) outline-none placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring md:text-sm"
       />
       {value ? (
         <Button
@@ -620,7 +637,7 @@ function Breadcrumb({
                 onClick={p.go}
                 aria-current={last ? "page" : undefined}
                 className={cn(
-                  "max-w-56 truncate rounded-full px-2.5 py-1.5 outline-none hover:bg-card focus-visible:ring-2 focus-visible:ring-ring",
+                  "max-w-56 truncate rounded-(--control-radius) px-2.5 py-1.5 outline-none hover:bg-card focus-visible:ring-2 focus-visible:ring-ring",
                   last ? "font-bold" : "font-medium text-muted-foreground",
                 )}
               >

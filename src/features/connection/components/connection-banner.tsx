@@ -28,7 +28,7 @@ export function ConnectionBanner() {
           key={status}
           data-status={status}
           className={cn(
-            "flex animate-in items-center gap-2 rounded-full px-4 py-2 text-sm font-medium shadow-(--shadow-overlay) duration-(--motion-base) ease-(--ease-ui) fade-in slide-in-from-top-3",
+            "flex animate-in items-center gap-2 rounded-(--control-radius) px-4 py-2 text-sm font-medium shadow-(--shadow-overlay) duration-(--motion-base) ease-(--ease-ui) fade-in slide-in-from-top-3",
             offline ? "bg-foreground text-background" : "bg-success text-success-foreground",
           )}
         >

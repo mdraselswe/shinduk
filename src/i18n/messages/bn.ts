@@ -653,6 +653,8 @@ export const bn = {
   "files.zipTooBig":
     "এই ব্রাউজারে ZIP করার জন্য বেশি বড় (১.৫ GB-এর বেশি)। কম ফাইল বাছুন, অথবা পিসিতে Chrome বা Edge ব্যবহার করুন।",
   "files.downloadFolder": "ফোল্ডার ডাউনলোড (ZIP)",
+  "files.zipConfirmTitle": "“{name}” ZIP হিসেবে ডাউনলোড করবেন?",
+  "files.zipConfirmBody": "{count}টি ফাইল, {size}। আপনার টেলিগ্রাম থেকে এনে এই ডিভাইসে একটি ZIP বানানো হবে।",
   "files.moveShort": "সরান",
   "files.moveTo": "যেখানে সরাবেন",
   "files.moveTitle": "{count}টা সরান",

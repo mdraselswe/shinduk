@@ -26,7 +26,7 @@ export function useIndexerState() {
   );
 }
 
-const TABLES = { tables: ["people", "faces", "files"], throttleMs: 1500 } as const;
+const TABLES = { tables: ["people", "faces", "files"], throttleMs: 1500, keep: true } as const;
 
 export function usePeople(hidden = false): { data: PersonSummary[]; loading: boolean } {
   return useLive(`people-${String(hidden)}`, () => listPeople({ hidden }), [], TABLES);
@@ -42,6 +42,6 @@ export function useScanProgress() {
     "people-progress",
     scanProgress,
     { done: 0, total: 0, faces: 0 },
-    { tables: ["faceScans", "files"], throttleMs: 2000 },
+    { tables: ["faceScans", "files"], throttleMs: 2000, keep: true },
   );
 }

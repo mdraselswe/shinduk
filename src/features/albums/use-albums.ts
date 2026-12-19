@@ -21,7 +21,7 @@ const NO_ALBUMS: Loaded<AlbumSummary[]> = { data: [], failed: false };
 
 /** Every album, live. */
 export function useAlbums() {
-  return useLive("albums", () => safely(listAlbums, []), NO_ALBUMS);
+  return useLive("albums", () => safely(listAlbums, []), NO_ALBUMS, { keep: true });
 }
 
 const NO_ALBUM = { data: { album: undefined, files: [] as FileEntry[] }, failed: false };
@@ -32,5 +32,6 @@ export function useAlbum(id: string) {
     `album:${id}`,
     () => safely(async () => ({ album: await getAlbum(id), files: await albumFiles(id) }), NO_ALBUM.data),
     NO_ALBUM,
+    { keep: true },
   );
 }

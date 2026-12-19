@@ -24,6 +24,7 @@ export function SharesScreen() {
     "shares",
     () => libraryDb().shares.orderBy("createdAt").reverse().toArray(),
     [] as ShareEntry[],
+    { keep: true },
   );
   const [revoking, setRevoking] = useState<ShareEntry | null>(null);
   const [menu, setMenu] = useState<{ share: ShareEntry; anchor: Element } | null>(null);
