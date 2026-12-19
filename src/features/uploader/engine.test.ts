@@ -3,13 +3,26 @@ import "fake-indexeddb/auto";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type * as library from "@/features/library";
 import { libraryDb, META, setMeta, type QueueItem } from "@/features/library";
-import { READ_PHASE_MS, resumeText, sameMedia, STALL_MS, uploadEngine } from "./engine";
+import type { UploadCheckpoint } from "@/infrastructure/telegram";
+import { READ_PHASE_MS, resumeText, retryDelay, sameMedia, STALL_MS, uploadEngine } from "./engine";
+import { fullHash } from "./hashing";
+import { SAFE_PIECE } from "./parts";
 import { holdFile } from "./picked";
 
-const sendDocument = vi.fn<(input: { signal?: AbortSignal }) => Promise<{ messageId: number }>>();
+interface Sent {
+  signal?: AbortSignal;
+  fileName: string;
+  resume?: { from: unknown; save: (checkpoint: UploadCheckpoint) => void };
+}
+const sendDocument = vi.fn<(input: Sent) => Promise<{ messageId: number }>>();
+const { deleteMessages, Expired } = vi.hoisted(() => ({
+  deleteMessages: vi.fn(() => Promise.resolve()),
+  Expired: class UploadExpiredError extends Error {},
+}));
 
 vi.mock("@/infrastructure/telegram", () => ({
-  telegram: () => ({ sendDocument }),
+  telegram: () => ({ sendDocument, deleteMessages }),
+  UploadExpiredError: Expired,
   TgAuthError: class TgAuthError extends Error {
     code = "";
   },
@@ -80,6 +93,7 @@ afterEach(async () => {
   await vi.waitFor(() => expect(uploadEngine.getSnapshot().running).toBe(false));
   vi.useRealTimers();
   sendDocument.mockReset();
+  deleteMessages.mockClear();
 });
 
 describe("upload engine", () => {
@@ -274,6 +288,141 @@ describe("upload engine", () => {
     expect((await db.files.get("moved"))?.trashedAt).toBeTruthy();
   });
 
+  it("never gives up on a file because the connection is bad", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"] });
+    const db = await openLibrary();
+    sendDocument.mockRejectedValue(new Error("network down"));
+    await db.queue.put(item("trip.mp4", { attempts: 40 }));
+    uploadEngine.kick();
+    await vi.waitFor(() => expect(sendDocument).toHaveBeenCalledTimes(1));
+    await vi.advanceTimersByTimeAsync(60_000);
+    await vi.waitFor(() => expect(uploadEngine.getSnapshot().running).toBe(false));
+    const held = await db.queue.get("trip.mp4");
+    expect(held).toMatchObject({ state: "queued", attempts: 41, error: "network" });
+    expect(held?.retryAt).toBeGreaterThan(Date.now());
+
+    // Not tried before its time...
+    sendDocument.mockReset();
+    sendDocument.mockImplementation(uploaded);
+    uploadEngine.kick();
+    await vi.waitFor(() => expect(uploadEngine.getSnapshot().running).toBe(false));
+    expect(sendDocument).not.toHaveBeenCalled();
+    // ...but at once when the internet is back.
+    await uploadEngine.retryNow();
+    await vi.waitFor(async () => expect((await states())["trip.mp4"]).toBe("done"));
+  });
+
+  it("carries on a cut upload from its checkpoint, and forgets it once done", async () => {
+    const db = await openLibrary();
+    const checkpoint = { fileId: "9", partSize: 1, size: 1, sentThrough: 3, at: 1 };
+    sendDocument.mockImplementationOnce(({ resume }) => {
+      resume?.save(checkpoint);
+      return Promise.reject(new Error("FILE_ODD"));
+    });
+    sendDocument.mockImplementation(uploaded);
+    await db.queue.put(item("long.mp4"));
+    uploadEngine.kick();
+    await vi.waitFor(async () => expect((await states())["long.mp4"]).toBe("done"));
+    expect(sendDocument.mock.calls[0]?.[0].resume?.from).toBeNull();
+    expect(sendDocument.mock.calls[1]?.[0].resume?.from).toEqual(checkpoint);
+    expect((await db.queue.get("long.mp4"))?.resume).toBeUndefined();
+  });
+
+  it("sends only the missing pieces of a file after a restart", async () => {
+    const db = await openLibrary();
+    sendDocument.mockImplementation(uploaded);
+    const big = new File([new Uint8Array(1.5 * 1024 * 1024)], "big.bin", { lastModified: 1 });
+    const hash = await fullHash(big);
+    await db.queue.put(
+      item("big.bin", {
+        blob: big,
+        size: big.size,
+        resume: {
+          hash,
+          id: "kept-id",
+          limit: 512 * 1024,
+          parts: [
+            { chatId: 100, messageId: 501, size: 512 * 1024 },
+            { chatId: 100, messageId: 502, size: 512 * 1024 },
+          ],
+        },
+      }),
+    );
+    uploadEngine.kick();
+    await vi.waitFor(async () => expect((await states())["big.bin"]).toBe("done"));
+    expect(sendDocument.mock.calls.map(([sent]) => sent.fileName)).toEqual(["big.bin.part3of3"]);
+    const [file] = await db.files.toArray();
+    expect(file?.id).toBe("kept-id");
+    expect(file?.parts.slice(0, 2).map((p) => p.messageId)).toEqual([501, 502]);
+    expect(deleteMessages).not.toHaveBeenCalled();
+  });
+
+  it("starts again, and removes the old pieces, when the file changed meanwhile", async () => {
+    const db = await openLibrary();
+    sendDocument.mockImplementation(uploaded);
+    await db.queue.put(
+      item("edited.bin", {
+        resume: {
+          hash: "of the old content",
+          id: "old",
+          limit: 512 * 1024,
+          parts: [{ chatId: 100, messageId: 601, size: 5 }],
+        },
+      }),
+    );
+    uploadEngine.kick();
+    await vi.waitFor(async () => expect((await states())["edited.bin"]).toBe("done"));
+    expect((await db.files.toArray())[0]?.id).not.toBe("old");
+    expect(deleteMessages).toHaveBeenCalledWith(100, [601]);
+  });
+
+  it("uses smaller pieces once Telegram has dropped a half-sent file", async () => {
+    const db = await openLibrary();
+    sendDocument.mockRejectedValueOnce(new Expired("upload-expired"));
+    let limit: number | undefined;
+    sendDocument.mockImplementation(async () => {
+      limit = (await db.queue.get("slow.mp4"))?.resume?.limit;
+      return uploaded();
+    });
+    await db.queue.put(item("slow.mp4"));
+    uploadEngine.kick();
+    await vi.waitFor(async () => expect((await states())["slow.mp4"]).toBe("done"));
+    expect(limit).toBe(SAFE_PIECE);
+    expect((await db.queue.get("slow.mp4"))?.attempts).toBe(0);
+  });
+
+  it("remembers the new date of a file that was only touched", async () => {
+    const db = await openLibrary();
+    await db.sources.put({
+      id: "pc2",
+      kind: "folder",
+      label: "Docs",
+      topicId: 8,
+      createdAt: 0,
+      lastScanAt: null,
+      autoSync: true,
+      excludes: [],
+    });
+    sendDocument.mockImplementation(uploaded);
+    await db.queue.put(item("first", { sourceId: "pc2", path: "a.txt", name: "a.txt" }));
+    uploadEngine.kick();
+    await vi.waitFor(async () => expect((await states()).first).toBe("done"));
+    const same = (await db.queue.get("first"))?.size;
+    await db.queue.put(
+      item("first", {
+        id: "touched",
+        sourceId: "pc2",
+        path: "a.txt",
+        name: "a.txt",
+        lastModified: 99_000,
+        size: same,
+      }),
+    );
+    uploadEngine.kick();
+    await vi.waitFor(async () => expect((await states()).touched).toBe("skipped"));
+    expect((await db.files.toArray()).map((f) => f.modifiedAt)).toEqual([99_000]);
+  });
+
   it("keeps going after one file fails", async () => {
     const db = await openLibrary();
     sendDocument.mockRejectedValueOnce(new Error("FILE_PARTS_INVALID"));
@@ -342,6 +491,12 @@ describe("upload engine", () => {
     await vi.advanceTimersByTimeAsync(110_000);
     await vi.waitFor(async () => expect(await states()).toEqual({ "a.jpg": "done", "b.jpg": "done" }));
     expect(uploadEngine.getSnapshot().holding).toBeNull();
+  });
+});
+
+describe("retryDelay", () => {
+  it("grows, but never past 15 minutes", () => {
+    expect([1, 2, 3, 20, 5000].map(retryDelay)).toEqual([30_000, 60_000, 120_000, 900_000, 900_000]);
   });
 });
 

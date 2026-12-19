@@ -16,6 +16,10 @@ permissions:
 jobs:
   check:
     runs-on: ubuntu-latest
+    env:
+      # The e2e tests never reach Telegram; the app only needs to see itself as set up.
+      NEXT_PUBLIC_TELEGRAM_API_ID: "1"
+      NEXT_PUBLIC_TELEGRAM_API_HASH: "00000000000000000000000000000000"
     steps:
       - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v6

@@ -1,3 +1,4 @@
+import type { UploadCheckpoint } from "@/infrastructure/telegram";
 import type { FileKind } from "./kinds";
 
 /** Where a file came from: a PC folder, a phone pick, the vault, a linked chat. */
@@ -74,6 +75,19 @@ export interface SourceHandle {
   handle: FileSystemDirectoryHandle;
 }
 
+/** A half-finished upload. Only good for the very same content (`hash`). */
+export interface UploadResume {
+  hash: string;
+  /** The library id its captions already carry. */
+  id: string;
+  /** Size of the pieces it is split into; fixed once the first piece is sent. */
+  limit: number;
+  /** Pieces sent for good: messages in the library group no file points to yet. */
+  parts: RemotePart[];
+  /** The piece that was on its way. */
+  open?: UploadCheckpoint | undefined;
+}
+
 export type QueueState = "queued" | "reading" | "uploading" | "paused" | "done" | "failed" | "skipped";
 
 export interface QueueItem {
@@ -96,6 +110,10 @@ export interface QueueItem {
   quick?: string;
   /** When set, this upload replaces a changed file. */
   replaces?: string;
+  /** After a lost connection: not tried again before this time (ms). */
+  retryAt?: number;
+  /** What of it is already on Telegram, when it was cut half-way. */
+  resume?: UploadResume;
   /** Result once done. */
   fileId?: string;
   skipReason?: "duplicate" | "excluded" | "unchanged";

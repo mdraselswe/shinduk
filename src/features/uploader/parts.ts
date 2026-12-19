@@ -12,6 +12,13 @@ export const PART_LIMIT_PREMIUM = 4000 * MiB;
 /** Safety margin below Telegram's hard limit. */
 const SAFETY = 8 * MiB;
 
+/**
+ * Piece size for a file whose upload was cut for so long that Telegram dropped
+ * what had arrived. A finished piece is a message and never expires, so even a
+ * very poor connection gets through a big file piece by piece.
+ */
+export const SAFE_PIECE = 256 * MiB;
+
 export interface PartPlan {
   index: number;
   count: number;

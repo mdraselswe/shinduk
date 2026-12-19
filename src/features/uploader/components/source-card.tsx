@@ -81,6 +81,18 @@ export function SourceCard({
     { tables: ["queue"], throttleMs: 1500 },
   );
 
+  const { data: left } = useLive(
+    `left-${source.id}`,
+    () =>
+      libraryDb()
+        .queue.where("sourceId")
+        .equals(source.id)
+        .filter((q) => q.state !== "done" && q.state !== "skipped")
+        .count(),
+    0,
+    { tables: ["queue"], throttleMs: 1500 },
+  );
+
   useEffect(() => {
     if (!folder) return;
     let live = true;
@@ -151,7 +163,12 @@ export function SourceCard({
     ? t("upload.source.lastScan", { when: ago(source.lastScanAt) })
     : t("upload.source.neverScanned");
   const summary = t("upload.source.files", { count: stats.files, size: formatBytes(stats.bytes) });
-  const state = scanning === null ? checked : t("upload.source.scanning", { count: scanning });
+  const state =
+    scanning === null
+      ? left > 0
+        ? t("upload.source.waiting", { count: left })
+        : checked
+      : t("upload.source.scanning", { count: scanning });
   const leave = (next: () => void) => () => {
     setOpen(false);
     next();

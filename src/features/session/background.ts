@@ -3,7 +3,7 @@
 import { listenForRangeRequests, syncCaptions } from "@/features/files";
 import { backupIndex, getMeta, libraryDb, META, syncFromOtherDevices } from "@/features/library";
 import { startPeopleIndexer } from "@/features/people";
-import { folderPermission, scanFolderSource, uploadEngine, watchFolder } from "@/features/uploader";
+import { startFolderSync, uploadEngine } from "@/features/uploader";
 import { vaultCipher } from "@/features/vault";
 import { isLeader } from "./session-store";
 
@@ -14,7 +14,6 @@ import { isLeader } from "./session-store";
  */
 
 const BACKUP_DELAY = 60_000;
-const RESCAN_EVERY = 15 * 60_000;
 const OTHER_DEVICES_EVERY = 10 * 60_000;
 const OTHER_DEVICES_MIN_GAP = 2 * 60_000;
 
@@ -30,8 +29,12 @@ export function startQueueWatch(): () => void {
     if (navigator.onLine && (isLeader() || document.visibilityState === "visible")) uploadEngine.kick();
   };
   kick();
-  window.addEventListener("online", kick);
-  stops.push(() => window.removeEventListener("online", kick));
+  // Files waiting after a lost connection don't sit out their wait once it is back.
+  const onOnline = () => {
+    if (isLeader() || document.visibilityState === "visible") void uploadEngine.retryNow();
+  };
+  window.addEventListener("online", onOnline);
+  stops.push(() => window.removeEventListener("online", onOnline));
 
   // A phone that slept or switched apps froze the page: carry on when it is back.
   const onVisible = () => {
@@ -53,6 +56,7 @@ export function startQueueWatch(): () => void {
     void libraryDb()
       .queue.where("state")
       .anyOf("queued", "reading", "uploading")
+      .filter((q) => (q.retryAt ?? 0) <= Date.now())
       .count()
       .then((waiting) => {
         if (waiting) kick();
@@ -114,30 +118,8 @@ export function startBackground(): () => void {
   // People: look through photo thumbnails for faces while nothing is uploading.
   stops.push(startPeopleIndexer(() => uploadEngine.getSnapshot().active.length > 0));
 
-  const syncAll = async () => {
-    const sources = await libraryDb().sources.where("kind").equals("folder").toArray();
-    for (const source of sources) {
-      if (!source.autoSync) continue;
-      if ((await folderPermission(source.id)) !== "granted") continue;
-      await scanFolderSource(source.id).catch(() => undefined);
-    }
-  };
-  void syncAll();
-  const syncTimer = setInterval(() => void syncAll(), RESCAN_EVERY);
-  stops.push(() => clearInterval(syncTimer));
-
-  // Live folder changes where the browser can watch them.
-  void (async () => {
-    const sources = await libraryDb().sources.where("kind").equals("folder").toArray();
-    for (const source of sources) {
-      if (!source.autoSync || (await folderPermission(source.id)) !== "granted") continue;
-      const stop = await watchFolder(
-        source.id,
-        () => void scanFolderSource(source.id).catch(() => undefined),
-      );
-      if (stop) stops.push(stop);
-    }
-  })();
+  // Folders that keep in sync: changes on the disk go into the upload queue by themselves.
+  stops.push(startFolderSync());
 
   return () => {
     for (const stop of stops) stop();

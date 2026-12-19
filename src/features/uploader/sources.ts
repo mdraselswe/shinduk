@@ -206,13 +206,21 @@ export interface ScanProgress {
 export interface ScanResult extends ScanProgress {
   excluded: number;
   unchanged: number;
+  /** Files still being written (copied in, downloaded): left for the next look. */
+  settling: number;
 }
+
+/** A file changed less than this long ago may still be growing. */
+export const SETTLE_MS = 5000;
+/** A file that failed for good gets another chance on a look this much later. */
+const FAILED_AGAIN_MS = 60 * 60_000;
 
 async function* walk(
   dir: FileSystemDirectoryHandle,
   prefix: string,
   excluded: (path: string, isDir: boolean) => boolean,
   onExcluded: () => void,
+  onUnreadable: () => void,
 ): AsyncGenerator<{ path: string; handle: FileSystemFileHandle }> {
   const entries = (dir as PermissionedHandle).values?.();
   if (!entries) return;
@@ -223,8 +231,15 @@ async function* walk(
       onExcluded();
       continue;
     }
-    if (isDir) yield* walk(entry as FileSystemDirectoryHandle, path, excluded, onExcluded);
-    else yield { path, handle: entry as FileSystemFileHandle };
+    if (isDir) {
+      // A folder the system keeps closed leaves only itself out, not everything after it.
+      try {
+        yield* walk(entry as FileSystemDirectoryHandle, path, excluded, onExcluded, onUnreadable);
+      } catch (error) {
+        console.warn("Folder could not be read:", path, error);
+        onUnreadable();
+      }
+    } else yield { path, handle: entry as FileSystemFileHandle };
   }
 }
 
@@ -251,27 +266,48 @@ export async function scanFolderSource(
       // A file moved in Shinduk is still at its old place on the disk (ADR 0010).
       if (!f.trashedAt) known.set(diskPathOf(f), { size: f.size, modifiedAt: f.modifiedAt });
     });
-  const pending = new Set<string>();
+  const pending = new Map<string, QueueItem>();
   await db.queue
     .where("sourceId")
     .equals(sourceId)
     .each((q) => {
-      if (q.state !== "done" && q.state !== "skipped") pending.add(q.path);
+      if (q.state !== "done" && q.state !== "skipped") pending.set(q.path, q);
     });
 
-  const result: ScanResult = { seen: 0, queued: 0, bytes: 0, current: "", excluded: 0, unchanged: 0 };
+  const result: ScanResult = {
+    seen: 0,
+    queued: 0,
+    bytes: 0,
+    current: "",
+    excluded: 0,
+    unchanged: 0,
+    settling: 0,
+  };
+  const seenPending = new Set<string>();
+  let complete = true;
   let batch: QueueItem[] = [];
   const flush = async () => {
     if (batch.length) await db.queue.bulkPut(batch);
     batch = [];
   };
 
-  for await (const { path, handle } of walk(dir, "", excludes, () => (result.excluded += 1))) {
+  for await (const { path, handle } of walk(
+    dir,
+    "",
+    excludes,
+    () => (result.excluded += 1),
+    () => (complete = false),
+  )) {
     options.signal?.throwIfAborted();
     result.seen += 1;
     result.current = path;
     liveFiles.set(fileKey(sourceId, path), handle);
-    if (pending.has(path)) continue;
+    const waiting = pending.get(path);
+    if (waiting) {
+      seenPending.add(path);
+      await refreshWaiting(waiting, handle, result);
+      continue;
+    }
     if (source.mediaOnly && !isMediaFile(path)) {
       result.excluded += 1;
       continue;
@@ -285,6 +321,8 @@ export async function scanFolderSource(
     const prior = known.get(path);
     if (prior && prior.size === file.size && Math.abs(prior.modifiedAt - file.lastModified) < 2000) {
       result.unchanged += 1;
+    } else if (stillChanging(file)) {
+      result.settling += 1;
     } else if (file.size > 0) {
       const now = Date.now();
       batch.push({
@@ -309,10 +347,63 @@ export async function scanFolderSource(
     if (result.seen % 50 === 0) options.onProgress?.({ ...result });
   }
   await flush();
+  // Deleted or renamed on the disk before it was sent: nothing left to send.
+  if (complete) {
+    const gone = [...pending.values()].filter(
+      (q) => !seenPending.has(q.path) && (q.state === "queued" || q.state === "failed"),
+    );
+    await db.queue
+      .where("id")
+      .anyOf(gone.map((q) => q.id))
+      .filter((q) => q.state === "queued" || q.state === "failed")
+      .delete();
+  }
   await db.sources.update(sourceId, { lastScanAt: Date.now() });
   options.onProgress?.({ ...result });
   if (result.queued) await logActivity({ kind: "scan", text: `scan:${source.label}`, count: result.queued });
   return result;
+}
+
+function stillChanging(file: File): boolean {
+  const age = Date.now() - file.lastModified;
+  return age >= 0 && age < SETTLE_MS;
+}
+
+/**
+ * A file already in the queue: if it changed meanwhile, the queue gets its new
+ * size and date; if it failed, it is tried again, so nobody has to press Retry.
+ */
+async function refreshWaiting(
+  item: QueueItem,
+  handle: FileSystemFileHandle,
+  result: ScanResult,
+): Promise<void> {
+  if (item.state !== "queued" && item.state !== "failed") return;
+  const retry =
+    item.state === "failed" &&
+    (item.error === "file-missing" || Date.now() - item.updatedAt > FAILED_AGAIN_MS);
+  if (item.state === "failed" && !retry) return;
+  const file = await handle.getFile().catch(() => null);
+  if (!file) return;
+  if (stillChanging(file)) {
+    result.settling += 1;
+    return;
+  }
+  const changed = file.size !== item.size || Math.abs(file.lastModified - item.lastModified) >= 2000;
+  if (!retry && !changed) return;
+  const updated = await libraryDb()
+    .queue.where("id")
+    .equals(item.id)
+    .filter((q) => q.state === item.state)
+    .modify({
+      size: file.size,
+      lastModified: file.lastModified,
+      ...(retry ? { state: "queued" as const, attempts: 0, error: null } : {}),
+    });
+  if (updated && retry) {
+    result.queued += 1;
+    result.bytes += file.size;
+  }
 }
 
 export interface PickResult {

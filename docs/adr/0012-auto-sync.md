@@ -1,0 +1,36 @@
+# 0012. Auto sync: uploads that look after themselves, and thin native shells
+
+**Status:** accepted · **Date:** 2026-12-19
+
+## Context
+
+Chosen folders on a PC or an Android phone should back up by themselves whenever there is any internet, and carry on after the connection drops or the device was off. Nobody should have to press a button. A web page can't do all of that: it stops when its window closes, and Android forgets its folder access.
+
+Sync is one way, from the device to Shinduk. Nothing is downloaded to other devices by itself, and deleting a file on the device keeps it in Shinduk.
+
+## Decision
+
+**One engine.** The upload engine in `src/features/uploader` stays the only one. Native shells open the same web app and add only what a page can't have: starting with the device, staying alive in the background, and lasting folder access.
+
+**Uploads carry on half-way.** Files over 10 MB are sent by our own loop (`src/infrastructure/telegram/resumable-upload.ts`), which writes down how far it got (`QueueItem.resume`). The checkpoint is used only for the same content (SHA-256). Telegram keeps the parts of an unfinished file for "several minutes to several hours", so:
+
+- a checkpoint older than 6 hours is not used;
+- when Telegram says parts are missing (`UploadExpiredError`), the file starts again in 256 MiB pieces. A finished piece is a message and never expires, so a file of any size gets through a poor connection in the end;
+- finished pieces are kept across restarts. If the file changes or is taken out of the queue, its pieces are deleted from Telegram; no library file ever pointed to them.
+
+Vault files are encrypted afresh each time and always start again. They are picked by hand, not synced.
+
+**A bad connection never fails a file.** Network errors and stalls put the file back in the queue with a growing wait (30 s to 15 min, `retryAt`). Coming online clears the wait. While the browser says it is offline the queue waits (`holding: "offline"`).
+
+**Folders are looked through when it matters** (`src/features/uploader/folder-sync.ts`): at start, when a folder is added or gets its access back, on a change reported by `FileSystemObserver`, when the internet returns, after the computer slept, and every 15 minutes. A look also:
+
+- leaves files changed in the last 5 seconds (still being written) for the next look;
+- tries files that failed over an hour ago again;
+- drops waiting files that are gone from the disk;
+- goes past a subfolder it may not open instead of stopping there.
+
+## Consequences
+
+- Retry buttons remain for phone picks, which have no folder to look at again.
+- Pieces of 256 MiB show as `name.part1of6` in Telegram itself; inside Shinduk it is one file, as with any split file.
+- A crash between Telegram accepting a message and the index being written can still leave one unused message behind, as before.

@@ -17,15 +17,16 @@ import {
   type QueueItem,
   type RemotePart,
   type Source,
+  type UploadResume,
 } from "@/features/library";
 import { site } from "@/config";
 import { formatter, translator } from "@/i18n";
-import { telegram, TgAuthError } from "@/infrastructure/telegram";
+import { telegram, TgAuthError, UploadExpiredError, type UploadCheckpoint } from "@/infrastructure/telegram";
 import { encryptBlob, encryptedSize } from "@/lib/crypto";
 import { quickFingerprint } from "./hashing";
 import { hashOffThread } from "./media-worker-client";
 import { readMediaInfo } from "./media-info";
-import { maxPartSize, partFileName, planParts } from "./parts";
+import { maxPartSize, partFileName, planParts, SAFE_PIECE } from "./parts";
 import { heldFile, numberedPath, releaseFile } from "./picked";
 import {
   battery,
@@ -70,8 +71,15 @@ export interface EngineSnapshot {
   resumeAt: number | null;
 }
 
-/** Why the whole queue waits: Wi-Fi or a charger (Settings → Backup), or a long pause Telegram asked for. */
-export type QueueHold = HoldReason | "telegram";
+/** Why the whole queue waits: no internet, Wi-Fi or a charger (Settings → Backup), or a long pause Telegram asked for. */
+export type QueueHold = HoldReason | "telegram" | "offline";
+
+/** The words for each reason except Telegram's, which also says when it ends. */
+export const HOLD_TEXT = {
+  wifi: "dock.waitWifi",
+  battery: "dock.waitBattery",
+  offline: "dock.waitOffline",
+} as const satisfies Record<Exclude<QueueHold, "telegram">, string>;
 
 type Listener = () => void;
 
@@ -100,6 +108,17 @@ export function resumeText(
   if (at === null) return "…";
   return at - now > 20 * 60 * 60_000 ? fmt.dateTime(at) : fmt.date(at, { timeStyle: "short" });
 }
+
+/**
+ * After a lost connection a file waits a little longer each time (30 s, 1 min,
+ * 2 min … 15 min) and is tried again for as long as it takes. Pure, for tests.
+ */
+export function retryDelay(attempts: number): number {
+  return Math.min(15 * 60_000, 30_000 * 2 ** Math.max(0, attempts - 1));
+}
+
+/** How often the place reached in a big upload is written down. */
+const CHECKPOINT_EVERY_MS = 3000;
 
 /** The next item to upload: the oldest small one, else the oldest. Pure, for tests. */
 export function pickNext<T extends Pick<QueueItem, "size" | "createdAt">>(
@@ -222,8 +241,32 @@ class UploadEngine {
 
   async cancel(id: string) {
     this.controllers.get(id)?.abort(new DOMException("Cancelled", "AbortError"));
+    const item = await libraryDb().queue.get(id);
     await libraryDb().queue.delete(id);
     releaseFile(id);
+    this.dropPieces(item?.resume);
+  }
+
+  /** The internet is back: files waiting after a lost connection are tried now. */
+  async retryNow() {
+    await libraryDb()
+      .queue.where("state")
+      .equals("queued")
+      .filter((q) => q.retryAt !== undefined)
+      .modify({ retryAt: undefined });
+    this.kick();
+  }
+
+  /** Pieces of a file that will not be finished: no file points to these messages. */
+  private dropPieces(resume: UploadResume | undefined) {
+    const [first] = resume?.parts ?? [];
+    if (!resume || !first) return;
+    telegram()
+      .deleteMessages(
+        first.chatId,
+        resume.parts.map((p) => p.messageId),
+      )
+      .catch((error: unknown) => console.warn("Unfinished pieces were not removed:", error));
   }
 
   /** Folder access is back: its waiting files go on. */
@@ -234,7 +277,10 @@ class UploadEngine {
 
   async retryFailed() {
     const db = libraryDb();
-    await db.queue.where("state").equals("failed").modify({ state: "queued", attempts: 0, error: null });
+    await db.queue
+      .where("state")
+      .equals("failed")
+      .modify({ state: "queued", attempts: 0, error: null, retryAt: undefined });
     this.kick();
   }
 
@@ -243,9 +289,12 @@ class UploadEngine {
     for (const controller of this.controllers.values())
       controller.abort(new DOMException("Cancelled", "AbortError"));
     const db = libraryDb();
-    const ids = await db.queue.toCollection().primaryKeys();
+    const items = await db.queue.toArray();
     await db.queue.clear();
-    for (const id of ids) releaseFile(id);
+    for (const item of items) {
+      releaseFile(item.id);
+      this.dropPieces(item.resume);
+    }
     this.blocked.clear();
   }
 
@@ -307,6 +356,7 @@ class UploadEngine {
   /** Telegram's long wait, Wi-Fi only, low battery (Settings → Backup): why to wait now, if at all. */
   private currentHold(): QueueHold | null {
     if (Date.now() < this.floodHoldUntil) return "telegram";
+    if (typeof navigator !== "undefined" && navigator.onLine === false) return "offline";
     return holdReason(uploadPrefs(), connectionType(), this.power);
   }
 
@@ -396,7 +446,7 @@ class UploadEngine {
           .modify({ state: "queued" });
         const item = pickNext(
           (await db.queue.where("state").equals("queued").toArray()).filter(
-            (q) => !this.blocked.has(q.sourceId),
+            (q) => !this.blocked.has(q.sourceId) && (q.retryAt ?? 0) <= now,
           ),
         );
         if (item) await db.queue.update(item.id, { state: "reading", updatedAt: Date.now() });
@@ -482,6 +532,9 @@ class UploadEngine {
       let path = item.path;
       let samePath = await atPath(path);
       if (samePath?.hash === hash) {
+        // Only its date on the disk changed: remember that, or every scan would read the whole file again.
+        if (source.kind === "folder")
+          await db.files.update(samePath.id, { modifiedAt: item.lastModified, size: file.size });
         await db.queue.update(item.id, { state: "skipped", skipReason: "unchanged", updatedAt: Date.now() });
         releaseFile(item.id);
         return;
@@ -512,7 +565,10 @@ class UploadEngine {
       const kind = kindOf(item.name, file.type);
       const mime = mimeOf(item.name, file.type);
       const now = Date.now();
-      const id = crypto.randomUUID();
+      // Cut half-way last time: the same content carries on, anything else starts again.
+      let resume = source.kind !== "vault" && item.resume?.hash === hash ? item.resume : undefined;
+      const stale = resume ? undefined : item.resume;
+      const id = resume?.id ?? crypto.randomUUID();
 
       // Same content elsewhere in the library: reuse its Telegram copy instead of uploading again.
       const twin =
@@ -544,8 +600,10 @@ class UploadEngine {
           skipReason: "duplicate",
           fileId: id,
           blob: undefined,
+          resume: undefined,
           updatedAt: now,
         });
+        this.dropPieces(item.resume);
         releaseFile(item.id);
         await markDirty();
         return;
@@ -582,11 +640,15 @@ class UploadEngine {
       const vault = source.kind === "vault" ? this.vault() : null;
       if (source.kind === "vault" && !vault) throw new Error("vault-locked");
 
-      const plain = planParts(file.size, vault ? maxPartSize(premium) - 64 * 1024 : maxPartSize(premium));
-      const parts: RemotePart[] = [];
-      let uploadedBefore = 0;
+      const limit = resume?.limit ?? (vault ? maxPartSize(premium) - 64 * 1024 : maxPartSize(premium));
+      const plain = planParts(file.size, limit);
+      this.dropPieces(stale);
+      // Vault files are encrypted afresh each time, so they can't carry on half-way.
+      if (!vault) resume ??= { hash, id, limit, parts: [] };
+      const parts: RemotePart[] = [...(resume?.parts ?? [])];
+      let uploadedBefore = parts.reduce((n, p) => n + p.size, 0);
       clearTimeout(readTimer);
-      await db.queue.update(item.id, { state: "uploading", updatedAt: Date.now() });
+      await db.queue.update(item.id, { state: "uploading", resume, updatedAt: Date.now() });
       this.trackActive(item.id, { phase: "uploading" });
 
       const displayDate = new Intl.DateTimeFormat("en-GB", {
@@ -595,7 +657,7 @@ class UploadEngine {
       }).format(effectiveDate({ takenAt: info.takenAt, modifiedAt: item.lastModified }));
       const storedName = vault ? await vault.encryptName(path) : path;
 
-      for (const part of plain) {
+      for (const part of plain.slice(parts.length)) {
         const slice = file.slice(part.start, part.end);
         const body = vault ? encryptBlob(slice, vault.key) : slice;
         const size = vault ? encryptedSize(part.size) : part.size;
@@ -615,7 +677,16 @@ class UploadEngine {
           },
           displayDate,
         );
-        let lastReported = 0;
+        let lastReported: number | null = null;
+        let open = resume?.open ?? null;
+        let savedAt = 0;
+        const keep = (checkpoint: UploadCheckpoint) => {
+          open = checkpoint;
+          if (!resume || Date.now() - savedAt < CHECKPOINT_EVERY_MS) return;
+          savedAt = Date.now();
+          resume = { ...resume, open: checkpoint };
+          void db.queue.update(item.id, { resume }).catch(() => undefined);
+        };
         const doc = await this.withRetry(
           (attemptSignal, alive) =>
             telegram().sendDocument({
@@ -628,9 +699,11 @@ class UploadEngine {
               caption,
               ...(part.index === 0 && info.thumb && !vault ? { thumb: info.thumb } : {}),
               signal: attemptSignal,
+              ...(vault ? {} : { resume: { from: open, save: keep } }),
               onProgress: (sent) => {
                 alive();
-                const delta = sent - lastReported;
+                // The first report of an upload that carries on is what was there already, not speed.
+                const delta = lastReported === null ? (open ? 0 : sent) : sent - lastReported;
                 lastReported = sent;
                 if (delta > 0) this.sampleSpeed(delta);
                 this.trackActive(item.id, { done: uploadedBefore + Math.min(sent, size) });
@@ -640,7 +713,8 @@ class UploadEngine {
         );
         parts.push({ chatId, messageId: doc.messageId, size });
         uploadedBefore += size;
-        await db.queue.update(item.id, { uploaded: uploadedBefore, updatedAt: Date.now() });
+        if (resume) resume = { ...resume, parts: [...parts], open: undefined };
+        await db.queue.update(item.id, { uploaded: uploadedBefore, resume, updatedAt: Date.now() });
       }
 
       const entry: FileEntry = {
@@ -682,6 +756,9 @@ class UploadEngine {
           uploaded: uploadedBefore,
           updatedAt: Date.now(),
           blob: undefined,
+          // These pieces belong to a file now.
+          resume: undefined,
+          error: null,
         });
       });
       releaseFile(item.id);
@@ -707,6 +784,29 @@ class UploadEngine {
         // No folder access now (Android forgets it when the app closes): wait for it, don't fail.
         this.blocked.add(item.sourceId);
         await db.queue.update(item.id, { state: "queued", error: "permission", updatedAt: Date.now() });
+        this.set({ lastError: message });
+      } else if (error instanceof UploadExpiredError) {
+        // Telegram dropped the half-sent piece. Smaller pieces from now on: each finished one stays for good.
+        const kept = (await db.queue.get(item.id))?.resume;
+        await db.queue.update(item.id, {
+          state: "queued",
+          resume: kept && {
+            ...kept,
+            open: undefined,
+            ...(kept.parts.length === 0 ? { limit: Math.min(kept.limit, SAFE_PIECE) } : {}),
+          },
+          updatedAt: Date.now(),
+        });
+      } else if (!aborted && (error instanceof StalledError || isTransient(error))) {
+        // The connection, not the file: never "failed", tried again by itself for as long as it takes.
+        const attempts = item.attempts + 1;
+        await db.queue.update(item.id, {
+          state: "queued",
+          attempts,
+          error: "network",
+          retryAt: Date.now() + retryDelay(attempts),
+          updatedAt: Date.now(),
+        });
         this.set({ lastError: message });
       } else if (aborted) {
         const exists = await db.queue.get(item.id);

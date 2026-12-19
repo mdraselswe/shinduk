@@ -10,7 +10,7 @@ import { libraryDb, useLive, type Source } from "@/features/library";
 import { useRelativeTime } from "@/hooks/use-relative-time";
 import { useFormatter, useT } from "@/i18n/client";
 import { cn } from "@/lib/utils";
-import { resumeText, uploadEngine, type QueueHold } from "../engine";
+import { HOLD_TEXT, resumeText, uploadEngine, type QueueHold } from "../engine";
 import { folderPermission } from "../sources";
 import { useUploadEngine } from "../use-upload-engine";
 
@@ -123,7 +123,7 @@ export function BackupStatus({
             ? t("status.paused")
             : issue.reason === "telegram"
               ? t("dock.waitTelegram", { time: resumeText(engine.resumeAt, fmt) })
-              : t(issue.reason === "wifi" ? "dock.waitWifi" : "dock.waitBattery");
+              : t(HOLD_TEXT[issue.reason]);
   // One short problem is the headline itself; several, or a long one, get a list.
   const [first] = issues;
   const only =

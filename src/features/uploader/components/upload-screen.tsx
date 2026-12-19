@@ -398,7 +398,7 @@ function PickRow({
 function errorText(t: ReturnType<typeof useT>, error: string | null): string | null {
   if (!error) return null;
   const known = (
-    ["file-missing", "permission", "vault-locked", "auth", "repick", "unreadable"] as const
+    ["file-missing", "permission", "vault-locked", "auth", "repick", "unreadable", "network"] as const
   ).find((e) => e === error);
   if (known) return t(`upload.err.${known}`);
   if (error.startsWith("flood:")) return t("upload.err.flood", { seconds: error.slice(6) });
@@ -502,7 +502,12 @@ function QueueSection({
             {queue.map((q) => {
               const live = active.get(q.id);
               const working = q.state === "uploading" || q.state === "reading";
-              const problem = q.state === "failed" || q.error === "permission" ? errorText(t, q.error) : null;
+              const problem =
+                q.state === "failed" ||
+                q.error === "permission" ||
+                (q.state === "queued" && q.error === "network")
+                  ? errorText(t, q.error)
+                  : null;
               const skipped = q.state === "skipped" && q.skipReason ? t(`upload.skip.${q.skipReason}`) : null;
               return (
                 <li
@@ -514,7 +519,7 @@ function QueueSection({
                     <span
                       className={cn(
                         "text-[0.8125rem] text-pretty text-muted-foreground nums md:text-xs",
-                        problem ? "text-destructive" : "truncate",
+                        problem ? (q.error === "network" ? null : "text-destructive") : "truncate",
                       )}
                     >
                       {problem ??

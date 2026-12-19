@@ -5,6 +5,7 @@ import type { Message, Peer, RawDocument, TelegramClient, User } from "@mtcute/w
 import type {
   MediaFilter,
   SentCode,
+  SendDocumentInput,
   SentCodeKind,
   TelegramGateway,
   TgDialog,
@@ -12,7 +13,8 @@ import type {
   TgTopic,
   TgUser,
 } from "./types";
-import { TgAuthError } from "./types";
+import { isExpiredUpload, RESUMABLE_FROM, uploadResumable, usableCheckpoint } from "./resumable-upload";
+import { TgAuthError, UploadExpiredError } from "./types";
 
 /**
  * mtcute implementation of TelegramGateway. The client and mtcute itself are
@@ -32,6 +34,8 @@ export interface GatewayOptions {
 }
 
 const MESSAGE_CACHE = 400;
+/** Parts on their way per upload connection (as mtcute does). */
+const REQUESTS_PER_CONNECTION = 3;
 
 export function createGateway(options: GatewayOptions): TelegramGateway {
   let mtPromise: Promise<Mtcute> | null = null;
@@ -143,6 +147,55 @@ export function createGateway(options: GatewayOptions): TelegramGateway {
       throw new TgAuthError("NETWORK", null, error.message);
     }
     throw new TgAuthError("UNKNOWN", null, error instanceof Error ? error.message : String(error));
+  };
+
+  /** Sends a big file's parts over the upload connections, carrying on from the last checkpoint. */
+  const uploadBigFile = async (
+    tg: TelegramClient,
+    input: SendDocumentInput & { file: Blob; resume: NonNullable<SendDocumentInput["resume"]> },
+  ) => {
+    const { Long } = await mt();
+    const pool = await tg.getPoolSize("upload");
+    const { fileId, parts } = await uploadResumable({
+      file: input.file,
+      from: input.resume.from,
+      newFileId: () => {
+        const [high = 0, low = 0] = crypto.getRandomValues(new Int32Array(2));
+        return Long.fromBits(low, high).toString();
+      },
+      sendPart: async ({ fileId: id, index, total, bytes }) => {
+        const ok = await tg.call(
+          {
+            _: "upload.saveBigFilePart",
+            fileId: Long.fromString(id),
+            filePart: index,
+            fileTotalParts: total,
+            bytes,
+          },
+          {
+            kind: "upload",
+            maxRetryCount: Infinity,
+            floodSleepThreshold: Infinity,
+            ...(input.signal ? { abortSignal: input.signal } : {}),
+          },
+        );
+        if (!ok) throw new Error(`network: part ${String(index)} was not saved`);
+      },
+      parallel: pool * REQUESTS_PER_CONNECTION,
+      onCheckpoint: input.resume.save,
+      ...(input.onProgress ? { onProgress: input.onProgress } : {}),
+      ...(input.signal ? { signal: input.signal } : {}),
+    });
+    return {
+      inputFile: {
+        _: "inputFileBig" as const,
+        id: Long.fromString(fileId),
+        parts,
+        name: input.fileName,
+      },
+      size: input.file.size,
+      mime: input.mime,
+    };
   };
 
   return {
@@ -292,6 +345,32 @@ export function createGateway(options: GatewayOptions): TelegramGateway {
     async sendDocument(input) {
       const tg = await client();
       const { InputMedia } = await mt();
+      const { file, resume } = input;
+      if (resume && file instanceof Blob && file.size > RESUMABLE_FROM) {
+        const carriedOn = usableCheckpoint(resume.from, file.size) !== null;
+        try {
+          const uploaded = await uploadBigFile(tg, { ...input, file, resume });
+          const msg = await tg.sendMedia(
+            input.chatId,
+            InputMedia.document(uploaded, {
+              fileName: input.fileName,
+              fileMime: input.mime,
+              caption: input.caption,
+              ...(input.thumb ? { thumb: input.thumb } : {}),
+            }),
+            {
+              ...(input.topicId ? { threadId: input.topicId } : {}),
+              silent: true,
+              ...(input.signal ? { abortSignal: input.signal } : {}),
+            },
+          );
+          return toDocument(remember(msg), input.topicId) ?? fail("Upload did not return a file");
+        } catch (error) {
+          // Only an upload carried on from before can have lost its parts; anything else is a real error.
+          if (carriedOn && isExpiredUpload(error)) throw new UploadExpiredError();
+          throw error;
+        }
+      }
       const msg = await tg.sendMedia(
         input.chatId,
         InputMedia.document(input.file, {

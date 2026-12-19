@@ -47,6 +47,27 @@ export class TgAuthError extends Error {
   }
 }
 
+/** The parts of an unfinished upload are gone from Telegram: it has to start again. */
+export class UploadExpiredError extends Error {
+  constructor() {
+    super("upload-expired");
+    this.name = "UploadExpiredError";
+  }
+}
+
+/** How far a big upload got: enough to carry on after a lost connection or a restart. */
+export interface UploadCheckpoint {
+  /** Telegram's 64-bit id for the unfinished file, as text. */
+  fileId: string;
+  partSize: number;
+  /** Size of the file these parts belong to. */
+  size: number;
+  /** Every part before this one is on Telegram. */
+  sentThrough: number;
+  /** When the upload began: Telegram drops the parts after some hours. */
+  at: number;
+}
+
 export interface TgTopic {
   id: number;
   title: string;
@@ -81,6 +102,12 @@ export interface SendDocumentInput {
   mime: string;
   caption: string;
   thumb?: Blob;
+  /**
+   * Lets a big file carry on where it was cut. `from` is the last checkpoint
+   * kept; `save` gets a new one after every part. The caller must make sure the
+   * file is the same one, byte for byte.
+   */
+  resume?: { from: UploadCheckpoint | null; save: (checkpoint: UploadCheckpoint) => void };
   onProgress?: (sent: number, total: number) => void;
   signal?: AbortSignal;
 }
