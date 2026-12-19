@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="channel_backup">ব্যাকআপ চলছে</string>
+    <string name="notification_title">শিন্দুক ব্যাকআপ করছে</string>
+    <string name="notification_checking">নতুন ফাইল খোঁজা হচ্ছে</string>
+    <string name="offline">ইন্টারনেটের অপেক্ষায়। ফিরলে শিন্দুক নিজেই খুলবে।</string>
+    <string name="webview_old">Play Store থেকে \"Android System WebView\" আপডেট করে আবার শিন্দুক খুলুন।</string>
+    <string name="saved">Downloads-এ সেভ হয়েছে: %1$s</string>
+    <string name="no_app">এই ফোনের কোনো অ্যাপ এটি খুলতে পারে না।</string>
+</resources>

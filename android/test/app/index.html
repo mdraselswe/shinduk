@@ -1,0 +1,124 @@
+<!doctype html>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width" />
+<title>Shell test page</title>
+<p>
+  Stands in for the web app in background.py: it speaks the same protocol as
+  src/infrastructure/native/android.ts.
+</p>
+<script>
+  const started = Date.now();
+  const log = (what, data = {}) =>
+    fetch("/log", {
+      method: "POST",
+      body: JSON.stringify({ what, page: started, visible: document.visibilityState, ...data }),
+    }).catch(() => undefined);
+
+  let next = 1;
+  const waiting = new Map();
+  const call = (name, args = {}) =>
+    new Promise((resolve, reject) => {
+      const id = next++;
+      waiting.set(id, { resolve, reject });
+      shindukAndroid.postMessage(JSON.stringify({ id, call: name, args }));
+    });
+  shindukAndroid.onmessage = ({ data }) => {
+    if (data instanceof ArrayBuffer) {
+      const id = new DataView(data).getInt32(0);
+      waiting.get(id)?.resolve(new Uint8Array(data, 4));
+      waiting.delete(id);
+      return;
+    }
+    const message = JSON.parse(data);
+    if (message.event) return onEvent(message.event);
+    const job = waiting.get(message.id);
+    waiting.delete(message.id);
+    if (message.error) job?.reject(new Error(message.error));
+    else job?.resolve(message.result);
+  };
+
+  const hex = (bytes) => [...new Uint8Array(bytes)].map((b) => b.toString(16).padStart(2, "0")).join("");
+  const folder = () => JSON.parse(localStorage.getItem("folder") ?? "null");
+
+  async function walk(tree, doc, prefix, out) {
+    for (const entry of await call("list", { tree, doc })) {
+      if (entry.dir) await walk(tree, entry.doc, `${prefix}${entry.name}/`, out);
+      else out.push({ path: prefix + entry.name, ...entry });
+    }
+    return out;
+  }
+
+  /** Reads every file twice: hashed by the phone, and in pieces as an upload would. */
+  async function look(why) {
+    const { tree, doc } = folder();
+    const files = await walk(tree, doc, "", []);
+    for (const f of files) {
+      const parts = [];
+      for (let at = 0; at < f.size; at += 524288)
+        parts.push(await call("read", { tree, doc: f.doc, start: at, length: 524288 }));
+      const bytes = await new Blob(parts).arrayBuffer();
+      const read = hex(await crypto.subtle.digest("SHA-256", bytes));
+      const hash = await call("hash", { tree, doc: f.doc });
+      const info = /jpg$/.test(f.name) ? await call("info", { tree, doc: f.doc, kind: "photo" }) : null;
+      await log("file", {
+        why,
+        path: f.path,
+        size: f.size,
+        read,
+        hash,
+        info: info && { ...info, thumb: info.thumb?.length },
+      });
+    }
+    return files.length;
+  }
+
+  let working = null;
+  function onEvent(event) {
+    void log("event", { event });
+    if (event !== "sync") return;
+    working ??= work().finally(() => (working = null));
+  }
+
+  /** Looks at the folder, then pretends to upload for as long as the test says. */
+  async function work() {
+    await call("status", { busy: true, text: "Looking", wifiOnly: false });
+    const count = folder() ? await look("sync") : 0;
+    await call("synced");
+    const { seconds } = await (await fetch("/plan")).json();
+    const until = Date.now() + seconds * 1000;
+    let n = 0;
+    while (Date.now() < until) {
+      await log("tick", { n: n++ });
+      await call("status", {
+        busy: true,
+        text: `${Math.round((until - Date.now()) / 1000)} s left`,
+        wifiOnly: false,
+      });
+      await new Promise((r) => setTimeout(r, 1000));
+    }
+    await call("status", { busy: false, text: "", wifiOnly: false });
+    await log("finished", { count });
+  }
+
+  (async () => {
+    await log("opened", { hello: await call("hello") });
+    if (!folder()) {
+      const picked = await call("pickFolder");
+      await log("picked", { picked });
+      if (!picked) return;
+      localStorage.setItem("folder", JSON.stringify(picked));
+      await look("picked");
+      const save = await call("save", { name: "saved.txt", type: "text/plain", share: false });
+      const id = next++;
+      const buffer = new Uint8Array(8 + 5);
+      new DataView(buffer.buffer).setInt32(0, id);
+      new DataView(buffer.buffer).setInt32(4, save);
+      buffer.set(new TextEncoder().encode("hello"), 8);
+      await new Promise((resolve, reject) => {
+        waiting.set(id, { resolve, reject });
+        shindukAndroid.postMessage(buffer.buffer);
+      });
+      await log("saved", { uri: await call("saved", { save }) });
+    }
+  })().catch((e) => log("error", { error: String(e) }));
+</script>

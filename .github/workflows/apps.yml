@@ -1,0 +1,188 @@
+# Builds the installable apps (docs/apps.md). A tag like v0.2.0 also publishes them as a GitHub
+# release: the download links on the site and the desktop app's updater read the latest one.
+name: Apps
+
+on:
+  push:
+    tags: ["v*"]
+    # To try the apps on GitHub's machines before they reach main.
+    branches: ["apps/**"]
+  pull_request:
+    paths: ["desktop/**", "android/**", ".github/workflows/apps.yml"]
+  workflow_dispatch:
+
+concurrency:
+  group: apps-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  desktop:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        working-directory: desktop
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+        with:
+          package_json_file: desktop/package.json
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+          cache-dependency-path: desktop/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm test
+      - run: pnpm dist
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+      - name: Install and start (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          Start-Process dist/Shinduk-Setup.exe /S -Wait
+          node e2e/installed.mjs "$env:LOCALAPPDATA\Programs\shinduk-desktop\Shinduk.exe"
+      - name: Install and start (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          hdiutil attach dist/Shinduk.dmg -mountpoint /tmp/dmg
+          cp -R /tmp/dmg/Shinduk.app /Applications/
+          codesign --verify --deep /Applications/Shinduk.app
+          node e2e/installed.mjs /Applications/Shinduk.app/Contents/MacOS/Shinduk
+      - name: Install and start (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          # An AppImage needs FUSE 2, which newer Ubuntu leaves out (docs/apps.md).
+          sudo apt-get install -y ./dist/Shinduk.deb libfuse2t64
+          xvfb-run --auto-servernum node e2e/installed.mjs /opt/Shinduk/shinduk-desktop
+          # As on a new computer: the app turns autostart on only the first time.
+          rm -r ~/.config/autostart/shinduk.desktop ~/.config/[Ss]hinduk*
+          chmod +x dist/Shinduk.AppImage
+          xvfb-run --auto-servernum node e2e/installed.mjs dist/Shinduk.AppImage
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release-desktop-${{ runner.os }}
+          if-no-files-found: error
+          retention-days: 14
+          path: |
+            desktop/dist/Shinduk*
+            desktop/dist/latest*.yml
+
+  android:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: android
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@v6
+        with:
+          gradle-version: 9.9.4
+      # Signed with a key that lives only in this job, to try the release build as people get it.
+      - run: |
+          export ANDROID_KEYSTORE="$RUNNER_TEMP/try.p12" ANDROID_KEYSTORE_PASSWORD=only-for-this-job
+          keytool -genkeypair -storetype PKCS12 -keystore "$ANDROID_KEYSTORE" -storepass "$ANDROID_KEYSTORE_PASSWORD" -alias shinduk -keyalg RSA -keysize 4096 -validity 2 -dname "CN=Shinduk trial"
+          gradle lintRelease assembleRelease assembleDebug -Psite=http://localhost:8787
+      - uses: actions/upload-artifact@v7
+        with:
+          name: android-test-build
+          retention-days: 14
+          path: |
+            android/app/build/outputs/apk/debug/app-debug.apk
+            android/app/build/outputs/apk/release/app-release.apk
+
+  # The app closed, the screen off, no network, a restart: does it still back up?
+  android-background:
+    needs: [android]
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        api-level: [35, 36]
+        step: [closed, doze, network, restricted, restart, release]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: android-test-build
+          path: build
+      - name: Let the emulator use the machine's virtualisation
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: ReactiveCircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api-level }}
+          target: google_apis
+          arch: x86_64
+          disk-size: 4G
+          script: python3 android/test/background.py build/debug/app-debug.apk build/release/app-release.apk --only=${{ matrix.step }}
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: android-screen-${{ matrix.api-level }}-${{ matrix.step }}
+          path: "*.png"
+          if-no-files-found: ignore
+
+  # The APK people install. Android updates an app only with one signed by the same key.
+  android-release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: android
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@v6
+        with:
+          gradle-version: 9.9.4
+      - name: Build, sign and check
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          test -n "$KEYSTORE_BASE64" || { echo "::error::The signing key is missing (docs/apps.md)"; exit 1; }
+          export ANDROID_KEYSTORE="$RUNNER_TEMP/shinduk.p12"
+          base64 -d <<< "$KEYSTORE_BASE64" > "$ANDROID_KEYSTORE"
+          gradle assembleRelease
+          rm "$ANDROID_KEYSTORE"
+          mv app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/Shinduk.apk"
+          "$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/apksigner" verify --print-certs "$RUNNER_TEMP/Shinduk.apk"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release-android
+          if-no-files-found: error
+          path: ${{ runner.temp }}/Shinduk.apk
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [desktop, android, android-release]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          path: files
+          pattern: release-*
+          merge-multiple: true
+      - run: gh release create "$GITHUB_REF_NAME" files/* --repo "$GITHUB_REPOSITORY" --title "Shinduk $GITHUB_REF_NAME" --generate-notes
+        env:
+          GH_TOKEN: ${{ github.token }}

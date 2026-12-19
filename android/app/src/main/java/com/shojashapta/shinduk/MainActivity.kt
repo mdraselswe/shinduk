@@ -1,0 +1,216 @@
+package com.shojashapta.shinduk
+
+import android.Manifest
+import android.annotation.SuppressLint
+import android.content.ActivityNotFoundException
+import android.content.ClipData
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.provider.DocumentsContract
+import android.view.Gravity
+import android.view.View
+import android.webkit.ValueCallback
+import android.webkit.WebChromeClient
+import android.webkit.WebView
+import android.widget.FrameLayout
+import android.widget.TextView
+import android.widget.Toast
+import androidx.activity.ComponentActivity
+import androidx.activity.addCallback
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+/** The window on the page. Closing it doesn't stop a backup: the page lives on in SyncWorker. */
+class MainActivity : ComponentActivity() {
+    private lateinit var waiting: TextView
+    private var page: Page? = null
+
+    private var folder: CompletableDeferred<Uri?>? = null
+    private var power: CompletableDeferred<Boolean>? = null
+    private var chosen: ValueCallback<Array<Uri>>? = null
+
+    private val folderWindow = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) {
+        folder?.complete(it)
+        folder = null
+    }
+    private val powerWindow = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        power?.complete(Settings.unrestricted(this))
+        power = null
+    }
+    private val fileWindow = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        chosen?.onReceiveValue(several(it.data) ?: WebChromeClient.FileChooserParams.parseResult(it.resultCode, it.data))
+        chosen = null
+    }
+    private val notifications = registerForActivityResult(ActivityResultContracts.RequestPermission()) {}
+
+    val chrome = object : WebChromeClient() {
+        override fun onShowFileChooser(
+            view: WebView,
+            callback: ValueCallback<Array<Uri>>,
+            params: FileChooserParams,
+        ): Boolean {
+            chosen?.onReceiveValue(null)
+            chosen = callback
+            val several = params.mode == FileChooserParams.MODE_OPEN_MULTIPLE
+            val intent = params.createIntent().putExtra(Intent.EXTRA_ALLOW_MULTIPLE, several)
+            return try {
+                fileWindow.launch(intent)
+                true
+            } catch (_: ActivityNotFoundException) {
+                chosen = null
+                false
+            }
+        }
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        enableEdgeToEdge()
+        super.onCreate(savedInstanceState)
+        waiting = TextView(this).apply {
+            gravity = Gravity.CENTER
+            textSize = 17f
+            setPadding(64, 64, 64, 64)
+            setText(R.string.offline)
+            visibility = View.GONE
+        }
+        if (!Page.supported()) {
+            waiting.setText(R.string.webview_old)
+            waiting.visibility = View.VISIBLE
+            setContentView(waiting)
+            return
+        }
+        val shown = Page.get(this)
+        page = shown
+        shown.attach(this)
+        val frame = FrameLayout(this).apply {
+            addView(shown.view, FrameLayout.LayoutParams(MATCH, MATCH))
+            addView(waiting, FrameLayout.LayoutParams(MATCH, MATCH))
+        }
+        ViewCompat.setOnApplyWindowInsetsListener(frame) { view, insets ->
+            val bars = insets.getInsets(
+                WindowInsetsCompat.Type.systemBars() or
+                    WindowInsetsCompat.Type.displayCutout() or
+                    WindowInsetsCompat.Type.ime(),
+            )
+            view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+            WindowInsetsCompat.CONSUMED
+        }
+        setContentView(frame)
+        if (shown.failed) showWaiting() else showPage()
+
+        // Out of the app like Home: the page stays as it is for the next time.
+        onBackPressedDispatcher.addCallback(this) { shown.onBack { moveTaskToBack(true) } }
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                while (true) {
+                    if (shown.failed) shown.load()
+                    delay(RETRY_MS)
+                }
+            }
+        }
+    }
+
+    override fun onDestroy() {
+        folder?.complete(null)
+        power?.complete(false)
+        chosen?.onReceiveValue(null)
+        page?.detach(this)
+        super.onDestroy()
+    }
+
+    fun showWaiting() {
+        waiting.visibility = View.VISIBLE
+        page?.view?.visibility = View.INVISIBLE
+    }
+
+    fun showPage() {
+        waiting.visibility = View.GONE
+        page?.view?.visibility = View.VISIBLE
+    }
+
+    suspend fun pickFolder(): Uri? {
+        folder?.complete(null)
+        val result = CompletableDeferred<Uri?>()
+        folder = result
+        folderWindow.launch(DocumentsContract.buildDocumentUri(STORAGE, "primary:DCIM"))
+        val picked = result.await()
+        // Now there is something to say in a notification.
+        if (picked != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            notifications.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+        return picked
+    }
+
+    /** Android's own window that asks to let Shinduk run in the background. */
+    @SuppressLint("BatteryLife") // Not on the Play Store; see docs/apps.md.
+    suspend fun askUnrestricted(): Boolean {
+        if (Settings.unrestricted(this)) return true
+        power?.complete(false)
+        val result = CompletableDeferred<Boolean>()
+        power = result
+        val ask = Intent(
+            android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+            Uri.parse("package:$packageName"),
+        )
+        try {
+            powerWindow.launch(ask)
+        } catch (_: ActivityNotFoundException) {
+            powerWindow.launch(Intent(android.provider.Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+        }
+        return result.await()
+    }
+
+    fun openOutside(url: Uri) {
+        if (url.scheme in setOf("https", "tg", "mailto")) start(Intent(Intent.ACTION_VIEW, url))
+    }
+
+    fun share(text: String, files: List<Uri>) {
+        val intent = Intent(if (files.size > 1) Intent.ACTION_SEND_MULTIPLE else Intent.ACTION_SEND)
+        if (text.isNotEmpty()) intent.putExtra(Intent.EXTRA_TEXT, text)
+        if (files.isEmpty()) {
+            intent.type = "text/plain"
+        } else {
+            intent.type = files.map { contentResolver.getType(it) ?: "*/*" }.distinct().singleOrNull() ?: "*/*"
+            if (files.size > 1) {
+                intent.putParcelableArrayListExtra(Intent.EXTRA_STREAM, ArrayList(files))
+            } else {
+                intent.putExtra(Intent.EXTRA_STREAM, files.first())
+            }
+            intent.clipData = ClipData.newRawUri(null, files.first()).apply {
+                files.drop(1).forEach { addItem(ClipData.Item(it)) }
+            }
+            intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        start(Intent.createChooser(intent, null))
+    }
+
+    private fun start(intent: Intent) {
+        try {
+            startActivity(intent)
+        } catch (_: ActivityNotFoundException) {
+            Toast.makeText(this, R.string.no_app, Toast.LENGTH_LONG).show()
+        }
+    }
+
+    /** Several files chosen at once; FileChooserParams understands only one. */
+    private fun several(data: Intent?): Array<Uri>? {
+        val clip = data?.clipData ?: return null
+        return Array(clip.itemCount) { clip.getItemAt(it).uri }
+    }
+
+    private companion object {
+        const val MATCH = FrameLayout.LayoutParams.MATCH_PARENT
+        const val RETRY_MS = 15_000L
+        const val STORAGE = "com.android.externalstorage.documents"
+    }
+}

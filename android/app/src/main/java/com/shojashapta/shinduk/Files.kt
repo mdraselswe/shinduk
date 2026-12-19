@@ -1,0 +1,220 @@
+package com.shojashapta.shinduk
+
+import android.content.Context
+import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.ImageDecoder
+import android.media.MediaMetadataRetriever
+import android.net.Uri
+import android.os.ParcelFileDescriptor
+import android.provider.DocumentsContract
+import android.provider.DocumentsContract.Document
+import android.util.Base64
+import androidx.core.graphics.scale
+import androidx.exifinterface.media.ExifInterface
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.ByteArrayOutputStream
+import java.io.FileInputStream
+import java.io.FileNotFoundException
+import java.nio.ByteBuffer
+import java.security.MessageDigest
+import java.text.SimpleDateFormat
+import java.util.Locale
+import java.util.TimeZone
+import kotlin.math.max
+import kotlin.math.roundToInt
+
+/** The folders the person chose in Android's own folder window. Read only. */
+class Files(private val context: Context) {
+    private val resolver = context.contentResolver
+
+    /** Files being sent, kept open: Android takes a while to open one, and uploads read in small pieces. */
+    private val open = object : LinkedHashMap<Uri, ParcelFileDescriptor>(8, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Uri, ParcelFileDescriptor>): Boolean {
+            if (size <= OPEN_FILES) return false
+            eldest.value.close()
+            return true
+        }
+    }
+
+    fun document(tree: Uri, doc: String): Uri = DocumentsContract.buildDocumentUriUsingTree(tree, doc)
+
+    /** Remembers the access to a folder just chosen, also after a restart of the phone. */
+    fun keep(tree: Uri): JSONObject {
+        resolver.takePersistableUriPermission(tree, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        val doc = DocumentsContract.getTreeDocumentId(tree)
+        val name = stat(document(tree, doc))?.getString("name") ?: doc.substringAfterLast('/')
+        return JSONObject().put("tree", tree.toString()).put("doc", doc).put("name", name)
+    }
+
+    fun forget(tree: Uri) {
+        if (allowed(tree)) resolver.releasePersistableUriPermission(tree, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    }
+
+    fun allowed(tree: Uri) = resolver.persistedUriPermissions.any { it.uri == tree && it.isReadPermission }
+
+    fun list(tree: Uri, doc: String): JSONArray {
+        if (!allowed(tree)) throw SecurityException("No access")
+        val children = DocumentsContract.buildChildDocumentsUriUsingTree(tree, doc)
+        val out = JSONArray()
+        val cursor = resolver.query(children, COLUMNS, null, null, null) ?: throw FileNotFoundException(doc)
+        cursor.use {
+            while (it.moveToNext()) {
+                out.put(row(it.getString(0), it.getString(1), it.getString(2), it.getLong(3), it.getLong(4)))
+            }
+        }
+        return out
+    }
+
+    fun stat(uri: Uri): JSONObject? = try {
+        resolver.query(uri, COLUMNS, null, null, null)?.use {
+            if (it.moveToFirst()) {
+                row(it.getString(0), it.getString(1), it.getString(2), it.getLong(3), it.getLong(4))
+            } else {
+                null
+            }
+        }
+    } catch (_: IllegalArgumentException) {
+        null // Android's word for a file that is gone.
+    }
+
+    private fun row(doc: String, name: String?, mime: String?, size: Long, modified: Long) = JSONObject()
+        .put("doc", doc)
+        .put("name", name ?: doc.substringAfterLast('/'))
+        .put("dir", mime == Document.MIME_TYPE_DIR)
+        .put("type", mime ?: "")
+        .put("size", size)
+        .put("modified", modified)
+
+    /**
+     * SHA-256 in base64url, as src/lib/crypto writes it. What is read after this
+     * is the file as it was hashed: a copy opened before may have been replaced.
+     */
+    fun hash(uri: Uri): String {
+        synchronized(open) { open.remove(uri)?.close() }
+        val digest = MessageDigest.getInstance("SHA-256")
+        val buffer = ByteArray(1 shl 20)
+        val input = resolver.openInputStream(uri) ?: throw FileNotFoundException(uri.toString())
+        input.use {
+            while (true) {
+                val n = it.read(buffer)
+                if (n < 0) break
+                digest.update(buffer, 0, n)
+            }
+        }
+        return Base64.encodeToString(digest.digest(), Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING)
+    }
+
+    /** `length` bytes from `start` (fewer at the end of the file), after the call's id. */
+    fun read(uri: Uri, start: Long, length: Int, id: Int): ByteArray {
+        val out = ByteBuffer.allocate(4 + length.coerceIn(0, MAX_READ)).putInt(id)
+        synchronized(open) {
+            val file = open.getOrPut(uri) {
+                resolver.openFileDescriptor(uri, "r") ?: throw FileNotFoundException(uri.toString())
+            }
+            // Not closed here: closing the stream would close the shared descriptor.
+            val channel = FileInputStream(file.fileDescriptor).channel
+            var at = start
+            while (out.hasRemaining()) {
+                val n = channel.read(out, at)
+                if (n < 0) break
+                at += n
+            }
+        }
+        return out.array().copyOf(out.position())
+    }
+
+    /** Date, size in pixels and a small JPEG of a photo or video. Whatever can't be read is left out. */
+    fun info(uri: Uri, kind: String): JSONObject {
+        val out = JSONObject()
+        if (kind == "photo") {
+            runCatching { photoDate(uri)?.let { out.put("takenAt", it) } }
+            runCatching { out.put("thumb", jpeg(smallPhoto(uri, out))) }
+        } else if (kind == "video") {
+            runCatching { video(uri, out) }
+        }
+        return out
+    }
+
+    private fun smallPhoto(uri: Uri, out: JSONObject): Bitmap =
+        ImageDecoder.decodeBitmap(ImageDecoder.createSource(resolver, uri)) { decoder, info, _ ->
+            val (width, height) = info.size.width to info.size.height
+            out.put("width", width).put("height", height)
+            val scale = THUMB / max(width, height).toFloat()
+            if (scale < 1) {
+                decoder.setTargetSize(max(1, (width * scale).roundToInt()), max(1, (height * scale).roundToInt()))
+            }
+            decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+        }
+
+    private fun photoDate(uri: Uri): Long? = resolver.openInputStream(uri)?.use {
+        val exif = ExifInterface(it)
+        val text = exif.getAttribute(ExifInterface.TAG_DATETIME_ORIGINAL)
+            ?: exif.getAttribute(ExifInterface.TAG_DATETIME_DIGITIZED)
+            ?: return null
+        val format = SimpleDateFormat("yyyy:MM:dd HH:mm:ss", Locale.US)
+        val offset = exif.getAttribute(ExifInterface.TAG_OFFSET_TIME_ORIGINAL)
+        if (offset != null) format.timeZone = TimeZone.getTimeZone("GMT$offset")
+        format.parse(text)?.time
+    }
+
+    private fun video(uri: Uri, out: JSONObject) {
+        val media = MediaMetadataRetriever()
+        try {
+            media.setDataSource(context, uri)
+            fun number(key: Int) = media.extractMetadata(key)?.toLongOrNull()
+            val turned = (number(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION) ?: 0) % 180 != 0L
+            val width = number(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)
+            val height = number(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)
+            if (width != null && height != null) {
+                out.put("width", if (turned) height else width).put("height", if (turned) width else height)
+            }
+            val ms = number(MediaMetadataRetriever.METADATA_KEY_DURATION)
+            if (ms != null) out.put("duration", (ms / 1000.0).roundToInt())
+            media.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DATE)?.let { text ->
+                val format = SimpleDateFormat("yyyyMMdd'T'HHmmss", Locale.US)
+                format.timeZone = TimeZone.getTimeZone("UTC")
+                runCatching { format.parse(text)?.time?.let { out.put("takenAt", it) } }
+            }
+            val at = minOf(1_000_000L, (ms ?: 3000) * 1000 / 3)
+            media.getScaledFrameAtTime(at, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, THUMB, THUMB)
+                ?.let { out.put("thumb", jpeg(it)) }
+        } finally {
+            media.release()
+        }
+    }
+
+    private fun jpeg(image: Bitmap): String {
+        val scale = THUMB / max(image.width, image.height).toFloat()
+        val small = if (scale < 1) {
+            image.scale(max(1, (image.width * scale).roundToInt()), max(1, (image.height * scale).roundToInt()))
+        } else {
+            image
+        }
+        val bytes = ByteArrayOutputStream()
+        small.compress(Bitmap.CompressFormat.JPEG, 80, bytes)
+        return Base64.encodeToString(bytes.toByteArray(), Base64.NO_WRAP)
+    }
+
+    fun close() = synchronized(open) {
+        open.values.forEach { it.close() }
+        open.clear()
+    }
+
+    private companion object {
+        const val OPEN_FILES = 6
+        const val MAX_READ = 8 * 1024 * 1024
+
+        /** Telegram takes thumbnails up to 320 pixels. */
+        const val THUMB = 320
+
+        val COLUMNS = arrayOf(
+            Document.COLUMN_DOCUMENT_ID,
+            Document.COLUMN_DISPLAY_NAME,
+            Document.COLUMN_MIME_TYPE,
+            Document.COLUMN_SIZE,
+            Document.COLUMN_LAST_MODIFIED,
+        )
+    }
+}

@@ -1,0 +1,326 @@
+"""
+Does the Android app back up by itself? Runs against an emulator or a phone
+with adb, and a debug build made with -Psite=http://localhost:8787:
+
+    python3 android/test/background.py path/to/app-debug.apk [path/to/app-release.apk] [--only=doze]
+
+A small server stands in for the web app (app/index.html). It notes what the
+page does, so each step can check that work went on without anybody touching
+the phone: app closed, screen off, Doze, no network, after a restart.
+"""
+
+import functools
+import hashlib
+import http.server
+import json
+import os
+import pathlib
+import re
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+
+PACKAGE = "com.shojashapta.shinduk.debug"
+PORT = 8787
+HERE = pathlib.Path(__file__).parent
+CAMERA = "/sdcard/DCIM/Camera"
+LONG_RUN = int(os.environ.get("LONG_RUN_SECONDS", "720"))
+
+notes = []
+plan = {"seconds": 3}
+results = []
+
+
+class Server(http.server.SimpleHTTPRequestHandler):
+    def do_POST(self):
+        body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        notes.append({"at": time.time(), **body})
+        if body["what"] not in ("tick",):
+            print("   page:", json.dumps(body)[:300], flush=True)
+        self.send_response(204)
+        self.end_headers()
+
+    def do_GET(self):
+        if self.path == "/plan":
+            data = json.dumps(plan).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+        else:
+            super().do_GET()
+
+    def log_message(self, *_):
+        pass
+
+
+def adb(*args, check=True, timeout=120):
+    out = subprocess.run(["adb", *args], capture_output=True, text=True, timeout=timeout)
+    if check and out.returncode:
+        raise RuntimeError(f"adb {' '.join(args)}: {out.stdout}{out.stderr}")
+    return out.stdout.strip()
+
+
+def shell(command, check=True):
+    return adb("shell", command, check=check)
+
+
+def wait_for(test, seconds, what):
+    end = time.time() + seconds
+    while time.time() < end:
+        found = test()
+        if found:
+            return found
+        time.sleep(1)
+    raise TimeoutError(f"Waited {seconds} s for: {what}")
+
+
+def noted(what, since, **fields):
+    return [
+        n for n in notes if n["what"] == what and n["at"] >= since and all(n.get(k) == v for k, v in fields.items())
+    ]
+
+
+def tap(pattern, seconds=30, needed=True):
+    """Presses the button whose words match."""
+    end = time.time() + seconds
+    while time.time() < end:
+        shell("uiautomator dump /sdcard/window.xml", check=False)
+        screen = shell("cat /sdcard/window.xml", check=False)
+        for node in re.findall(r"<node [^>]*>", screen):
+            words = re.search(r'text="([^"]*)"', node)
+            bounds = re.search(r'bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', node)
+            if words and bounds and re.fullmatch(pattern, words[1], re.I) and 'enabled="true"' in node:
+                x1, y1, x2, y2 = map(int, bounds.groups())
+                shell(f"input tap {(x1 + x2) // 2} {(y1 + y2) // 2}")
+                return True
+        time.sleep(1)
+    if needed:
+        raise TimeoutError(f"No button like {pattern!r} on the screen")
+    return False
+
+
+def put(name, size):
+    """A new file in the camera folder; returns its SHA-256."""
+    data = os.urandom(size)
+    with tempfile.TemporaryDirectory() as folder:
+        file = pathlib.Path(folder, name)
+        file.write_bytes(data)
+        adb("push", str(file), f"{CAMERA}/{name}")
+    # A camera adds its picture to Android's media index; a file pushed by adb isn't in it until it is scanned.
+    shell(f"am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file://{CAMERA}/{name}")
+    time.sleep(2)
+    row = shell(f"content query --uri content://media/external/file --projection _id --where \"_display_name='{name}'\"", check=False)
+    print("    in the media index:", row, flush=True)
+    return hashlib.sha256(data).hexdigest()
+
+
+def close_app():
+    """Home, then out of memory, as Android does to apps nobody looks at."""
+    shell("input keyevent KEYCODE_HOME")
+    end = time.time() + 60
+    while time.time() < end:
+        time.sleep(2)
+        shell(f"am kill {PACKAGE}", check=False)
+        if not shell(f"pidof {PACKAGE}", check=False):
+            return
+    raise TimeoutError("The app wouldn't close")
+
+
+def explain():
+    """What the app logged, and what Android is waiting for before it runs the app's work."""
+    print(adb("logcat", "-d", "-s", "Shinduk:*", "AndroidRuntime:E", check=False)[-3000:])
+    jobs = shell(f"dumpsys jobscheduler {PACKAGE}", check=False)
+    blocks = re.findall(r"^  JOB .*\n(?:    .*\n)*", jobs, re.M)
+    ours = [b for b in blocks if PACKAGE in b]
+    print(f"{len(ours)} jobs", *(b[:2500] for b in ours), sep="\n", flush=True)
+
+
+def longest_gap(ticks):
+    return max((b["at"] - a["at"] for a, b in zip(ticks, ticks[1:])), default=0)
+
+
+def step(name):
+    def wrap(run):
+        @functools.wraps(run)
+        def inner():
+            print(f"\n== {name}", flush=True)
+            try:
+                detail = run()
+                results.append((True, name, detail or ""))
+            except Exception as error:  # noqa: BLE001 - every step reports, then the next one runs
+                results.append((False, name, f"{type(error).__name__}: {error}"))
+                explain()
+            print("  ", results[-1], flush=True)
+
+        return inner
+
+    return wrap
+
+
+@step("Choose a folder, read it, save a file")
+def choose():
+    since = time.time()
+    first = put("first.bin", 1_300_000)
+    adb("push", str(HERE / "photo.jpg"), f"{CAMERA}/photo.jpg")
+    shell(f"am start -W -n {PACKAGE}/com.shojashapta.shinduk.MainActivity")
+    wait_for(lambda: noted("opened", since), 90, "the page to open")
+    tap("use this folder", 60)
+    tap("allow", 20)
+    tap("allow", 15, needed=False)  # Notifications, Android 13 and later.
+    got = wait_for(lambda: noted("file", since, path="Camera/first.bin"), 60, "the file to be read")[0]
+    assert got["read"] == first, "pieces don't add up to the file"
+    wait_for(lambda: noted("saved", since), 60, "a file to be saved")
+    assert shell("cat /sdcard/Download/Shinduk/saved.txt") == "hello"
+    photo = noted("file", since, path="Camera/photo.jpg")[0]
+    assert photo["info"].get("width") and photo["info"].get("thumb"), f"no facts about the photo: {photo}"
+    return f"photo: {photo['info']}"
+
+
+@step("App closed: a new photo starts a backup by itself")
+def closed():
+    time.sleep(15)  # The backup that started while the app was open ends first.
+    close_app()
+    since = time.time()
+    sha = put("second.bin", 700_000)
+    got = wait_for(lambda: noted("file", since, path="Camera/second.bin"), 420, "the new file to be seen")[0]
+    assert got["read"] == sha
+    wait_for(lambda: noted("finished", since), 60, "the backup to end")
+    return f"seen after {got['at'] - since:.0f} s"
+
+
+@step(f"Screen off and Doze: {LONG_RUN} s of work without a break")
+def doze():
+    time.sleep(20)
+    close_app()
+    plan["seconds"] = LONG_RUN
+    since = time.time()
+    put("third.bin", 1000)
+    wait_for(lambda: noted("tick", since), 420, "work to begin")
+    shell("input keyevent KEYCODE_SLEEP")
+    time.sleep(30)
+    shell("dumpsys battery unplug")
+    print("   ", shell("dumpsys deviceidle force-idle", check=False), flush=True)
+    try:
+        wait_for(lambda: noted("finished", since), LONG_RUN + 180, "the long backup to end")
+    finally:
+        plan["seconds"] = 3
+        shell("dumpsys deviceidle unforce", check=False)
+        shell("dumpsys battery reset", check=False)
+        shell("input keyevent KEYCODE_WAKEUP")
+    ticks = noted("tick", since)
+    gap = longest_gap(ticks)
+    runs = len({t["page"] for t in ticks})
+    assert gap < 20 and runs == 1, f"{runs} runs, longest pause {gap:.0f} s"
+    return f"{len(ticks)} ticks, longest pause {gap:.1f} s"
+
+
+@step("Network lost: stops, and carries on by itself")
+def network():
+    time.sleep(20)
+    close_app()
+    plan["seconds"] = 90
+    since = time.time()
+    put("fourth.bin", 1000)
+    wait_for(lambda: noted("tick", since), 420, "work to begin")
+    shell("svc wifi disable; svc data disable")
+    time.sleep(30)
+    lost = time.time()
+    time.sleep(20)
+    quiet = len(noted("tick", lost))
+    plan["seconds"] = 3
+    back = time.time()
+    shell("svc wifi enable; svc data enable")
+    again = wait_for(lambda: noted("finished", back), 420, "the backup to carry on")[0]
+    assert quiet == 0, f"still working without a network ({quiet} ticks)"
+    return f"carried on {again['at'] - back:.0f} s after the network came back"
+
+
+@step("Not allowed to run unrestricted: still backs up")
+def restricted():
+    time.sleep(20)
+    shell(f"cmd deviceidle whitelist -{PACKAGE}")
+    try:
+        close_app()
+        since = time.time()
+        put("fifth.bin", 1000)
+        got = wait_for(lambda: noted("file", since, path="Camera/fifth.bin"), 600, "the new file to be seen")[0]
+    finally:
+        shell(f"cmd deviceidle whitelist +{PACKAGE}")
+    return f"seen after {got['at'] - since:.0f} s"
+
+
+@step("Phone restarted: backs up without opening the app")
+def restart():
+    time.sleep(30)  # Android writes the access to a new folder to disk some seconds after it was given.
+    adb("reboot")
+    time.sleep(20)
+    adb("wait-for-device", timeout=300)
+    wait_for(lambda: shell("getprop sys.boot_completed", check=False) == "1", 300, "the phone to start")
+    time.sleep(20)
+    adb("reverse", f"tcp:{PORT}", f"tcp:{PORT}")
+    shell("input keyevent 82", check=False)
+    since = time.time()
+    put("sixth.bin", 1000)
+    got = wait_for(lambda: noted("file", since, path="Camera/sixth.bin"), 600, "the new file to be seen")[0]
+    return f"seen after {got['at'] - since:.0f} s"
+
+
+def release(apk):
+    """The shrunk and signed build opens the live site and stays up."""
+
+    @step("The release build opens")
+    def run():
+        package = PACKAGE.removesuffix(".debug")
+        adb("install", "-r", apk, timeout=300)
+        shell("logcat -c", check=False)
+        shell(f"am start -W -n {package}/com.shojashapta.shinduk.MainActivity")
+        time.sleep(40)
+        picture("release.png")
+        crash = adb("logcat", "-d", "-s", "AndroidRuntime:E", "Shinduk:W")
+        assert shell(f"pidof {package}", check=False), f"it closed: {crash[-1500:]}"
+        assert "FATAL" not in crash and "didn't open" not in crash, crash[-1500:]
+
+    run()
+
+
+def picture(name):
+    shell("screencap -p /sdcard/screen.png", check=False)
+    adb("pull", "/sdcard/screen.png", name, check=False)
+
+
+def main():
+    handler = functools.partial(Server, directory=str(HERE))
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", PORT), handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    adb("wait-for-device")
+    shell("settings put global window_animation_scale 0; settings put global transition_animation_scale 0")
+    # A slow emulator's own "isn't responding" windows would cover the app.
+    shell("settings put global hide_error_dialogs 1")
+    adb("install", "-r", sys.argv[1], timeout=300)
+    adb("reverse", f"tcp:{PORT}", f"tcp:{PORT}")
+    shell(f"cmd deviceidle whitelist +{PACKAGE}")
+    shell(f"mkdir -p {CAMERA}")
+    print("WebView:", shell("dumpsys webviewupdate | grep -i 'current webview package'", check=False))
+    only = next((a.removeprefix("--only=") for a in sys.argv if a.startswith("--only=")), None)
+    apks = [a for a in sys.argv[1:] if a.endswith(".apk")]
+    steps = {"closed": closed, "doze": doze, "network": network, "restricted": restricted, "restart": restart}
+    if len(apks) > 1:
+        steps["release"] = functools.partial(release, apks[1])
+    choose()
+    if results[0][0]:
+        for name, run in steps.items():
+            if only in (None, name):
+                run()
+    print("\n== Results")
+    for ok, name, detail in results:
+        print("PASS" if ok else "FAIL", "|", name, "|", detail)
+    if not all(ok for ok, _, _ in results):
+        picture("screen.png")
+        sys.exit(1)
+
+
+main()

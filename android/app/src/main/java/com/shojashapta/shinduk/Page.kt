@@ -1,0 +1,221 @@
+package com.shojashapta.shinduk
+
+import android.annotation.SuppressLint
+import android.content.Context
+import android.content.MutableContextWrapper
+import android.graphics.Color
+import android.net.Uri
+import android.os.SystemClock
+import android.util.Log
+import android.view.ContextThemeWrapper
+import android.view.View
+import android.view.ViewGroup
+import android.webkit.RenderProcessGoneDetail
+import android.webkit.WebResourceError
+import android.webkit.WebResourceRequest
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import androidx.webkit.WebViewCompat
+import androidx.webkit.WebViewFeature
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+
+/**
+ * The web app, open once per process: shown by MainActivity, used without a
+ * window by SyncWorker. Main thread only.
+ */
+class Page private constructor(private val app: Context) {
+    private val holder = MutableContextWrapper(ContextThemeWrapper(app, R.style.AppTheme))
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    private val bridge = Bridge(app, this, scope)
+    private val wake = Wake(app) { bridge.event("changed") }
+
+    val view: WebView = AwakeWebView(holder)
+    var activity: MainActivity? = null
+        private set
+
+    /** Backups using the page right now. */
+    var workers = 0
+
+    /** True after the page didn't open (no internet): it is tried again while someone waits. */
+    var failed = false
+        private set
+
+    private var loadedAt = 0L
+    private var status = Status()
+    private var synced = 0
+
+    data class Status(val busy: Boolean = false, val text: String = "")
+
+    init {
+        setUp()
+        load()
+    }
+
+    @SuppressLint("SetJavaScriptEnabled")
+    private fun setUp() {
+        WebView.setWebContentsDebuggingEnabled(BuildConfig.DEBUG)
+        view.setBackgroundColor(Color.TRANSPARENT)
+        view.settings.apply {
+            javaScriptEnabled = true
+            domStorageEnabled = true
+            mediaPlaybackRequiresUserGesture = false
+            allowFileAccess = false
+            allowContentAccess = false
+            userAgentString = "$userAgentString ShindukAndroid/${BuildConfig.VERSION_NAME}"
+        }
+        view.webViewClient = Client()
+        if (supported()) {
+            WebViewCompat.addWebMessageListener(view, "shindukAndroid", setOf(BuildConfig.SITE), bridge)
+        }
+        wake.start()
+    }
+
+    fun load() {
+        failed = false
+        loadedAt = SystemClock.elapsedRealtime()
+        view.loadUrl("${BuildConfig.SITE}/app/")
+    }
+
+    fun attach(to: MainActivity) {
+        (view.parent as? ViewGroup)?.removeView(view)
+        holder.setBaseContext(to)
+        activity = to
+        view.webChromeClient = to.chrome
+    }
+
+    fun detach(from: MainActivity) {
+        if (activity !== from) return
+        (view.parent as? ViewGroup)?.removeView(view)
+        view.webChromeClient = null
+        holder.setBaseContext(ContextThemeWrapper(app, R.style.AppTheme))
+        activity = null
+        closeIfUnused()
+    }
+
+    /** A page nobody needs is closed: the next backup starts with a fresh one, and with any new version. */
+    fun closeIfUnused() {
+        if (activity == null && workers == 0 && current === this) close()
+    }
+
+    private fun close() {
+        current = null
+        wake.stop()
+        scope.cancel()
+        bridge.close()
+        (view.parent as? ViewGroup)?.removeView(view)
+        view.destroy()
+    }
+
+    fun onStatus(next: Status) {
+        status = next
+        // Files are waiting while the app is on screen: the backup must outlive the window.
+        if (next.busy && workers == 0) Schedule.now(app)
+    }
+
+    fun onSynced() {
+        synced += 1
+    }
+
+    fun onBack(nothing: () -> Unit) {
+        if (view.canGoBack()) view.goBack() else nothing()
+    }
+
+    /**
+     * Has the page look through the folders and waits until it has nothing left
+     * to do. False when the page never answered.
+     */
+    suspend fun sync(show: suspend (String) -> Unit): Boolean {
+        val start = SystemClock.elapsedRealtime()
+        val before = synced
+        var shown: String? = null
+        var asked = 0L
+        var quietSince = 0L
+        while (true) {
+            val now = SystemClock.elapsedRealtime()
+            if (failed) {
+                if (now - start > GIVE_UP_MS) return false
+                if (now - loadedAt > ASK_EVERY_MS) load()
+            }
+            // Asked again until it answers: the page may still be opening.
+            if (synced == before && now - asked >= ASK_EVERY_MS) {
+                bridge.event("sync")
+                asked = now
+            }
+            if (status.busy) {
+                quietSince = 0L
+                if (status.text != shown) {
+                    shown = status.text
+                    show(status.text)
+                }
+            } else if (quietSince == 0L) {
+                quietSince = now
+            }
+            val quiet = quietSince > 0L && now - quietSince > QUIET_MS
+            if (quiet && synced > before) return true
+            // Signed out: the page spoke, but has nothing to do. Just after an upload it may still be saving its index.
+            if (quiet && now - quietSince > SILENT_MS && now - start > GIVE_UP_MS) return bridge.heard
+            delay(1000)
+        }
+    }
+
+    private inner class Client : WebViewClient() {
+        override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+            if (isOurs(request.url)) return false
+            activity?.openOutside(request.url)
+            return true
+        }
+
+        override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
+            if (!request.isForMainFrame) return
+            Log.w(TAG, "Page didn't open: ${error.description}")
+            failed = true
+            activity?.showWaiting()
+        }
+
+        override fun onPageFinished(view: WebView, url: String) {
+            if (!failed) activity?.showPage()
+        }
+
+        override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
+            Log.w(TAG, "Page process ended, crashed: ${detail.didCrash()}")
+            val shownIn = activity
+            close()
+            shownIn?.recreate()
+            return true
+        }
+    }
+
+    /**
+     * Stays "visible" after its window goes away, else Chromium slows its timers
+     * down. Without any window a WebView already counts as visible.
+     */
+    private class AwakeWebView(context: Context) : WebView(context) {
+        override fun onWindowVisibilityChanged(visibility: Int) {
+            super.onWindowVisibilityChanged(View.VISIBLE)
+        }
+    }
+
+    companion object {
+        private const val ASK_EVERY_MS = 15_000L
+        private const val QUIET_MS = 8_000L
+        private const val SILENT_MS = 90_000L
+        private const val GIVE_UP_MS = 180_000L
+
+        @SuppressLint("StaticFieldLeak") // Holds the application's context; an activity only while attached.
+        private var current: Page? = null
+
+        fun get(context: Context): Page = current ?: Page(context.applicationContext).also { current = it }
+
+        fun supported() = WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER) &&
+            WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_ARRAY_BUFFER)
+
+        fun isOurs(url: Uri): Boolean {
+            val site = Uri.parse(BuildConfig.SITE)
+            return url.scheme == site.scheme && url.authority == site.authority
+        }
+    }
+}
