@@ -111,17 +111,17 @@ export function UploadDock() {
       onClick={() => setOpen((o) => !o)}
       aria-expanded={open}
       aria-label={`${title}. ${t(open ? "dock.collapse" : "dock.expand")}`}
-      className="flex h-13 w-full items-center gap-3 px-4 text-left outline-none focus-visible:bg-muted active:bg-muted md:h-15"
+      className="flex h-15 w-full items-center gap-3.5 px-4 text-left outline-none focus-visible:bg-muted active:bg-muted md:h-18 md:px-5"
     >
       {finished ? (
         <LogoMark className="size-7" lifted />
       ) : q.pending === 0 ? (
         <CircleAlert aria-hidden="true" className="size-6.5 text-muted-foreground" strokeWidth={1.75} />
       ) : (
-        <ProgressRing value={engine.running && q.total ? q.finished / q.total : 0} size={26} />
+        <ProgressRing value={engine.running && q.total ? q.finished / q.total : 0} size={32} stroke={4} />
       )}
       <span className="min-w-0 flex-1 nums" aria-live="polite">
-        <span className="block truncate text-sm font-medium">{title}</span>
+        <span className="block truncate text-sm font-semibold">{title}</span>
         {sub ? <span className="block truncate text-xs text-muted-foreground">{sub}</span> : null}
       </span>
       <ChevronUp
@@ -193,9 +193,9 @@ export function UploadDock() {
     <section
       data-dock=""
       aria-label={t("dock.title")}
-      className="fixed inset-x-0 bottom-[calc(var(--tabs-h)+var(--safe-b))] z-40 appear border-t bg-background md:inset-x-auto md:right-6 md:bottom-6 md:w-88 md:overflow-hidden md:rounded-xl md:border-t-0 md:bg-popover md:shadow-(--shadow-overlay)"
+      className="fixed inset-x-4 bottom-[calc(var(--tabs-h)+var(--safe-b)+0.25rem)] z-40 mx-auto max-w-md appear-up overflow-hidden rounded-2xl bg-popover shadow-(--shadow-overlay) md:inset-x-auto md:right-6 md:bottom-6 md:w-96 md:rounded-3xl"
     >
-      {open && !phone ? <div className="grid gap-4 border-b p-4">{details}</div> : null}
+      {open && !phone ? <div className="grid gap-4 border-b p-5">{details}</div> : null}
       {face}
       {phone ? (
         <Dialog open={open} onOpenChange={setOpen}>

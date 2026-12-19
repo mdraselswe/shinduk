@@ -22,9 +22,9 @@ function Pref({
 }) {
   const id = useId();
   return (
-    <div className="flex min-h-13 items-center gap-4 px-4 py-2.5">
+    <div className="flex min-h-16 items-center gap-4 px-4 py-3 md:px-5">
       <div className="grid min-w-0 flex-1 gap-0.5">
-        <Label htmlFor={id} className="text-[0.9375rem] font-normal md:text-sm">
+        <Label htmlFor={id} className="text-[0.9375rem] font-medium md:text-sm">
           {label}
         </Label>
         <p id={`${id}-hint`} className="text-[0.8125rem] text-pretty text-muted-foreground md:text-xs">

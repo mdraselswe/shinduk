@@ -21,10 +21,10 @@ import { useEffect, useEffectEvent, useRef, useState, type ChangeEvent, type Dra
 import { toast } from "sonner";
 import { ConfirmDialog } from "@/components/app/confirm-dialog";
 import { ProgressRing } from "@/components/app/progress-ring";
+import { IconTile, toneAt, type Tone } from "@/components/app/icon-tile";
 import { ListGroup } from "@/components/app/list-group";
 import { Screen } from "@/components/app/screen";
 import { Button } from "@/components/ui/button";
-import { Skeleton } from "@/components/ui/skeleton";
 import { site } from "@/config";
 import { formatBytes, useLive, type QueueItem, type Source } from "@/features/library";
 import { useT } from "@/i18n/client";
@@ -45,7 +45,7 @@ import { markPicking, pickEnded, takeLostPick } from "../pick-guard";
 import { phonePlatform } from "../platform";
 import { useUploadEngine } from "../use-upload-engine";
 import { loadLibraryStats, loadQueueOverview, type QueueOverview } from "../overview";
-import { BackupStatus } from "./backup-status";
+import { BackupStatus, BackupStatusSkeleton } from "./backup-status";
 import { FreeSpaceDialog } from "./free-space-dialog";
 import { PcStartup } from "./pc-startup";
 import { PhoneGuide } from "./phone-guide";
@@ -237,12 +237,12 @@ export function UploadScreen() {
           if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDragging(false);
         }}
         onDrop={(e) => void onDrop(e)}
-        className="relative flex min-h-[calc(100dvh-10rem)] flex-col gap-7 lg:grid lg:grid-cols-[minmax(0,1fr)_21rem] lg:items-start lg:gap-8"
+        className="relative flex min-h-[calc(100dvh-10rem)] flex-col gap-6 lg:grid lg:grid-cols-[minmax(0,1fr)_24rem] lg:items-start lg:gap-7"
       >
-        <div className="max-lg:contents lg:grid lg:gap-8">
+        <div className="max-lg:contents lg:grid lg:gap-7">
           <div className="empty:hidden max-lg:order-1">
             {loading || libraryLoading ? (
-              <Skeleton className="h-19 w-full rounded-xl" />
+              <BackupStatusSkeleton />
             ) : (
               <BackupStatus
                 sources={data.sources}
@@ -257,10 +257,11 @@ export function UploadScreen() {
           {data.sources.length ? (
             <div className="max-lg:order-3">
               <ListGroup title={t("upload.sources")}>
-                {data.sources.map((s) => (
+                {data.sources.map((s, i) => (
                   <SourceCard
                     key={s.id}
                     source={s}
+                    tone={toneAt(i)}
                     stats={library.stats[s.id] ?? { files: 0, bytes: 0 }}
                     onFreeSpace={setFreeing}
                   />
@@ -278,7 +279,7 @@ export function UploadScreen() {
           </div>
         </div>
 
-        <div className="max-lg:contents lg:grid lg:gap-8">
+        <div className="max-lg:contents lg:grid lg:gap-7">
           <ListGroup
             title={t("upload.add")}
             note={folderApi ? t("upload.drop") : platform === "other" ? t("upload.noFolderApi") : undefined}
@@ -288,12 +289,14 @@ export function UploadScreen() {
               <>
                 <PickRow
                   icon={platform === "android" ? Smartphone : MonitorUp}
+                  tone={1}
                   title={t(platform === "android" ? "upload.allMedia.titlePhone" : "upload.allMedia.title")}
                   sub={t(platform === "android" ? "upload.allMedia.subPhone" : "upload.allMedia.sub")}
                   onClick={() => void addAllMedia()}
                 />
                 <PickRow
                   icon={FolderPlus}
+                  tone={3}
                   title={t("upload.addFolder")}
                   sub={t("upload.addFolderSub")}
                   onClick={() => void addFolder()}
@@ -302,6 +305,7 @@ export function UploadScreen() {
             ) : null}
             <PickRow
               icon={Images}
+              tone={2}
               title={t("upload.pickPhotos")}
               {...(folderApi ? {} : { sub: t(platform === "ios" ? "upload.pickSubIos" : "upload.pickSub") })}
               onClick={() => openPicker(photos.current)}
@@ -309,11 +313,17 @@ export function UploadScreen() {
             {!folderApi ? (
               <PickRow
                 icon={FolderUp}
+                tone={3}
                 title={t("upload.pickFolder")}
                 onClick={() => openPicker(folder.current)}
               />
             ) : null}
-            <PickRow icon={FileUp} title={t("upload.pickFiles")} onClick={() => openPicker(files.current)} />
+            <PickRow
+              icon={FileUp}
+              tone={4}
+              title={t("upload.pickFiles")}
+              onClick={() => openPicker(files.current)}
+            />
           </ListGroup>
           <div className="empty:hidden max-lg:order-5">
             {platform !== "other" ? <PhoneGuide platform={platform} /> : <PcStartup />}
@@ -340,7 +350,7 @@ export function UploadScreen() {
         {dragging ? (
           <p
             role="status"
-            className="pointer-events-none fixed inset-3 z-50 grid place-items-center rounded-2xl border-2 border-dashed border-primary bg-background/90 text-lg font-semibold md:left-19 lg:left-65"
+            className="pointer-events-none fixed inset-5 z-50 grid place-items-center rounded-3xl border-2 border-dashed border-primary bg-background/92 text-2xl font-bold md:left-(--side-w)"
           >
             {t("upload.dropActive")}
           </p>
@@ -352,12 +362,14 @@ export function UploadScreen() {
 }
 
 function PickRow({
-  icon: Icon,
+  icon,
+  tone,
   title,
   sub,
   onClick,
 }: {
   icon: LucideIcon;
+  tone: Tone;
   title: string;
   sub?: string;
   onClick: () => void;
@@ -366,18 +378,19 @@ function PickRow({
     <button
       type="button"
       onClick={onClick}
-      className="flex min-h-15 w-full items-center gap-3.5 px-4 py-3 text-left transition-colors duration-(--motion-fast) outline-none hover:bg-muted/60 focus-visible:bg-muted active:bg-muted"
+      className="group/pick flex min-h-18 w-full items-center gap-3.5 px-4 py-3 text-left transition-colors duration-(--motion-fast) outline-none hover:bg-muted/60 focus-visible:bg-muted active:bg-muted md:px-5"
     >
-      <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-tint text-primary">
-        <Icon aria-hidden="true" className="size-4.5" />
-      </span>
+      <IconTile icon={icon} tone={tone} className="size-11" />
       <span className="grid min-w-0 flex-1 gap-0.5">
-        <span className="text-[0.9375rem] font-medium md:text-sm">{title}</span>
+        <span className="text-[0.9375rem] font-semibold md:text-sm">{title}</span>
         {sub ? (
           <span className="text-[0.8125rem] text-pretty text-muted-foreground md:text-xs">{sub}</span>
         ) : null}
       </span>
-      <ChevronRight aria-hidden="true" className="size-4 shrink-0 text-muted-foreground/60" />
+      <ChevronRight
+        aria-hidden="true"
+        className="size-4.5 shrink-0 text-muted-foreground transition-[translate] duration-(--motion-base) group-hover/pick:translate-x-0.5"
+      />
     </button>
   );
 }
@@ -411,7 +424,7 @@ function QueueSection({
   return (
     <>
       {lost ? (
-        <div className="flex flex-col gap-3 rounded-xl border-(length:--border-w) border-(--line) bg-card p-4 shadow-(--shadow-card) sm:flex-row sm:items-center">
+        <div className="mb-6 flex flex-col gap-3 rounded-3xl bg-tone-3 p-4 pl-5 sm:flex-row sm:items-center">
           <p className="flex-1 text-sm">
             <span className="font-medium">{t("upload.repick.title", { count: lost })}</span>{" "}
             <span className="text-muted-foreground">{t("upload.repick.body")}</span>
@@ -483,7 +496,7 @@ function QueueSection({
         }
       >
         {queue.length === 0 ? (
-          <p className="px-4 py-3.5 text-sm text-muted-foreground">{t("upload.queueEmpty")}</p>
+          <p className="px-5 py-5 text-sm text-muted-foreground">{t("upload.queueEmpty")}</p>
         ) : (
           <ul className="divide-y">
             {queue.map((q) => {
@@ -494,10 +507,10 @@ function QueueSection({
               return (
                 <li
                   key={q.id}
-                  className="relative flex min-h-15 items-center gap-3 py-2 pr-2 pl-4 [contain-intrinsic-size:auto_60px] [content-visibility:auto]"
+                  className="relative flex min-h-16 items-center gap-3 py-2.5 pr-2.5 pl-4 [contain-intrinsic-size:auto_64px] [content-visibility:auto] md:pl-5"
                 >
                   <span className="grid min-w-0 flex-1 gap-0.5">
-                    <span className="truncate text-[0.9375rem] md:text-sm">{q.name}</span>
+                    <span className="truncate text-[0.9375rem] font-medium md:text-sm">{q.name}</span>
                     <span
                       className={cn(
                         "text-[0.8125rem] text-pretty text-muted-foreground nums md:text-xs",
@@ -514,7 +527,7 @@ function QueueSection({
                   {working ? (
                     <ProgressRing
                       value={q.size ? (live?.done ?? q.uploaded) / q.size : null}
-                      size={22}
+                      size={28}
                       label={q.name}
                     />
                   ) : null}

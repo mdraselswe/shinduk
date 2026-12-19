@@ -14,6 +14,7 @@ import {
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { ConfirmDialog } from "@/components/app/confirm-dialog";
+import { IconTile, type Tone } from "@/components/app/icon-tile";
 import { ListRow } from "@/components/app/list-group";
 import { Button } from "@/components/ui/button";
 import {
@@ -49,10 +50,12 @@ export interface SourceStats {
 /** A backed-up folder or phone: one row, with everything about it behind a press. */
 export function SourceCard({
   source,
+  tone,
   stats,
   onFreeSpace,
 }: {
   source: Source;
+  tone: Tone;
   stats: SourceStats;
   onFreeSpace: (s: Source) => void;
 }) {
@@ -178,9 +181,9 @@ export function SourceCard({
   );
   const body = (
     <>
-      <Icon aria-hidden="true" className="size-5 shrink-0 text-muted-foreground" />
+      <IconTile icon={Icon} tone={tone} className="size-11" />
       <span className="grid min-w-0 flex-1 gap-0.5">
-        <span className="truncate text-[0.9375rem] font-medium md:text-sm">{name}</span>
+        <span className="truncate text-[0.9375rem] font-semibold md:text-sm">{name}</span>
         <span className="text-[0.8125rem] text-muted-foreground nums md:text-xs">{summary}</span>
         {folder ? (
           <span className="text-[0.8125rem] text-muted-foreground nums md:text-xs">{state}</span>
@@ -188,10 +191,10 @@ export function SourceCard({
       </span>
     </>
   );
-  const row = "flex min-h-16 min-w-0 flex-1 items-center gap-3.5 px-4 py-2.5 text-left";
+  const row = "flex min-h-20 min-w-0 flex-1 items-center gap-3.5 px-4 py-3 text-left md:px-5";
 
   return (
-    <div className="flex items-center pr-2">
+    <div className="flex items-center pr-3">
       {folder ? (
         <button
           type="button"
@@ -212,7 +215,7 @@ export function SourceCard({
             <DialogTitle className="break-words">{name}</DialogTitle>
             <DialogDescription className="nums">{summary}</DialogDescription>
           </DialogHeader>
-          <div className="divide-y rounded-xl border">
+          <div className="divide-y rounded-2xl bg-muted/60">
             <Toggle
               id={`sync-${source.id}`}
               label={t("upload.source.autoSync")}
@@ -228,7 +231,7 @@ export function SourceCard({
               onChange={(v) => void setMediaOnly(v)}
             />
           </div>
-          <div className="divide-y overflow-hidden rounded-xl border">
+          <div className="divide-y overflow-hidden rounded-2xl bg-muted/60">
             <ListRow
               icon={RefreshCw}
               title={t("upload.source.rescan")}
@@ -295,7 +298,7 @@ function Toggle({
   return (
     <div className="flex items-center gap-4 px-4 py-3">
       <div className="grid min-w-0 flex-1 gap-0.5">
-        <Label htmlFor={id} className="text-[0.9375rem] font-normal md:text-sm">
+        <Label htmlFor={id} className="text-[0.9375rem] font-medium md:text-sm">
           {label}
         </Label>
         <p id={`${id}-hint`} className="text-[0.8125rem] text-pretty text-muted-foreground md:text-xs">

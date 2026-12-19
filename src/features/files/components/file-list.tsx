@@ -2,6 +2,7 @@
 
 import { ArrowDown, ArrowUp, ChevronRight, Ellipsis, Folder, Star } from "lucide-react";
 import type { MouseEvent, ReactNode } from "react";
+import { IconTile, toneAt } from "@/components/app/icon-tile";
 import { Button } from "@/components/ui/button";
 import type { MenuAnchor } from "@/components/ui/action-menu";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -54,7 +55,7 @@ export function useItemEvents({
 
 // Phone: picture, name, menu. Desktop: a table with the same cells in columns.
 const COLUMNS =
-  "grid grid-cols-[2.75rem_minmax(0,1fr)_2.75rem] items-center gap-x-3 md:grid-cols-[1.75rem_2.25rem_minmax(0,1fr)_7.5rem_5.5rem_2.25rem] lg:grid-cols-[1.75rem_2.25rem_minmax(0,1fr)_7rem_8rem_6rem_2.25rem]";
+  "grid grid-cols-[2.75rem_minmax(0,1fr)_2.75rem] items-center gap-x-3 md:grid-cols-[1.75rem_2.75rem_minmax(0,1fr)_7.5rem_5.5rem_2.25rem] lg:grid-cols-[1.75rem_2.75rem_minmax(0,1fr)_7rem_8rem_6rem_2.25rem]";
 const CELL = "nums hidden truncate text-[0.8125rem] text-muted-foreground md:block";
 
 function FileRow({ showPath, ...props }: ItemProps & { showPath: boolean }) {
@@ -71,7 +72,7 @@ function FileRow({ showPath, ...props }: ItemProps & { showPath: boolean }) {
       {...item}
       className={cn(
         COLUMNS,
-        "group relative min-h-15 px-4 [contain-intrinsic-size:auto_60px] [content-visibility:auto] md:min-h-11 md:rounded-lg md:px-2 md:[contain-intrinsic-size:auto_44px]",
+        "group relative min-h-17 px-4 [contain-intrinsic-size:auto_68px] [content-visibility:auto] md:min-h-15 md:rounded-2xl md:px-3 md:[contain-intrinsic-size:auto_60px]",
         selected ? "bg-tint" : "md:hover:bg-muted",
       )}
     >
@@ -87,20 +88,16 @@ function FileRow({ showPath, ...props }: ItemProps & { showPath: boolean }) {
         )}
       />
       <span className={cn("relative", selecting && "max-md:hidden")}>
-        <FileThumb
-          entry={entry}
-          className="size-11 rounded-lg md:size-9 md:rounded-md"
-          iconClassName="size-5"
-        />
+        <FileThumb entry={entry} className="size-11 rounded-lg" iconClassName="size-5" />
       </span>
       <button
         type="button"
         {...press}
         // The whole row opens the file: the button covers it, other controls sit above.
-        className="min-w-0 text-left outline-none before:absolute before:inset-0 before:rounded-lg focus-visible:before:ring-2 focus-visible:before:ring-ring focus-visible:before:ring-inset"
+        className="min-w-0 text-left outline-none before:absolute before:inset-0 before:rounded-2xl focus-visible:before:ring-2 focus-visible:before:ring-ring focus-visible:before:ring-inset"
       >
         <span className="flex items-center gap-1.5">
-          <span className="truncate text-[0.9375rem] md:text-sm">{name}</span>
+          <span className="truncate text-[0.9375rem] font-medium md:text-sm">{name}</span>
           {entry.favorite ? (
             <Star aria-hidden="true" className="size-3.5 shrink-0 fill-highlight text-highlight" />
           ) : null}
@@ -153,8 +150,8 @@ function SortHead({
       aria-pressed={on}
       onClick={() => onSort(nextSort(sort, name))}
       className={cn(
-        "flex h-8 items-center gap-1 rounded-md text-xs outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring",
-        on ? "font-medium text-foreground" : "text-muted-foreground",
+        "flex h-9 items-center gap-1 rounded-full text-xs font-semibold outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring",
+        on ? "text-foreground" : "text-muted-foreground",
         className,
       )}
     >
@@ -172,27 +169,27 @@ function GridCard(props: ItemProps) {
   return (
     <li
       {...item}
-      className="group relative min-w-0 [contain-intrinsic-size:auto_200px] [content-visibility:auto]"
+      className="group relative min-w-0 rounded-3xl bg-card p-2 shadow-(--shadow-card) transition-[translate,box-shadow] duration-(--motion-base) ease-(--ease-ui) [contain-intrinsic-size:auto_220px] [content-visibility:auto] md:hover:-translate-y-0.5 md:hover:shadow-(--shadow-card-hover)"
     >
       <button
         type="button"
         {...press}
         aria-label={name}
-        className="block w-full rounded-xl text-left outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+        className="block w-full rounded-2xl text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
       >
         <span
           className={cn(
-            "relative block overflow-hidden rounded-xl transition-[scale] duration-(--motion-fast)",
-            selected && "scale-[0.94]",
+            "relative block overflow-hidden rounded-2xl transition-[scale] duration-(--motion-fast)",
+            selected && "scale-[0.94] ring-3 ring-primary",
           )}
         >
           <FileThumb entry={entry} className="aspect-4/3 w-full" iconClassName="size-8" />
           <VideoMark entry={entry} />
         </span>
       </button>
-      <div className="flex items-center gap-1 pt-1.5 pl-0.5">
+      <div className="flex items-center gap-1 pt-2 pb-0.5 pl-2">
         <div className="min-w-0 flex-1">
-          <p aria-hidden="true" className="truncate text-[0.8125rem] font-medium">
+          <p aria-hidden="true" className="truncate text-[0.8125rem] font-semibold">
             {name}
           </p>
           <p className="text-xs text-muted-foreground nums">{formatBytes(entry.size)}</p>
@@ -202,7 +199,7 @@ function GridCard(props: ItemProps) {
           size="icon-sm"
           aria-label={`${t("common.more")}: ${name}`}
           onClick={(e) => onMenu(e.currentTarget)}
-          className="-mr-1 text-muted-foreground"
+          className="text-muted-foreground"
         >
           <Ellipsis aria-hidden="true" />
         </Button>
@@ -213,7 +210,7 @@ function GridCard(props: ItemProps) {
         onToggle={onToggle}
         onPicture={entry.kind === "photo" || entry.kind === "video"}
         className={cn(
-          "absolute top-0.5 left-0.5",
+          "absolute top-2.5 left-2.5",
           !selecting &&
             "opacity-0 group-focus-within:opacity-100 group-hover:opacity-100 pointer-coarse:hidden",
         )}
@@ -221,7 +218,7 @@ function GridCard(props: ItemProps) {
       {entry.favorite ? (
         <Star
           aria-hidden="true"
-          className="pointer-events-none absolute top-2.5 right-2.5 size-4 fill-highlight text-highlight"
+          className="pointer-events-none absolute top-4.5 right-4.5 size-4 fill-highlight text-highlight"
         />
       ) : null}
     </li>
@@ -229,7 +226,7 @@ function GridCard(props: ItemProps) {
 }
 
 const GRID =
-  "grid grid-cols-2 gap-x-3 gap-y-4 sm:grid-cols-3 md:grid-cols-[repeat(auto-fill,minmax(11rem,1fr))] md:gap-x-4 md:gap-y-5";
+  "grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-[repeat(auto-fill,minmax(12rem,1fr))] md:gap-4";
 
 /** Folders above the files of a folder: rows in a list, tiles in a grid. */
 export function FolderList({
@@ -244,31 +241,32 @@ export function FolderList({
   const t = useT();
   const fmt = useFormatter();
   if (!folders.length) return null;
-  const icon = (
-    <span className="grid size-11 shrink-0 place-items-center rounded-lg bg-tint md:size-9 md:rounded-md">
-      <Folder aria-hidden="true" className="size-5 fill-primary/25 text-primary md:size-4.5" />
-    </span>
-  );
   if (view === "grid") {
     return (
       <ul
         aria-label={t("files.folders")}
-        className="mb-6 grid grid-cols-1 gap-2 sm:grid-cols-2 md:grid-cols-[repeat(auto-fill,minmax(15rem,1fr))] md:gap-3"
+        className="mb-7 grid grid-cols-1 gap-3 sm:grid-cols-2 md:grid-cols-[repeat(auto-fill,minmax(16rem,1fr))] md:gap-4"
       >
-        {folders.map((f) => (
+        {folders.map((f, i) => (
           <li key={f.path}>
             <button
               type="button"
               onClick={() => onOpen(f.path)}
-              className="flex w-full items-center gap-3 rounded-xl border bg-card p-2.5 text-left transition-colors duration-(--motion-fast) outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring active:bg-muted"
+              className="flex w-full items-center gap-4 rounded-3xl bg-card p-3.5 text-left shadow-(--shadow-card) transition-[translate,box-shadow,scale] duration-(--motion-base) ease-(--ease-ui) outline-none focus-visible:ring-2 focus-visible:ring-ring active:scale-[0.98] md:p-4 md:hover:-translate-y-0.5 md:hover:shadow-(--shadow-card-hover)"
             >
-              {icon}
-              <span className="min-w-0">
-                <span className="block truncate text-sm font-medium">{f.name}</span>
+              <IconTile
+                icon={Folder}
+                tone={toneAt(i)}
+                className="size-13 rounded-xl"
+                iconClassName="size-6 fill-current/25"
+              />
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-[0.9375rem] font-bold">{f.name}</span>
                 <span className="block truncate text-xs text-muted-foreground nums">
                   {t("files.items", { count: f.fileCount })}, {formatBytes(f.totalSize)}
                 </span>
               </span>
+              <ChevronRight aria-hidden="true" className="size-4.5 shrink-0 text-muted-foreground" />
             </button>
           </li>
         ))}
@@ -276,21 +274,21 @@ export function FolderList({
     );
   }
   return (
-    <ul aria-label={t("files.folders")} className="-mx-4 md:-mx-2">
-      {folders.map((f) => (
+    <ul aria-label={t("files.folders")} className="-mx-4 md:-mx-3">
+      {folders.map((f, i) => (
         <li key={f.path}>
           <button
             type="button"
             onClick={() => onOpen(f.path)}
             className={cn(
               COLUMNS,
-              "min-h-15 w-full px-4 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset active:bg-muted md:min-h-11 md:rounded-lg md:px-2 md:hover:bg-muted",
+              "min-h-17 w-full px-4 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset active:bg-muted md:min-h-15 md:rounded-2xl md:px-3 md:hover:bg-muted",
             )}
           >
             <span className="max-md:hidden" />
-            {icon}
+            <IconTile icon={Folder} tone={toneAt(i)} className="size-11" iconClassName="fill-current/25" />
             <span className="min-w-0">
-              <span className="block truncate text-[0.9375rem] font-medium md:text-sm">{f.name}</span>
+              <span className="block truncate text-[0.9375rem] font-bold md:text-sm">{f.name}</span>
               <span className="block truncate text-[0.8125rem] text-muted-foreground nums md:hidden">
                 {t("files.items", { count: f.fileCount })}, {formatBytes(f.totalSize)}
               </span>
@@ -354,12 +352,12 @@ export function FileList({
     );
   }
   return (
-    <div className="-mx-4 md:-mx-2">
+    <div className="rounded-3xl bg-card py-2 shadow-(--shadow-card) max-md:overflow-hidden md:p-3">
       {sort && onSort ? (
         <div
           role="group"
           aria-label={t("files.sort")}
-          className={cn(COLUMNS, "mb-1 hidden border-b px-2 pb-1 md:grid")}
+          className={cn(COLUMNS, "mb-2 hidden border-b px-3 pb-2 md:grid")}
         >
           <SortHead
             name="name"
@@ -368,7 +366,9 @@ export function FileList({
             onSort={onSort}
             className="md:col-start-2 md:col-end-4"
           />
-          <span className="hidden text-xs text-muted-foreground lg:block">{t("files.filter")}</span>
+          <span className="hidden text-xs font-semibold text-muted-foreground lg:block">
+            {t("files.filter")}
+          </span>
           <SortHead name="date" label={t("files.sort.date")} sort={sort} onSort={onSort} />
           <SortHead
             name="size"
@@ -379,7 +379,7 @@ export function FileList({
           />
         </div>
       ) : null}
-      {lead ? <div className="mx-4 md:mx-2">{lead}</div> : null}
+      {lead ? <div className="mx-4 md:mx-3">{lead}</div> : null}
       <ul>
         {items.map((entry) => (
           <FileRow key={entry.id} {...props(entry)} showPath={showPath} />
@@ -398,17 +398,17 @@ export function FileListSkeleton({ view = "list", count = 10 }: { view?: ViewMod
         <div className={GRID}>
           {Array.from({ length: count }, (_, i) => (
             <div key={i}>
-              <Skeleton className="aspect-4/3 w-full rounded-xl" />
+              <Skeleton className="aspect-4/3 w-full rounded-3xl" />
               <Skeleton className="mt-2 h-3.5 w-3/4 rounded" />
               <Skeleton className="mt-1.5 h-3 w-1/3 rounded" />
             </div>
           ))}
         </div>
       ) : (
-        <div>
+        <div className="rounded-3xl bg-card px-4 py-2 shadow-(--shadow-card) md:p-3">
           {Array.from({ length: count }, (_, i) => (
-            <div key={i} className="flex h-15 items-center gap-3 md:h-11 md:pl-9">
-              <Skeleton className="size-11 rounded-lg md:size-9 md:rounded-md" />
+            <div key={i} className="flex h-17 items-center gap-3 md:h-15 md:pl-13">
+              <Skeleton className="size-11 rounded-lg" />
               <div className="grid flex-1 gap-1.5">
                 <Skeleton className="h-3.5 w-1/2 rounded md:w-1/4" />
                 <Skeleton className="h-3 w-1/4 rounded md:hidden" />

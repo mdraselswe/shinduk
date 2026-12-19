@@ -69,7 +69,7 @@ function Progress() {
   if (data.total === 0) return null;
   const done = data.done >= data.total;
   return (
-    <p className="flex items-center gap-2 px-4 pb-3 text-[0.8125rem] text-muted-foreground md:px-0 md:text-xs">
+    <p className="mb-4 flex w-fit items-center gap-2 rounded-full bg-tint px-4 py-2 text-[0.8125rem] font-medium">
       {running && !done ? <Loader2 aria-hidden="true" className="size-3.5 animate-spin" /> : null}
       <span className="nums" aria-live="polite">
         {done
@@ -96,20 +96,20 @@ function PeopleList({ on }: { on: boolean }) {
       actions={
         on && !showHidden ? (
           <Button
-            variant="ghost"
+            variant="outline"
             size="icon"
             onClick={() => setShowHidden(true)}
             aria-label={t("people.hidden")}
             title={t("people.hidden")}
           >
-            <EyeOff aria-hidden="true" className="size-5.5 md:size-4.5" />
+            <EyeOff aria-hidden="true" className="size-5" />
           </Button>
         ) : undefined
       }
     >
       {!on ? (
         <EmptyState
-          art={<UsersRound aria-hidden="true" className="size-12 text-muted-foreground" />}
+          art={<UsersRound aria-hidden="true" className="size-16 text-primary" />}
           title={t("people.off")}
           body={t("people.offBody")}
           action={<Button onClick={() => setPeopleEnabled(true)}>{t("people.turnOn")}</Button>}
@@ -121,7 +121,7 @@ function PeopleList({ on }: { on: boolean }) {
             <PeopleGridSkeleton />
           ) : data.length === 0 && once.length === 0 ? (
             <EmptyState
-              art={<UsersRound aria-hidden="true" className="size-12 text-muted-foreground" />}
+              art={<UsersRound aria-hidden="true" className="size-16 text-primary" />}
               title={showHidden ? t("people.hiddenNone") : t("people.empty")}
               {...(showHidden ? {} : { body: t("people.emptyBody") })}
             />
@@ -130,10 +130,10 @@ function PeopleList({ on }: { on: boolean }) {
               {data.length ? <PeopleGrid people={data} /> : null}
               {once.length ? (
                 <section aria-labelledby="once-h" className="pt-2">
-                  <h2 id="once-h" className="px-4 text-[0.9375rem] font-semibold md:px-0 md:text-sm">
+                  <h2 id="once-h" className="px-1 text-[1.0625rem] font-bold">
                     {t("people.once")}
                   </h2>
-                  <p className="px-4 pt-0.5 pb-3 text-[0.8125rem] text-muted-foreground md:px-0 md:text-xs">
+                  <p className="px-1 pt-0.5 pb-4 text-[0.8125rem] text-muted-foreground">
                     {t("people.onceBody")}
                   </p>
                   <PeopleGrid people={once} />
@@ -151,18 +151,15 @@ function PeopleGrid({ people }: { people: readonly PersonSummary[] }) {
   const t = useT();
   const href = useHref();
   return (
-    <ul className="grid grid-cols-3 gap-x-3 gap-y-5 px-4 pb-6 sm:grid-cols-[repeat(auto-fill,minmax(7.5rem,1fr))] md:px-0">
+    <ul className="grid grid-cols-2 gap-3 pb-6 sm:grid-cols-[repeat(auto-fill,minmax(10rem,1fr))] md:gap-5">
       {people.map(({ person, cover, files }) => (
         <li key={person.id}>
           <Link
             href={href(person.id)}
-            className="group block rounded-xl text-center outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="group block rounded-3xl bg-card px-3 pt-5 pb-4 text-center shadow-(--shadow-card) transition-[translate,box-shadow,scale] duration-(--motion-base) ease-(--ease-ui) outline-none focus-visible:ring-2 focus-visible:ring-ring active:scale-[0.98] md:hover:-translate-y-1 md:hover:shadow-(--shadow-card-hover)"
           >
-            <FaceAvatar
-              face={cover}
-              className="mx-auto aspect-square w-full max-w-28 transition-transform duration-(--motion-fast) group-active:scale-95"
-            />
-            <span className="mt-2 block truncate text-sm font-medium">
+            <FaceAvatar face={cover} className="mx-auto size-24 md:size-28" />
+            <span className="mt-3 block truncate text-[0.9375rem] font-bold">
               {person.name ?? <span className="text-muted-foreground">{t("people.unnamed")}</span>}
             </span>
             <span className="block text-xs text-muted-foreground nums">
@@ -181,11 +178,14 @@ function PeopleGridSkeleton() {
     <div
       role="status"
       aria-label={t("app.loading")}
-      className="grid grid-cols-3 gap-x-3 gap-y-5 px-4 sm:grid-cols-[repeat(auto-fill,minmax(7.5rem,1fr))] md:px-0"
+      className="grid grid-cols-2 gap-3 sm:grid-cols-[repeat(auto-fill,minmax(10rem,1fr))] md:gap-5"
     >
       {Array.from({ length: 9 }, (_, i) => (
-        <div key={i} className="grid justify-items-center gap-2">
-          <Skeleton className="aspect-square w-full max-w-28 rounded-full" />
+        <div
+          key={i}
+          className="grid justify-items-center gap-3 rounded-3xl bg-card px-3 pt-5 pb-6 shadow-(--shadow-card)"
+        >
+          <Skeleton className="size-24 rounded-full md:size-28" />
           <Skeleton className="h-3.5 w-16 rounded" />
         </div>
       ))}
@@ -286,40 +286,40 @@ function PersonView({ id }: { id: string }) {
       actions={
         <>
           <Button
-            variant="ghost"
+            variant="outline"
             size="icon"
             onClick={() => setNaming(true)}
             aria-label={t("people.name")}
             title={t("people.name")}
           >
-            <Pencil aria-hidden="true" className="size-5.5 md:size-4.5" />
+            <Pencil aria-hidden="true" className="size-5" />
           </Button>
           <Button
             ref={moreRef}
-            variant="ghost"
+            variant="outline"
             size="icon"
             onClick={() => moreRef.current && setMenuAt(moreRef.current)}
             aria-label={t("common.more")}
             title={t("common.more")}
           >
-            <MoreHorizontal aria-hidden="true" className="size-5.5 md:size-4.5" />
+            <MoreHorizontal aria-hidden="true" className="size-5" />
           </Button>
         </>
       }
     >
       {similar.length ? (
         <section aria-labelledby="same-h" className="px-4 pt-2 pb-4 md:px-0">
-          <h2 id="same-h" className="mb-2 text-[0.9375rem] font-semibold md:text-sm">
+          <h2 id="same-h" className="mb-3 text-[1.0625rem] font-bold">
             {t("people.same")}
           </h2>
-          <ul className="no-scrollbar flex gap-3 overflow-x-auto">
+          <ul className="-mx-4 no-scrollbar flex gap-3 overflow-x-auto px-4 pb-3">
             {similar.map((o) => (
               <li
                 key={o.person.id}
-                className="flex shrink-0 items-center gap-2 rounded-full border py-1 pr-1 pl-1"
+                className="flex shrink-0 items-center gap-2.5 rounded-full bg-card p-1.5 shadow-(--shadow-control)"
               >
                 <FaceAvatar face={o.cover} className="size-9" />
-                <span className="max-w-24 truncate text-sm">
+                <span className="max-w-24 truncate text-sm font-semibold">
                   {o.person.name ?? t("people.photos", { count: o.files.length })}
                 </span>
                 <Button

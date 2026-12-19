@@ -4,6 +4,7 @@ import { CornerDownLeft, Search } from "lucide-react";
 import type { Route } from "next";
 import { useRouter } from "next/navigation";
 import { type ReactNode, type RefObject, useDeferredValue, useId, useRef, useState } from "react";
+import { IconTile } from "@/components/app/icon-tile";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { ROUTES } from "@/config/routes";
 import { FileThumb } from "@/features/files";
@@ -75,11 +76,10 @@ function Body({ input, onClose }: { input: RefObject<HTMLInputElement | null>; o
   const lower = text.toLowerCase();
   const hits: Hit[] = [
     ...ALL_NAV.filter((n) => !lower || t(n.label).toLowerCase().includes(lower)).map((n) => {
-      const Icon = n.icon;
       return {
         key: n.href,
         label: t(n.label),
-        lead: <Icon className="size-4.5 text-muted-foreground" />,
+        lead: <IconTile icon={n.icon} className="size-9" iconClassName="size-4.5" />,
         go: () => to(localeHref(locale, n.href)),
       };
     }),
@@ -87,7 +87,7 @@ function Body({ input, onClose }: { input: RefObject<HTMLInputElement | null>; o
       key: f.id,
       label: f.name,
       detail: `${fmt.date(f.date, { dateStyle: "medium" })}, ${formatBytes(f.size)}`,
-      lead: <FileThumb entry={f} className="size-8 rounded-md" iconClassName="size-4" />,
+      lead: <FileThumb entry={f} className="size-9 rounded-lg" iconClassName="size-4" />,
       go: () => {
         const folder = f.path.split("/").slice(0, -1).join("/");
         const search = new URLSearchParams({ source: f.sourceId, path: folder, open: f.id });
@@ -99,7 +99,7 @@ function Body({ input, onClose }: { input: RefObject<HTMLInputElement | null>; o
 
   return (
     <>
-      <div className="flex items-center gap-3 rounded-lg bg-muted px-3 md:rounded-none md:border-b md:bg-transparent md:px-4">
+      <div className="flex items-center gap-3 rounded-full bg-muted px-4 md:rounded-none md:border-b md:bg-transparent md:px-5">
         <Search aria-hidden="true" className="size-4.5 shrink-0 text-muted-foreground" />
         <input
           ref={input}
@@ -129,14 +129,14 @@ function Body({ input, onClose }: { input: RefObject<HTMLInputElement | null>; o
               hits[current]?.go();
             }
           }}
-          className="h-11 w-full min-w-0 bg-transparent text-base outline-none placeholder:text-muted-foreground md:h-13 md:text-[0.9375rem]"
+          className="h-11 w-full min-w-0 bg-transparent text-base outline-none placeholder:text-muted-foreground md:h-15 md:text-base"
         />
       </div>
       <ul
         id={`${id}-list`}
         role="listbox"
         aria-label={t("palette.open")}
-        className="-mx-2 content-start md:mx-0 md:max-h-96 md:overflow-y-auto md:p-1.5"
+        className="-mx-2 content-start md:mx-0 md:max-h-96 md:overflow-y-auto md:p-2.5"
       >
         {hits.map((h, i) => (
           <li
@@ -147,11 +147,11 @@ function Body({ input, onClose }: { input: RefObject<HTMLInputElement | null>; o
             onPointerMove={() => i !== current && setAt(i)}
             onClick={h.go}
             className={cn(
-              "flex min-h-12 cursor-pointer items-center gap-3 rounded-lg px-2.5 md:min-h-10",
+              "flex min-h-12 cursor-pointer items-center gap-3 rounded-xl px-2.5 font-medium md:min-h-12",
               i === current && "md:bg-accent",
             )}
           >
-            <span aria-hidden="true" className="grid w-8 shrink-0 place-items-center">
+            <span aria-hidden="true" className="grid w-9 shrink-0 place-items-center">
               {h.lead}
             </span>
             <span className="min-w-0 flex-1 truncate text-[0.9375rem] md:text-sm">{h.label}</span>

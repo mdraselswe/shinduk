@@ -16,6 +16,7 @@ import { groupByMonth, libraryDb, useLive, type FileEntry, type MonthGroup } fro
 import { useNow } from "@/hooks/use-relative-time";
 import { useFormatter, useLocale, useT } from "@/i18n/client";
 import { localeHref } from "@/lib/locale-href";
+import { cn } from "@/lib/utils";
 import { onThisDay } from "../filters";
 import { useSelection, useSelectionKeys } from "../use-selection";
 import { useFileActions } from "./file-actions";
@@ -86,17 +87,21 @@ export function PhotosScreen({ people }: { people?: ReactNode } = {}) {
     <Screen
       title={t("photos.title")}
       flush
-      tools={empty ? undefined : <div className="ml-3">{filter}</div>}
+      tools={
+        empty ? undefined : (
+          <div className="ml-2 rounded-full bg-card shadow-(--shadow-control)">{filter}</div>
+        )
+      }
       actions={
         months.length > 1 ? (
           <Button
-            variant="ghost"
+            variant="outline"
             size="icon"
             onClick={() => setPicking(true)}
             aria-label={t("photos.scrubber")}
             title={t("photos.scrubber")}
           >
-            <CalendarDays aria-hidden="true" className="size-5.5 md:size-4.5" />
+            <CalendarDays aria-hidden="true" className="size-5" />
           </Button>
         ) : undefined
       }
@@ -117,7 +122,7 @@ export function PhotosScreen({ people }: { people?: ReactNode } = {}) {
         />
       ) : (
         <>
-          <div className="px-4 pb-1 md:hidden">{filter}</div>
+          <div className="px-4 pb-3 md:hidden">{filter}</div>
           {show === "all" ? people : null}
           {show === "all" && memories.length > 0 ? (
             <Memories memories={memories} onOpen={(entry) => setViewing(entry.id)} />
@@ -160,7 +165,7 @@ export function PhotosScreen({ people }: { people?: ReactNode } = {}) {
   );
 }
 
-/** "On this day" in earlier years. */
+/** "On this day" in earlier years: the first one big, the rest beside it. */
 function Memories({
   memories,
   onOpen,
@@ -170,27 +175,37 @@ function Memories({
 }) {
   const t = useT();
   return (
-    <section aria-labelledby="memories-h" className="pt-3 pb-2 md:pt-0 md:pb-4">
-      <h2 id="memories-h" className="mb-2.5 px-4 text-[0.9375rem] font-semibold md:px-0 md:text-sm">
+    <section aria-labelledby="memories-h" className="pt-3 pb-4 md:pb-6">
+      <h2 id="memories-h" className="mb-3 px-4 text-[1.0625rem] font-bold md:px-0">
         {t("photos.memories")}
       </h2>
-      <ul className="no-scrollbar flex snap-x scroll-px-4 gap-2.5 overflow-x-auto overscroll-x-contain px-4 md:px-0">
-        {memories.map((m) => {
+      <ul className="no-scrollbar flex snap-x scroll-px-4 gap-3 overflow-x-auto overscroll-x-contain px-4 pb-2 md:gap-4 md:px-0 md:pb-0">
+        {memories.map((m, i) => {
           const cover = m.items[0];
           if (!cover) return null;
           return (
-            <li key={m.years} className="w-34 shrink-0 snap-start md:w-40">
+            <li
+              key={m.years}
+              className={cn("h-52 shrink-0 snap-start md:h-60", i === 0 ? "w-64 md:w-104" : "w-40 md:w-56")}
+            >
               <button
                 type="button"
                 onClick={() => onOpen(cover)}
-                className="block w-full rounded-xl text-left outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+                className="group/memory relative block size-full overflow-hidden rounded-3xl text-left shadow-(--shadow-card) transition-[scale] duration-(--motion-fast) outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset active:scale-[0.98]"
               >
-                <FileThumb entry={cover} className="aspect-4/5 w-full rounded-xl" />
-                <span className="mt-1.5 block text-[0.8125rem] font-medium">
-                  {t("photos.yearsAgo", { count: m.years })}
-                </span>
-                <span className="block text-xs text-muted-foreground nums">
-                  {t("photos.count", { count: m.items.length })}
+                <FileThumb
+                  entry={cover}
+                  className="size-full transition-[scale] duration-(--motion-slow) ease-(--ease-ui) md:group-hover/memory:scale-104"
+                />
+                <span className="absolute inset-x-0 bottom-0 bg-linear-to-t from-scrim/85 to-transparent p-4 pt-14 text-scrim-foreground md:p-5 md:pt-16">
+                  <span
+                    className={cn("block font-bold tracking-[-0.025em]", i === 0 ? "text-xl" : "text-base")}
+                  >
+                    {t("photos.yearsAgo", { count: m.years })}
+                  </span>
+                  <span className="block text-xs font-medium nums">
+                    {t("photos.count", { count: m.items.length })}
+                  </span>
                 </span>
               </button>
             </li>
@@ -223,7 +238,7 @@ function MonthPicker({
         <div className="grid gap-5">
           {years.map((year) => (
             <section key={year} aria-labelledby={`year-${String(year)}`}>
-              <h3 id={`year-${String(year)}`} className="mb-2 text-sm font-medium text-muted-foreground nums">
+              <h3 id={`year-${String(year)}`} className="mb-2.5 text-base font-bold nums">
                 {fmt.number(year, { useGrouping: false })}
               </h3>
               <div className="grid grid-cols-4 gap-2">
@@ -236,7 +251,7 @@ function MonthPicker({
                       type="button"
                       aria-label={`${label(m)}, ${t("photos.count", { count: m.items.length })}`}
                       onClick={() => onPick(m.key)}
-                      className="h-10 rounded-lg bg-muted text-sm outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring active:bg-accent pointer-coarse:h-11"
+                      className="h-11 rounded-xl bg-muted text-sm font-semibold outline-none hover:bg-tint focus-visible:ring-2 focus-visible:ring-ring active:bg-accent pointer-coarse:h-11"
                     >
                       {fmt.date(Date.UTC(m.year, m.month - 1, 15), { month: "short" })}
                     </button>
@@ -254,15 +269,15 @@ function TimelineSkeleton() {
   const t = useT();
   return (
     <div role="status" aria-label={t("app.loading")}>
-      <div className="px-4 pb-1 md:hidden">
-        <Skeleton className="h-11 w-full rounded-lg" />
+      <div className="px-4 pb-3 md:hidden">
+        <Skeleton className="h-13 w-full rounded-full" />
       </div>
       <div className="flex h-12 items-center px-4 md:px-0">
-        <Skeleton className="h-4 w-32 rounded" />
+        <Skeleton className="h-9 w-44 rounded-full" />
       </div>
-      <div className="grid grid-cols-3 gap-0.5 sm:grid-cols-[repeat(auto-fill,minmax(9.5rem,1fr))] sm:gap-1">
+      <div className="grid grid-cols-3 gap-1 sm:grid-cols-[repeat(auto-fill,minmax(10.25rem,1fr))] sm:gap-2.5">
         {Array.from({ length: 28 }, (_, i) => (
-          <Skeleton key={i} className="aspect-square rounded-none md:rounded-sm" />
+          <Skeleton key={i} className="aspect-square rounded-md md:rounded-xl" />
         ))}
       </div>
     </div>

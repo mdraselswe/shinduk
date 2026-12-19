@@ -191,7 +191,7 @@ function MoveDialog({
                       chosen && "bg-tint font-medium",
                     )}
                   >
-                    <Folder aria-hidden="true" className="size-4.5 shrink-0 text-primary" />
+                    <Folder aria-hidden="true" className="size-5 shrink-0 fill-primary/20 text-primary" />
                     <span className="min-w-0 flex-1 truncate">{folder ? baseName(folder) : top}</span>
                     {chosen ? <Check aria-hidden="true" className="size-4 shrink-0 text-primary" /> : null}
                   </button>

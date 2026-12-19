@@ -67,7 +67,7 @@ export function PhotoTimeline({
   const [view, setView] = useState({ from: -MARGIN, to: 1600 });
   const touch = useMedia("(pointer: coarse)");
   const phone = width < 640;
-  const layout = layoutTimeline(months, width, phone ? { minTile: 112, gap: 2 } : { minTile: 152, gap: 4 });
+  const layout = layoutTimeline(months, width, phone ? { minTile: 112, gap: 4 } : { minTile: 164, gap: 10 });
 
   useLayoutEffect(() => {
     const el = ref.current;
@@ -100,7 +100,8 @@ export function PhotoTimeline({
     jumpRef.current = (key) => {
       const el = ref.current;
       const target = layout.sections.find((s) => s.key === key);
-      if (el && target) window.scrollTo({ top: pageTop(el) + target.top - 56, behavior: "instant" });
+      if (el && target)
+        window.scrollTo({ top: pageTop(el) + target.top - (phone ? 60 : 84), behavior: "instant" });
     };
   });
 
@@ -150,19 +151,22 @@ function Month({
       className="absolute inset-x-0 [contain:layout_style]"
       style={{ top: section.top, height: section.height }}
     >
-      <div className="group/month sticky top-[calc(var(--safe-t)+3.25rem)] z-10 flex h-12 items-center gap-2 bg-background px-4 md:top-(--bar-h) md:px-0">
-        <h2 id={`month-${section.key}`} className="text-[0.9375rem] font-semibold md:text-sm">
-          {label}
-        </h2>
-        <p className="text-[0.8125rem] text-muted-foreground nums">
-          {t("photos.count", { count: section.items.length })}
-        </p>
+      {/* A label that floats over the photos, so there is no bar to paint behind it. */}
+      <div className="group/month pointer-events-none sticky top-[calc(var(--safe-t)+3.75rem)] z-10 flex h-12 items-center gap-1 px-3 md:top-(--bar-h) md:px-0">
+        <div className="pointer-events-auto flex h-9 items-center gap-2.5 rounded-full bg-card pr-1.5 pl-4 shadow-(--shadow-control)">
+          <h2 id={`month-${section.key}`} className="text-sm font-bold">
+            {label}
+          </h2>
+          <p className="rounded-full bg-tint px-2.5 py-0.5 text-xs font-semibold text-foreground nums">
+            {t("photos.count", { count: section.items.length })}
+          </p>
+        </div>
         <SelectMark
           selected={whole}
           label={t("files.select", { name: label })}
           onToggle={() => selection.toggleGroup(section.items.map((f) => f.id))}
           className={cn(
-            "-mr-2 ml-auto md:mr-0 md:ml-0",
+            "pointer-events-auto rounded-full bg-card shadow-(--shadow-control) max-md:ml-auto",
             !selecting &&
               "opacity-0 group-hover/month:opacity-100 focus-visible:opacity-100 pointer-coarse:hidden",
           )}
@@ -219,15 +223,18 @@ function Tile({
     onMenu: (anchor) => onMenu(entry, anchor),
   });
   return (
-    <li {...item} className={cn("group relative aspect-square", selected && "bg-tint")}>
+    <li
+      {...item}
+      className={cn("group relative aspect-square rounded-md md:rounded-xl", selected && "bg-tint")}
+    >
       <button
         type="button"
         {...press}
         aria-label={`${t("files.open")}: ${entry.name}`}
         className={cn(
-          "absolute inset-0 overflow-hidden outline-none focus-visible:z-1 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background md:rounded-sm",
-          "transition-[scale] duration-(--motion-fast) ease-(--ease-ui)",
-          selected && "scale-[0.86] rounded-lg md:rounded-lg",
+          "absolute inset-0 overflow-hidden rounded-md outline-none focus-visible:z-1 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background md:rounded-xl",
+          "transition-[scale] duration-(--motion-base) ease-(--ease-ui)",
+          selected ? "scale-[0.88] ring-3 ring-primary" : "md:group-hover:scale-[1.025]",
         )}
       >
         <FileThumb entry={entry} near className="size-full" />
@@ -235,7 +242,7 @@ function Tile({
         {entry.favorite ? (
           <Star
             aria-hidden="true"
-            className="absolute bottom-1.5 left-1.5 size-3.5 fill-scrim-foreground text-scrim-foreground drop-shadow-sm"
+            className="absolute bottom-2 left-2 size-4 fill-scrim-foreground text-scrim-foreground drop-shadow-sm"
           />
         ) : null}
       </button>
@@ -246,7 +253,7 @@ function Tile({
           onToggle={onToggle}
           onPicture
           className={cn(
-            "absolute top-0 left-0",
+            "absolute top-0 left-0 md:top-1 md:left-1",
             !selecting && "opacity-0 group-hover:opacity-100 focus-visible:opacity-100",
           )}
         />

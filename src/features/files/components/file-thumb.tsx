@@ -124,7 +124,7 @@ export function FileThumb({
 export function VideoMark({ entry }: { entry: FileEntry }) {
   if (entry.kind !== "video") return null;
   return (
-    <span className="pointer-events-none absolute right-1.5 bottom-1.5 inline-flex items-center gap-1 rounded-md bg-scrim/65 px-1.5 py-0.5 text-[0.6875rem] leading-4 font-medium text-scrim-foreground nums">
+    <span className="pointer-events-none absolute right-2 bottom-2 inline-flex items-center gap-1 rounded-full bg-scrim/70 px-2 py-0.5 text-[0.6875rem] leading-4 font-semibold text-scrim-foreground nums">
       <Play aria-hidden="true" className="size-2.5 fill-current" />
       {entry.duration ? formatDuration(entry.duration) : null}
     </span>

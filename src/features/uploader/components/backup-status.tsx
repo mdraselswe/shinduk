@@ -2,8 +2,10 @@
 
 import { CircleAlert, CircleCheck, Loader2, Plus, RotateCcw } from "lucide-react";
 import type { Route } from "next";
+import type { ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { ButtonLink } from "@/components/ui/button-link";
+import { Skeleton } from "@/components/ui/skeleton";
 import { libraryDb, useLive, type Source } from "@/features/library";
 import { useRelativeTime } from "@/hooks/use-relative-time";
 import { useFormatter, useT } from "@/i18n/client";
@@ -51,17 +53,20 @@ export function statusIssues(input: {
 }
 
 /**
- * Is everything backed up, and if not, what to do. On Home it gets `href`, a
+ * The hero card: is everything backed up, and if not, what to do. On Home it gets `href`, a
  * way to the Backup screen where the rest can be fixed.
  */
 export function BackupStatus({
   sources,
   health,
   href,
+  art,
 }: {
   sources: Source[];
   health: BackupHealth;
   href?: string;
+  /** A picture at the right (Home: the newest photos). */
+  art?: ReactNode;
 }) {
   const t = useT();
   const fmt = useFormatter();
@@ -119,18 +124,6 @@ export function BackupStatus({
             : issue.reason === "telegram"
               ? t("dock.waitTelegram", { time: resumeText(engine.resumeAt, fmt) })
               : t(issue.reason === "wifi" ? "dock.waitWifi" : "dock.waitBattery");
-  const fixFor = (issue: StatusIssue) =>
-    issue.kind === "failed" ? (
-      <Button size="sm" variant="outline" onClick={() => void uploadEngine.retryFailed()}>
-        <RotateCcw aria-hidden="true" />
-        {t("upload.retry")}
-      </Button>
-    ) : issue.kind === "paused" ? (
-      <Button size="sm" variant="outline" onClick={() => uploadEngine.resume()}>
-        {t("upload.resume")}
-      </Button>
-    ) : null;
-
   // One short problem is the headline itself; several, or a long one, get a list.
   const [first] = issues;
   const only =
@@ -142,65 +135,95 @@ export function BackupStatus({
       ? first
       : null;
 
+  const fixFor = (issue: StatusIssue) =>
+    issue.kind === "failed" ? (
+      <Button size={only ? "default" : "sm"} onClick={() => void uploadEngine.retryFailed()}>
+        <RotateCcw aria-hidden="true" />
+        {t("upload.retry")}
+      </Button>
+    ) : issue.kind === "paused" ? (
+      <Button size={only ? "default" : "sm"} onClick={() => uploadEngine.resume()}>
+        {t("upload.resume")}
+      </Button>
+    ) : null;
+
   return (
-    <section aria-labelledby="status-h" className="overflow-hidden rounded-xl border bg-card">
-      <div className="flex items-center gap-3.5 p-4">
-        <span
-          className={cn(
-            "grid size-11 shrink-0 place-items-center rounded-full",
-            tone === "ok" && "bg-success/12 text-success",
-            tone === "working" && "bg-tint text-primary",
-            tone === "attention" && "bg-warning/20 text-foreground",
-          )}
-        >
+    <section
+      aria-labelledby="status-h"
+      className={cn(
+        "group/hero relative flex h-full min-h-44 items-center gap-2 overflow-hidden rounded-3xl bg-(image:--hero) p-5 shadow-(--shadow-card) md:gap-4 md:p-9",
+        art && "md:min-h-76",
+      )}
+    >
+      <div className="grid min-w-0 flex-1 content-center justify-items-start gap-3 md:gap-4">
+        <p className="flex max-w-full items-center gap-2 rounded-full bg-card py-1.5 pr-3.5 pl-2 text-xs font-semibold shadow-(--shadow-control)">
           <Icon
             aria-hidden="true"
-            className={cn("size-5.5", tone === "working" && "animate-spin motion-reduce:animate-none")}
+            className={cn(
+              "size-4.5 shrink-0",
+              tone === "ok" && "text-success",
+              tone === "working" && "animate-spin text-primary motion-reduce:animate-none",
+              tone === "attention" && "text-ink-5",
+            )}
           />
-        </span>
-        <div className="grid min-w-0 flex-1 gap-0.5">
-          <h2 id="status-h" className="text-base leading-snug font-semibold text-pretty">
-            {tone === "ok"
-              ? t("status.ok")
-              : tone === "working"
-                ? t("status.working", { count: health.waiting })
-                : only
-                  ? textOf(only)
-                  : t("status.attention", { count: issues.length })}
-          </h2>
-          <p className="text-[0.8125rem] text-muted-foreground">
+          <span className="truncate">
             {health.lastFinishedAt
               ? t("status.lastUpload", { when: ago(health.lastFinishedAt) })
               : t("status.noUploads")}
-          </p>
-        </div>
-        {only ? (
-          fixFor(only)
-        ) : href ? (
-          <ButtonLink
-            href={href as Route}
-            variant={tone === "attention" ? "default" : "outline"}
-            size="sm"
-            aria-label={t(tone === "ok" ? "status.add" : "status.open")}
-            className={cn(tone === "ok" && "max-md:size-9 max-md:px-0")}
-          >
-            {tone === "ok" ? <Plus aria-hidden="true" className="md:hidden" /> : null}
-            <span className={cn(tone === "ok" && "max-md:hidden")}>
-              {t(tone === "ok" ? "status.add" : "status.open")}
-            </span>
-          </ButtonLink>
+          </span>
+        </p>
+        <h2
+          id="status-h"
+          className="max-w-md text-[1.5rem] leading-[1.15] font-bold tracking-[-0.035em] text-pretty md:text-[2.125rem] md:leading-[1.12]"
+        >
+          {tone === "ok"
+            ? t("status.ok")
+            : tone === "working"
+              ? t("status.working", { count: health.waiting })
+              : only
+                ? textOf(only)
+                : t("status.attention", { count: issues.length })}
+        </h2>
+        {issues.length && !only ? (
+          <ul className="grid w-full max-w-lg gap-2 text-sm">
+            {issues.map((issue, i) => (
+              <li
+                key={i}
+                className="flex min-h-12 items-center gap-3 rounded-2xl bg-card/80 py-2 pr-2 pl-4 font-medium"
+              >
+                <span className="min-w-0 flex-1 text-pretty">{textOf(issue)}</span>
+                {fixFor(issue)}
+              </li>
+            ))}
+          </ul>
         ) : null}
+        <div className="mt-1 flex flex-wrap gap-2 empty:hidden">
+          {only ? fixFor(only) : null}
+          {href ? (
+            <ButtonLink href={href as Route} variant={only ? "outline" : "default"}>
+              {tone === "ok" ? <Plus aria-hidden="true" /> : null}
+              {t(tone === "ok" ? "status.add" : "status.open")}
+            </ButtonLink>
+          ) : null}
+        </div>
       </div>
-      {issues.length && !only ? (
-        <ul className="divide-y border-t text-sm">
-          {issues.map((issue, i) => (
-            <li key={i} className="flex min-h-12 items-center gap-3 px-4 py-2">
-              <span className="min-w-0 flex-1 text-pretty">{textOf(issue)}</span>
-              {fixFor(issue)}
-            </li>
-          ))}
-        </ul>
-      ) : null}
+      {art}
     </section>
+  );
+}
+
+/** The hero's place while the library opens: the same card, quiet. */
+export function BackupStatusSkeleton({ tall }: { tall?: boolean }) {
+  return (
+    <div
+      className={cn(
+        "grid h-full min-h-44 content-center gap-4 rounded-3xl bg-(image:--hero) p-5 shadow-(--shadow-card) md:p-9",
+        tall && "md:min-h-76",
+      )}
+    >
+      <Skeleton className="h-8 w-44 rounded-full bg-card" />
+      <Skeleton className="h-8 w-3/5 rounded-xl bg-card md:h-10" />
+      <Skeleton className="h-(--control-h) w-32 rounded-full bg-card" />
+    </div>
   );
 }

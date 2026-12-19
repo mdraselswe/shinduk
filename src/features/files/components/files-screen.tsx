@@ -262,30 +262,30 @@ export function FilesScreen() {
     <Screen
       title={title}
       {...(up ? { onBack: up } : {})}
-      tools={empty ? undefined : <div className="ml-auto w-full max-w-72">{search}</div>}
+      tools={empty ? undefined : <div className="ml-auto w-full max-w-80">{search}</div>}
       actions={
         empty ? undefined : (
           <>
             {source && !searching && canRenameFolder(source, path) ? (
               <Button
-                variant="ghost"
+                variant="outline"
                 size="icon"
                 onClick={() => setRenaming(true)}
                 aria-label={t("files.rename")}
                 title={t("files.rename")}
               >
-                <Pencil aria-hidden="true" className="size-5 md:size-4" />
+                <Pencil aria-hidden="true" className="size-4.5" />
               </Button>
             ) : null}
             {source && !searching && data.files.length ? (
               <Button
-                variant="ghost"
+                variant="outline"
                 size="icon"
                 onClick={downloadFolder}
                 aria-label={t("files.downloadFolder")}
                 title={t("files.downloadFolder")}
               >
-                <FolderDown aria-hidden="true" className="size-5.5 md:size-4.5" />
+                <FolderDown aria-hidden="true" className="size-5" />
               </Button>
             ) : null}
             <FilterButton active={filtering} phone={phone}>
@@ -295,7 +295,7 @@ export function FilesScreen() {
                 {...(phone ? { sort, onSort: setSort, view, onView: setView } : {})}
               />
             </FilterButton>
-            <div className="hidden md:block">
+            <div className="hidden rounded-full bg-card shadow-(--shadow-control) md:block">
               <ViewToggle view={view} onChange={setView} />
             </div>
           </>
@@ -316,8 +316,8 @@ export function FilesScreen() {
         />
       ) : (
         <>
-          <div className="mb-3 md:hidden">{search}</div>
-          <ChipRow label={t("files.filter")} className="mb-4">
+          <div className="mb-4 md:hidden">{search}</div>
+          <ChipRow label={t("files.filter")} className="mb-3 md:mb-4">
             {CHIPS.map((c) => (
               <Chip
                 key={c}
@@ -340,7 +340,7 @@ export function FilesScreen() {
             />
           ) : null}
           {searching && !loading ? (
-            <p role="status" className="mb-2 text-[0.8125rem] text-muted-foreground nums">
+            <p role="status" className="mb-3 text-[0.8125rem] font-medium text-muted-foreground nums">
               {t("files.items", { count: files.length })}
             </p>
           ) : null}
@@ -351,7 +351,7 @@ export function FilesScreen() {
             <>
               {atRoot || shown.length === 0 ? folderList : null}
               {atRoot && shown.length ? (
-                <h2 className="mb-2 text-sm font-medium text-muted-foreground">{t("overview.recent")}</h2>
+                <h2 className="mb-3 text-[1.0625rem] font-bold">{t("overview.recent")}</h2>
               ) : null}
               {shown.length ? (
                 <FileList
@@ -433,7 +433,7 @@ function SearchField({ value, onChange }: { value: string; onChange: (value: str
     <div className="relative">
       <Search
         aria-hidden="true"
-        className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground"
+        className="pointer-events-none absolute top-1/2 left-4 size-4.5 -translate-y-1/2 text-muted-foreground"
       />
       <input
         type="text"
@@ -443,7 +443,7 @@ function SearchField({ value, onChange }: { value: string; onChange: (value: str
         onChange={(e) => onChange(e.target.value)}
         placeholder={t("files.searchPlaceholder")}
         aria-label={t("files.searchPlaceholder")}
-        className="h-(--control-h) w-full rounded-lg bg-muted pr-10 pl-9 text-base transition-shadow duration-(--motion-fast) outline-none placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring md:text-sm"
+        className="h-11 w-full rounded-full bg-card pr-11 pl-11 text-base font-medium shadow-(--shadow-control) transition-shadow duration-(--motion-fast) outline-none placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring md:text-sm"
       />
       {value ? (
         <Button
@@ -451,7 +451,7 @@ function SearchField({ value, onChange }: { value: string; onChange: (value: str
           size="icon-sm"
           onClick={() => onChange("")}
           aria-label={t("files.clearSearch")}
-          className="absolute inset-y-0 right-0.5 my-auto text-muted-foreground hover:bg-transparent"
+          className="absolute inset-y-0 right-1 my-auto text-muted-foreground hover:bg-transparent"
         >
           <X aria-hidden="true" />
         </Button>
@@ -467,9 +467,12 @@ function FilterButton({ active, phone, children }: { active: boolean; phone: boo
   const label = t(phone ? "files.sortAndFilter" : "files.filters");
   const face = (
     <>
-      <ListFilter aria-hidden="true" className="size-5.5 md:size-4.5" />
+      <ListFilter aria-hidden="true" className="size-5" />
       {active ? (
-        <span aria-hidden="true" className="absolute top-1.5 right-1.5 size-2 rounded-full bg-primary" />
+        <span
+          aria-hidden="true"
+          className="absolute top-0.5 right-0.5 size-3 rounded-full border-2 border-card bg-primary"
+        />
       ) : null}
     </>
   );
@@ -477,7 +480,7 @@ function FilterButton({ active, phone, children }: { active: boolean; phone: boo
     return (
       <>
         <Button
-          variant="ghost"
+          variant="outline"
           size="icon"
           aria-label={label}
           onClick={() => setOpen(true)}
@@ -498,12 +501,12 @@ function FilterButton({ active, phone, children }: { active: boolean; phone: boo
     <Popover>
       <PopoverTrigger
         render={
-          <Button variant="ghost" size="icon" aria-label={label} title={label} className="relative">
+          <Button variant="outline" size="icon" aria-label={label} title={label} className="relative">
             {face}
           </Button>
         }
       />
-      <PopoverContent align="end" aria-label={label} className="w-80 rounded-xl p-4">
+      <PopoverContent align="end" aria-label={label} className="w-88 rounded-3xl p-5">
         {children}
       </PopoverContent>
     </Popover>
@@ -576,7 +579,7 @@ function FilterPanel({
 function Field({ label, children }: { label: string; children: ReactNode }) {
   return (
     <div className="grid gap-2">
-      <p className="text-sm font-medium">{label}</p>
+      <p className="text-sm font-bold">{label}</p>
       {children}
     </div>
   );
@@ -604,7 +607,7 @@ function Breadcrumb({
   ];
   return (
     <nav aria-label={t("files.breadcrumb")} className="mb-3 hidden md:block">
-      <ol className="-ml-1.5 flex flex-wrap items-center gap-0.5 text-[0.8125rem]">
+      <ol className="-ml-2.5 flex flex-wrap items-center gap-0.5 text-[0.8125rem]">
         {parts.map((p, i) => {
           const last = i === parts.length - 1;
           return (
@@ -617,8 +620,8 @@ function Breadcrumb({
                 onClick={p.go}
                 aria-current={last ? "page" : undefined}
                 className={cn(
-                  "max-w-56 truncate rounded-md px-1.5 py-1 outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring",
-                  last ? "font-medium" : "text-muted-foreground",
+                  "max-w-56 truncate rounded-full px-2.5 py-1.5 outline-none hover:bg-card focus-visible:ring-2 focus-visible:ring-ring",
+                  last ? "font-bold" : "font-medium text-muted-foreground",
                 )}
               >
                 {p.label}

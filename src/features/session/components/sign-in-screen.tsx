@@ -18,6 +18,7 @@ import Link from "next/link";
 import { useEffect, useEffectEvent, useReducer, useRef, useState, type FormEvent } from "react";
 import { toast } from "sonner";
 import { encode } from "uqr";
+import { IconTile, toneAt } from "@/components/app/icon-tile";
 import { Logo } from "@/components/brand/logo";
 import { ChestScene } from "@/components/illustrations/chest-scene";
 import { Button } from "@/components/ui/button";
@@ -68,20 +69,20 @@ export function SignInScreen() {
   const t = useT();
   const [way, setWay] = useState<"phone" | "qr">("phone");
   return (
-    <div className="grid min-h-dvh lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+    <div className="glow grid min-h-dvh lg:grid-cols-2">
       <main
         id="content"
         className="flex flex-col px-5 pt-[calc(var(--safe-t)+2rem)] pb-[calc(var(--safe-b)+1.5rem)] md:px-10"
       >
         <Link
           href={localeHref(useLocale(), ROUTES.home)}
-          className="self-start rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          className="self-start rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
           <Logo name={site.name} />
         </Link>
-        <div className="mx-auto grid w-full max-w-sm flex-1 content-start gap-7 pt-12 md:content-center md:pt-0">
+        <div className="mx-auto my-auto grid w-full max-w-md gap-6 rounded-3xl bg-card p-6 shadow-(--shadow-card) max-md:mt-8 md:p-9">
           <div className="grid gap-2">
-            <h1 className="text-[1.75rem] leading-tight font-semibold tracking-[-0.022em] text-balance">
+            <h1 className="text-[1.75rem] leading-tight font-bold tracking-[-0.035em] text-balance">
               {t("signin.title")}
             </h1>
             <p className="text-pretty text-muted-foreground">{t("signin.sub")}</p>
@@ -103,14 +104,17 @@ export function SignInScreen() {
         </div>
         <p className="pt-8 text-xs text-muted-foreground max-md:text-center">{t("brand.unofficial")}</p>
       </main>
-      <aside className="hidden border-l bg-sidebar px-12 lg:grid lg:content-center lg:justify-items-center">
+      <aside className="m-5 hidden rounded-4xl bg-(image:--hero) px-12 shadow-(--shadow-card) lg:grid lg:content-center lg:justify-items-center">
         <div className="grid w-full max-w-sm gap-10">
-          <ChestScene className="w-64" />
-          <ul className="grid gap-6">
-            {POINTS.map(([Icon, key]) => (
-              <li key={key} className="flex gap-4">
-                <Icon aria-hidden="true" className="mt-0.5 size-5 shrink-0 text-primary" />
-                <p className="text-pretty">{t(key)}</p>
+          <ChestScene className="w-72 text-foreground/60" />
+          <ul className="grid gap-3">
+            {POINTS.map(([Icon, key], i) => (
+              <li
+                key={key}
+                className="flex items-center gap-4 rounded-2xl bg-card p-3.5 shadow-(--shadow-control)"
+              >
+                <IconTile icon={Icon} tone={toneAt(i)} />
+                <p className="text-sm font-medium text-pretty">{t(key)}</p>
               </li>
             ))}
           </ul>
@@ -284,7 +288,7 @@ function PhoneFlow() {
   return (
     <form onSubmit={checkPassword} className="grid gap-4">
       <div className="grid gap-1">
-        <h2 className="font-medium">{t("signin.password")}</h2>
+        <h2 className="font-bold">{t("signin.password")}</h2>
         <p className="text-sm text-muted-foreground">{t("signin.passwordSub")}</p>
       </div>
       <div className="grid gap-2">
@@ -341,7 +345,7 @@ function QrImage({ url }: { url: string }) {
       viewBox={`0 0 ${String(qr.size)} ${String(qr.size)}`}
       role="img"
       aria-label={t("signin.qrAlt")}
-      className="size-56 rounded-xl bg-scrim-foreground p-2 text-scrim"
+      className="size-56 rounded-3xl bg-scrim-foreground p-3 text-scrim shadow-(--shadow-control)"
       shapeRendering="crispEdges"
     >
       <path d={cells.join("")} fill="currentColor" />
@@ -455,7 +459,7 @@ function QrFlow() {
         {live}
         <QrSteps stage={stage} />
         <div className="grid gap-1">
-          <h2 className="font-medium">{t("signin.password")}</h2>
+          <h2 className="font-bold">{t("signin.password")}</h2>
           <p className="text-sm text-muted-foreground">{t("signin.passwordSub")}</p>
         </div>
         <Label htmlFor="qr-password" className="sr-only">
@@ -488,7 +492,7 @@ function QrFlow() {
     return (
       <div className="grid justify-items-center gap-5">
         {live}
-        <div className="grid size-56 place-items-center rounded-xl border bg-card text-card-foreground shadow-(--shadow-card)">
+        <div className="grid size-56 place-items-center rounded-3xl bg-muted text-card-foreground">
           <div className="grid justify-items-center gap-3 px-4 text-center">
             <span className="grid size-12 place-items-center rounded-full bg-success/10 text-success">
               <Smartphone aria-hidden="true" className="size-6" />
@@ -508,14 +512,14 @@ function QrFlow() {
       {stage.kind === "code" ? (
         <QrImage url={stage.url} />
       ) : stage.kind === "failed" ? (
-        <div className="grid size-56 place-items-center rounded-xl border bg-muted text-muted-foreground">
+        <div className="grid size-56 place-items-center rounded-3xl bg-muted text-muted-foreground">
           <QrCode aria-hidden="true" className="size-10" />
         </div>
       ) : (
-        <div aria-hidden="true" className="skeleton size-56 rounded-xl" />
+        <div aria-hidden="true" className="skeleton size-56 rounded-3xl" />
       )}
       <div className="grid gap-1 text-center">
-        <h2 className="font-medium">{t("signin.qrTitle")}</h2>
+        <h2 className="font-bold">{t("signin.qrTitle")}</h2>
         <ol className="list-inside list-decimal text-sm leading-6 text-muted-foreground">
           <li>{t("signin.qr1")}</li>
           <li>{t("signin.qr2")}</li>

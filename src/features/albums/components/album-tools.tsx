@@ -115,11 +115,11 @@ function AddToAlbumDialog({
                   <button
                     type="button"
                     onClick={() => void pick(album.id, album.name)}
-                    className="flex w-full items-center gap-3 rounded-lg p-1.5 text-left outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring active:bg-accent"
+                    className="flex w-full items-center gap-3.5 rounded-2xl p-2 text-left outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring active:bg-accent"
                   >
-                    <AlbumCover cover={cover} className="size-12 shrink-0 rounded-lg" />
+                    <AlbumCover cover={cover} className="size-14 shrink-0 rounded-xl" />
                     <span className="min-w-0">
-                      <span className="block truncate text-sm font-medium">{album.name}</span>
+                      <span className="block truncate text-[0.9375rem] font-bold">{album.name}</span>
                       <span className="block text-xs text-muted-foreground nums">
                         {t("albums.count", { count: n })}
                       </span>

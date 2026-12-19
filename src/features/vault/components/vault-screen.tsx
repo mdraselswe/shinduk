@@ -69,7 +69,11 @@ function useUnlocked(): boolean {
 }
 
 function Panel({ children }: { children: React.ReactNode }) {
-  return <div className="mx-auto grid w-full max-w-sm gap-6 pt-4 md:pt-12">{children}</div>;
+  return (
+    <div className="mx-auto mt-2 grid w-full max-w-md gap-6 rounded-3xl bg-card p-6 shadow-(--shadow-card) md:mt-8 md:p-9">
+      {children}
+    </div>
+  );
 }
 
 function PasswordFields({
@@ -108,7 +112,7 @@ function PasswordFields({
               <span
                 key={n}
                 className={cn(
-                  "h-1 rounded-full bg-muted transition-colors duration-(--motion-fast)",
+                  "h-1.5 rounded-full bg-muted transition-colors duration-(--motion-fast)",
                   password &&
                     strength >= n &&
                     (strength <= 1 ? "bg-destructive" : strength === 2 ? "bg-warning" : "bg-success"),
@@ -170,14 +174,14 @@ function RecoveryKeyView({ code, onDone }: { code: string; onDone: () => void })
   return (
     <>
       <div className="grid gap-2">
-        <h2 className="flex items-center gap-2 text-xl font-semibold tracking-[-0.015em]">
+        <h2 className="flex items-center gap-2 text-2xl font-bold tracking-[-0.03em]">
           {t("vault.recoveryTitle")}
         </h2>
         <p className="text-sm text-pretty text-muted-foreground">{t("vault.recoveryBody")}</p>
       </div>
       <output
         aria-label={t("vault.recoveryKey")}
-        className="block rounded-xl bg-muted p-4 text-center font-mono text-lg tracking-wider select-all"
+        className="block rounded-2xl bg-tint p-5 text-center font-mono text-lg font-semibold tracking-wider select-all"
       >
         {code.split("-").map((group, i) => (
           <Fragment key={i}>
@@ -255,10 +259,10 @@ function SetupFlow({ onCreated }: { onCreated: (code: string) => void }) {
   return (
     <Panel>
       <div className="grid justify-items-center gap-3 text-center">
-        <span className="grid size-16 place-items-center rounded-full bg-tint text-primary">
-          <ShieldCheck aria-hidden="true" className="size-7" />
+        <span className="mb-1 grid size-18 place-items-center rounded-3xl face">
+          <ShieldCheck aria-hidden="true" className="size-8" />
         </span>
-        <h2 className="text-xl font-semibold tracking-[-0.015em]">{t("vault.setupTitle")}</h2>
+        <h2 className="text-2xl font-bold tracking-[-0.03em]">{t("vault.setupTitle")}</h2>
         <p className="text-sm text-pretty text-muted-foreground">{t("vault.setupBody")}</p>
       </div>
       <form onSubmit={(e) => void submit(e)} className="grid gap-4">
@@ -317,7 +321,7 @@ function UnlockFlow() {
   if (mode === "reset") {
     return (
       <Panel>
-        <h2 className="text-xl font-semibold tracking-[-0.015em]">{t("vault.newPasswordTitle")}</h2>
+        <h2 className="text-2xl font-bold tracking-[-0.03em]">{t("vault.newPasswordTitle")}</h2>
         <form onSubmit={(e) => void reset(e)} className="grid gap-4">
           <PasswordFields
             password={password}
@@ -337,10 +341,10 @@ function UnlockFlow() {
   return (
     <Panel>
       <div className="grid justify-items-center gap-3 text-center">
-        <span className="grid size-16 place-items-center rounded-full bg-tint text-primary">
-          <LockKeyhole aria-hidden="true" className="size-7" />
+        <span className="mb-1 grid size-18 place-items-center rounded-3xl face">
+          <LockKeyhole aria-hidden="true" className="size-8" />
         </span>
-        <h2 className="text-xl font-semibold tracking-[-0.015em]">{t("vault.unlockTitle")}</h2>
+        <h2 className="text-2xl font-bold tracking-[-0.03em]">{t("vault.unlockTitle")}</h2>
       </div>
       <form onSubmit={(e) => void unlock(e)} className="grid gap-3">
         <Label htmlFor="vault-unlock">
@@ -450,11 +454,11 @@ function VaultFiles() {
       sub={t("vault.sub")}
       actions={
         <>
-          <div className="hidden md:block">
+          <div className="hidden rounded-full bg-card shadow-(--shadow-control) md:block">
             <ViewToggle view={view} onChange={setView} />
           </div>
           <Button
-            variant="ghost"
+            variant="outline"
             size="icon"
             aria-label={t("common.more")}
             aria-haspopup="menu"
@@ -463,7 +467,7 @@ function VaultFiles() {
               setMoreOpen(true);
             }}
           >
-            <Ellipsis aria-hidden="true" className="size-5.5 md:size-4.5" />
+            <Ellipsis aria-hidden="true" className="size-5" />
           </Button>
           <Button variant="outline" onClick={lockVault}>
             <Lock aria-hidden="true" />
@@ -485,7 +489,12 @@ function VaultFiles() {
       {loading ? (
         <FileListSkeleton view={view} count={6} />
       ) : items.length === 0 ? (
-        <EmptyState title={t("vault.empty")} body={t("vault.emptyBody")} className="max-md:py-10" />
+        <EmptyState
+          art={<LockKeyhole aria-hidden="true" className="size-16 text-primary" />}
+          title={t("vault.empty")}
+          body={t("vault.emptyBody")}
+          className="max-md:py-10"
+        />
       ) : (
         <FileList
           items={items}

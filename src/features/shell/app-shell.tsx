@@ -26,11 +26,11 @@ export function AppShell({ children }: { children: ReactNode }) {
 
   if (state.status !== "ready") return <AppGate state={state} />;
   return (
-    <div data-app="" className="flex min-h-dvh">
+    <div data-app="" className="glow flex min-h-dvh">
       <Sidebar name={[state.user.firstName, state.user.lastName].filter(Boolean).join(" ")} />
       <div className="flex min-w-0 flex-1 flex-col pb-[calc(var(--tabs-h)+var(--safe-b)+var(--dock-h,0px))] md:pb-0">
         {!state.leader ? (
-          <p className="bg-tint px-4 py-2 text-center text-[0.8125rem] text-foreground">
+          <p className="mx-4 mt-3 rounded-2xl bg-tint px-4 py-2.5 text-center text-[0.8125rem] font-medium text-foreground md:mx-8 md:mt-5">
             {t("app.otherTab")}
           </p>
         ) : null}

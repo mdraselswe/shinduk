@@ -29,14 +29,14 @@ export function SelectMark({
         onToggle(e.shiftKey);
       }}
       className={cn(
-        // The tick is 20px; the pressable area around it is larger.
+        // The tick is 22px; the pressable area around it is larger.
         "grid size-9 place-items-center rounded-full outline-none focus-visible:ring-2 focus-visible:ring-ring",
         className,
       )}
     >
       <span
         className={cn(
-          "grid size-5 place-items-center rounded-full border-[1.5px] transition-colors duration-(--motion-fast)",
+          "grid size-5.5 place-items-center rounded-full border-2 transition-colors duration-(--motion-fast)",
           selected
             ? "border-primary bg-primary text-primary-foreground"
             : onPicture
@@ -44,7 +44,7 @@ export function SelectMark({
               : "border-input text-transparent hover:border-foreground/40",
         )}
       >
-        <Check aria-hidden="true" className="size-3" strokeWidth={3} />
+        <Check aria-hidden="true" className="size-3.5" strokeWidth={3} />
       </span>
     </button>
   );

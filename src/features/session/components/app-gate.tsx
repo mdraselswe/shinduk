@@ -2,6 +2,7 @@
 
 import { AlertTriangle, Loader2 } from "lucide-react";
 import { useState, type FormEvent } from "react";
+import { IconTile } from "@/components/app/icon-tile";
 import { LogoMark } from "@/components/brand/logo";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -30,8 +31,10 @@ export function AppGate({ state }: { state: Exclude<SessionState, { status: "rea
 
 function Centered({ children }: { children: React.ReactNode }) {
   return (
-    <div className="grid min-h-dvh place-items-center px-4 py-10">
-      <div className="grid w-full max-w-md justify-items-center gap-5 text-center">{children}</div>
+    <div className="glow grid min-h-dvh place-items-center px-4 py-10">
+      <div className="grid w-full max-w-md justify-items-center gap-6 rounded-3xl bg-card px-6 py-10 text-center shadow-(--shadow-card) md:px-10">
+        {children}
+      </div>
     </div>
   );
 }
@@ -41,7 +44,7 @@ function OpeningScreen({ step }: { step: "finding" | "creating" | "restoring" | 
   const label = step ? t(`app.step.${step}`) : t("app.loading");
   return (
     <Centered>
-      <LogoMark className="size-14" lifted={step === "restoring" || step === "creating"} />
+      <LogoMark className="size-16" lifted={step === "restoring" || step === "creating"} />
       <p role="status" aria-live="polite" className="flex items-center gap-2 text-muted-foreground">
         <Loader2 aria-hidden="true" className="size-4 animate-spin motion-reduce:animate-none" />
         {label}
@@ -55,9 +58,9 @@ function ErrorScreen() {
   const [busy, setBusy] = useState(false);
   return (
     <Centered>
-      <AlertTriangle aria-hidden="true" className="size-8 text-muted-foreground" />
+      <IconTile icon={AlertTriangle} tone={3} className="size-16 rounded-3xl" iconClassName="size-7" />
       <div className="grid gap-2">
-        <h1 className="text-2xl font-semibold tracking-[-0.02em] text-balance">{t("app.errorTitle")}</h1>
+        <h1 className="text-2xl font-bold tracking-[-0.035em] text-balance">{t("app.errorTitle")}</h1>
         <p className="text-muted-foreground">{t("app.errorBody")}</p>
       </div>
       <Button
@@ -77,7 +80,7 @@ function Notice({ kind }: { kind: "unsupported" | "not-configured" }) {
   const t = useT();
   return (
     <Centered>
-      <AlertTriangle aria-hidden="true" className="size-8 text-muted-foreground" />
+      <IconTile icon={AlertTriangle} tone={3} className="size-16 rounded-3xl" iconClassName="size-7" />
       <p className="text-pretty text-muted-foreground">
         {kind === "unsupported" ? t("app.unsupported") : t("app.notConfigured")}
       </p>
@@ -102,7 +105,7 @@ function InviteScreen({ name }: { name: string }) {
     <Centered>
       <LogoMark className="size-12" />
       <div className="grid gap-2">
-        <h1 className="text-2xl font-semibold tracking-[-0.02em] text-balance">{t("invite.title")}</h1>
+        <h1 className="text-2xl font-bold tracking-[-0.035em] text-balance">{t("invite.title")}</h1>
         <p className="text-pretty text-muted-foreground">{t("invite.sub")}</p>
         <p className="text-sm text-muted-foreground">{t("invite.signedInAs", { name })}</p>
       </div>

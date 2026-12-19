@@ -5,7 +5,7 @@ import type { Route } from "next";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useState } from "react";
-import { Logo, LogoMark } from "@/components/brand/logo";
+import { Logo, LogoTile } from "@/components/brand/logo";
 import { Badge } from "@/components/ui/badge";
 import { ActionMenu, type Action } from "@/components/ui/action-menu";
 import { site, THEME_MODES } from "@/config";
@@ -22,19 +22,19 @@ import { SIDEBAR, useActive, type NavItem } from "./nav";
 
 const THEME_ICONS = { system: Monitor, light: Sun, dark: Moon } as const;
 
-/** 248px with names from 1024px, a 64px rail of icons from 768px. */
+/** A card floating at the left: 248px with names from 1024px, an 80px rail of icons from 768px. */
 export function Sidebar({ name }: { name: string }) {
   const t = useT();
   const locale = useLocale();
   const active = useActive();
   return (
-    <aside className="sticky top-0 hidden h-dvh w-16 shrink-0 flex-col border-r border-sidebar-border bg-sidebar px-2.5 pb-2.5 md:flex lg:w-62">
+    <aside className="sticky top-5 my-5 ml-5 no-scrollbar hidden h-[calc(100dvh-2.5rem)] w-20 shrink-0 flex-col overflow-y-auto rounded-3xl bg-sidebar p-3 shadow-(--shadow-card) md:flex lg:w-62">
       <Link
         href={localeHref(locale, ROUTES.app)}
         aria-label={site.name}
-        className="flex h-(--bar-h) items-center rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring max-lg:justify-center lg:px-2"
+        className="flex h-14 shrink-0 items-center rounded-2xl outline-none focus-visible:ring-2 focus-visible:ring-ring max-lg:justify-center lg:px-2"
       >
-        <LogoMark className="size-7 lg:hidden" />
+        <LogoTile className="lg:hidden" />
         <Logo name={site.name} className="max-lg:hidden" />
       </Link>
 
@@ -42,16 +42,18 @@ export function Sidebar({ name }: { name: string }) {
         type="button"
         onClick={openPalette}
         aria-label={t("palette.open")}
-        className="mt-1 mb-3 flex h-9 items-center gap-2 rounded-lg border border-sidebar-border bg-card px-2.5 text-sm text-muted-foreground transition-colors duration-(--motion-fast) outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring max-lg:justify-center dark:bg-sidebar-accent"
+        className="mt-2 mb-4 flex h-11 shrink-0 items-center gap-2.5 rounded-full bg-muted px-4 text-sm font-medium text-muted-foreground transition-colors duration-(--motion-fast) outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring max-lg:mx-auto max-lg:w-11 max-lg:justify-center max-lg:px-0"
       >
         <Search aria-hidden="true" className="size-4 shrink-0" />
         <span className="max-lg:hidden">{t("palette.short")}</span>
-        <kbd className="ml-auto font-sans text-xs text-muted-foreground max-lg:hidden">Ctrl K</kbd>
+        <kbd className="ml-auto rounded-md bg-card px-1.5 py-0.5 font-sans text-[0.6875rem] text-muted-foreground max-lg:hidden">
+          Ctrl K
+        </kbd>
       </button>
 
       <nav aria-label={t("app.nav")} className="grid gap-4">
         {SIDEBAR.map((group, i) => (
-          <div key={i} className={cn("grid gap-0.5", i > 0 && "border-t border-sidebar-border pt-4")}>
+          <div key={i} className={cn("grid gap-1", i > 0 && "border-t border-sidebar-border pt-4")}>
             {group.map((item) => (
               <SideLink key={item.href} item={item} on={active(item.href)} />
             ))}
@@ -59,7 +61,7 @@ export function Sidebar({ name }: { name: string }) {
         ))}
       </nav>
 
-      <div className="mt-auto grid gap-2">
+      <div className="mt-auto grid gap-2 pt-4">
         {telegram().testMode ? (
           <Badge variant="outline" className="max-lg:hidden">
             {t("app.testMode")}
@@ -81,13 +83,14 @@ function SideLink({ item, on }: { item: NavItem; on: boolean }) {
       aria-current={on ? "page" : undefined}
       title={t(item.label)}
       className={cn(
-        "flex h-9 items-center gap-3 rounded-lg px-2.5 text-sm transition-colors duration-(--motion-fast) outline-none focus-visible:ring-2 focus-visible:ring-ring max-lg:justify-center pointer-coarse:h-11",
-        on
-          ? "bg-sidebar-accent font-medium text-foreground"
-          : "text-muted-foreground hover:bg-sidebar-accent hover:text-foreground",
+        "group/nav flex h-11 items-center gap-3 rounded-xl px-3.5 text-sm font-medium transition-[background-color,color] duration-(--motion-fast) outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-sidebar max-lg:justify-center",
+        on ? "face" : "text-muted-foreground hover:bg-sidebar-accent hover:text-foreground",
       )}
     >
-      <Icon aria-hidden="true" className={cn("size-4.5 shrink-0", on && "text-primary")} />
+      <Icon
+        aria-hidden="true"
+        className="size-5 shrink-0 transition-[scale] duration-(--motion-base) ease-(--ease-spring) group-hover/nav:scale-110"
+      />
       <span className="max-lg:sr-only">{t(item.label)}</span>
     </Link>
   );
@@ -106,7 +109,7 @@ export function AccountAvatar({ name, className }: { name: string; className?: s
     <span
       aria-hidden="true"
       className={cn(
-        "grid size-8 shrink-0 place-items-center rounded-full bg-tint text-xs font-semibold text-foreground",
+        "grid size-10 shrink-0 place-items-center rounded-full bg-tone-3 text-xs font-bold text-ink-3",
         className,
       )}
     >
@@ -163,7 +166,7 @@ function AccountButton({ name }: { name: string }) {
           setAnchor(e.currentTarget);
           setOpen(true);
         }}
-        className="flex items-center gap-2.5 rounded-lg p-1.5 text-left transition-colors duration-(--motion-fast) outline-none hover:bg-sidebar-accent focus-visible:ring-2 focus-visible:ring-ring aria-expanded:bg-sidebar-accent max-lg:justify-center"
+        className="flex items-center gap-2.5 rounded-2xl p-1.5 text-left transition-colors duration-(--motion-fast) outline-none hover:bg-sidebar-accent focus-visible:ring-2 focus-visible:ring-ring aria-expanded:bg-sidebar-accent max-lg:justify-center"
       >
         <AccountAvatar name={name} />
         <span className="grid min-w-0 flex-1 max-lg:sr-only">

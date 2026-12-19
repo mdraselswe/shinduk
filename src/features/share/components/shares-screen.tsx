@@ -5,6 +5,7 @@ import { useState } from "react";
 import { toast } from "sonner";
 import { ConfirmDialog } from "@/components/app/confirm-dialog";
 import { EmptyState } from "@/components/app/empty-state";
+import { IconTile } from "@/components/app/icon-tile";
 import { ListGroup } from "@/components/app/list-group";
 import { Screen } from "@/components/app/screen";
 import { ActionMenu, type Action } from "@/components/ui/action-menu";
@@ -71,12 +72,16 @@ export function SharesScreen() {
   ];
 
   return (
-    <Screen title={t("shares.title")} width="narrow" {...(data.length ? { sub: t("shares.sub") } : {})}>
+    <Screen title={t("shares.title")} width="wide" {...(data.length ? { sub: t("shares.sub") } : {})}>
       {loading ? (
-        <ul role="status" aria-label={t("app.loading")} className="divide-y rounded-xl border bg-card">
+        <ul
+          role="status"
+          aria-label={t("app.loading")}
+          className="divide-y rounded-3xl bg-card shadow-(--shadow-card)"
+        >
           {[0, 1, 2].map((i) => (
             <li key={i} className="flex items-center gap-3 p-4">
-              <Skeleton className="size-9 rounded-lg" />
+              <Skeleton className="size-11 rounded-xl" />
               <div className="grid flex-1 gap-1.5">
                 <Skeleton className="h-3.5 w-1/2 rounded" />
                 <Skeleton className="h-3 w-1/3 rounded" />
@@ -85,23 +90,20 @@ export function SharesScreen() {
           ))}
         </ul>
       ) : data.length === 0 ? (
-        <EmptyState title={t("shares.empty")} body={t("shares.emptyBody")} />
+        <EmptyState
+          art={<Link2 aria-hidden="true" className="size-16 text-primary" />}
+          title={t("shares.empty")}
+          body={t("shares.emptyBody")}
+        />
       ) : (
         <ListGroup>
           {data.map((s) => (
-            <div key={s.id} className="flex min-h-16 items-center gap-3 py-2.5 pr-2 pl-4 md:gap-3.5">
-              <span
-                className={cn(
-                  "grid size-9 shrink-0 place-items-center rounded-lg",
-                  expired(s) ? "bg-muted text-muted-foreground" : "bg-tint text-primary",
-                )}
-              >
-                <Link2 aria-hidden="true" className="size-4.5" />
-              </span>
+            <div key={s.id} className="flex min-h-20 items-center gap-3.5 py-3 pr-3 pl-4 md:pl-5">
+              <IconTile icon={Link2} tone={expired(s) ? "muted" : 2} className="size-11" />
               <div className="min-w-0 flex-1">
                 <p
                   className={cn(
-                    "flex items-center gap-1.5 text-[0.9375rem] font-medium md:text-sm",
+                    "flex items-center gap-1.5 text-[0.9375rem] font-semibold md:text-sm",
                     expired(s) && "text-muted-foreground",
                   )}
                 >

@@ -198,7 +198,7 @@ function Viewer({
     ) : null,
   );
   const bar = cn(
-    "absolute inset-x-0 z-10 flex items-center bg-scrim/70 transition-opacity duration-(--motion-base)",
+    "absolute inset-x-0 z-10 flex items-center transition-opacity duration-(--motion-base)",
     bare && image && "pointer-events-none opacity-0",
   );
   const line = <span aria-hidden="true" className="mx-1.5 h-5 w-px bg-scrim-foreground/20" />;
@@ -206,7 +206,7 @@ function Viewer({
   return (
     <div
       ref={stage}
-      className="relative size-full touch-none overflow-hidden text-scrim-foreground select-none [--bar:0px] md:[--bar:3.5rem]"
+      className="relative size-full touch-none overflow-hidden text-scrim-foreground select-none [--bar:0px] md:[--bar:4.5rem]"
     >
       <div aria-hidden="true" className="absolute inset-0 bg-scrim opacity-[calc(1-var(--pulled,0)*0.9)]" />
 
@@ -222,22 +222,27 @@ function Viewer({
         {next ? <Neighbour key={next.id} entry={next} side="next" /> : null}
       </div>
 
-      <div className={cn(bar, "top-0 gap-1 px-1.5 pt-[calc(var(--safe-t)+0.25rem)] pb-1 md:px-3 md:py-2")}>
+      <div
+        className={cn(
+          bar,
+          "top-0 gap-2.5 bg-linear-to-b from-scrim/85 to-transparent px-3 pt-[calc(var(--safe-t)+0.5rem)] pb-6 md:h-18 md:bg-scrim md:bg-none md:px-5 md:py-0",
+        )}
+      >
         <IconButton
           icon={ChevronLeft}
           label={t("viewer.close")}
           onClick={() => onView(null)}
-          className="md:hidden"
+          className="bg-scrim/60 md:hidden"
         />
         <div className="min-w-0 flex-1 md:px-2">
-          <DialogTitle className="truncate text-[0.9375rem] font-medium text-scrim-foreground md:text-sm">
+          <DialogTitle className="truncate text-[0.9375rem] font-bold text-scrim-foreground">
             {name}
           </DialogTitle>
-          <p className="truncate text-xs text-scrim-foreground/70 nums">
+          <p className="truncate text-xs font-medium text-scrim-foreground/75 nums">
             {fmt.dateTime(entry.date)}, {formatBytes(entry.size)}
           </p>
         </div>
-        <div className="hidden items-center gap-0.5 md:flex">
+        <div className="hidden items-center gap-0.5 rounded-full bg-scrim-foreground/10 p-1 md:flex">
           {image ? (
             <>
               <IconButton icon={ZoomOut} label={t("viewer.zoomOut")} onClick={() => zoomBy(1 / 1.5)} />
@@ -256,7 +261,7 @@ function Viewer({
           icon={ChevronLeft}
           label={t("viewer.prev")}
           onClick={() => go(prev)}
-          className="absolute top-1/2 left-3 z-10 hidden -translate-y-1/2 bg-scrim/50 md:grid"
+          className="absolute top-1/2 left-5 z-10 hidden -translate-y-1/2 bg-scrim/65 md:grid md:size-13 pointer-coarse:size-13"
         />
       ) : null}
       {next ? (
@@ -264,12 +269,15 @@ function Viewer({
           icon={ChevronRight}
           label={t("viewer.next")}
           onClick={() => go(next)}
-          className="absolute top-1/2 right-3 z-10 hidden -translate-y-1/2 bg-scrim/50 md:grid"
+          className="absolute top-1/2 right-5 z-10 hidden -translate-y-1/2 bg-scrim/65 md:grid md:size-13 pointer-coarse:size-13"
         />
       ) : null}
 
       <div
-        className={cn(bar, "bottom-0 justify-around px-2 pt-1 pb-[calc(var(--safe-b)+0.25rem)] md:hidden")}
+        className={cn(
+          bar,
+          "inset-x-4 bottom-[calc(var(--safe-b)+0.75rem)] mx-auto max-w-md justify-around rounded-full bg-bar p-1.5 shadow-(--shadow-overlay) md:hidden",
+        )}
       >
         {buttons}
       </div>

@@ -31,26 +31,9 @@ import { BackupPrefs } from "@/features/uploader";
 import { useRelativeTime } from "@/hooks/use-relative-time";
 import { useTheme } from "@/hooks/use-theme";
 import { useLocale, useT } from "@/i18n/client";
-import type { MessageKey } from "@/i18n";
 import { STORAGE_KEYS, writeStorage } from "@/lib/storage";
-import { cn } from "@/lib/utils";
+import { ActivityList } from "./activity";
 import { AccountAvatar } from "./sidebar";
-
-/** "scan:Photos" → t("activity.scan", { name: "Photos", count }) */
-export function useActivityText(): (a: ActivityEntry) => string {
-  const t = useT();
-  return (a) => {
-    const [key = "", ...rest] = a.text.split(":");
-    const name = rest.join(":");
-    const full = `activity.${key}` as MessageKey;
-    try {
-      const text = t(full, { name, count: a.count ?? 0 });
-      return text === full ? a.text : text;
-    } catch {
-      return a.text;
-    }
-  };
-}
 
 async function estimateStorage(): Promise<{ usage: number; persisted: boolean } | null> {
   if (!navigator.storage?.estimate) return null;
@@ -76,7 +59,6 @@ export function SettingsScreen() {
   const router = useRouter();
   const { path } = splitLocale(usePathname());
   const ago = useRelativeTime();
-  const activityText = useActivityText();
   const user = currentUser();
   const { mode, setMode } = useTheme();
   const { data } = useLive("settings", loadSettings, {
@@ -121,12 +103,12 @@ export function SettingsScreen() {
   const spinner = <Loader2 aria-hidden="true" className="size-4.5 animate-spin text-muted-foreground" />;
 
   return (
-    <Screen title={t("settings.title")} width="narrow">
-      <div className="grid gap-7">
+    <Screen title={t("settings.title")} width="wide">
+      <div className="gap-7 pb-4 *:mb-8 *:break-inside-avoid xl:columns-2">
         <ListGroup title={t("settings.account")}>
           <ListRow
-            leading={<AccountAvatar name={name} className="size-10 text-sm" />}
-            title={<span className="font-medium">{name}</span>}
+            leading={<AccountAvatar name={name} className="size-12 text-base" />}
+            title={<span className="text-base font-bold">{name}</span>}
             {...(user?.username ? { sub: `@${user.username}` } : {})}
             trailing={
               <Button variant="outline" size="sm" onClick={() => setSigningOut(true)}>
@@ -138,6 +120,7 @@ export function SettingsScreen() {
           {data.inviteCode ? (
             <ListRow
               icon={Ticket}
+              tone={3}
               title={t("settings.invite")}
               trailing={
                 <span className="font-mono text-[0.8125rem] text-muted-foreground">{data.inviteCode}</span>
@@ -147,19 +130,19 @@ export function SettingsScreen() {
         </ListGroup>
 
         <ListGroup title={t("settings.appearance")}>
-          <div className="grid gap-2 px-4 py-3 md:flex md:items-center md:justify-between">
-            <p className="text-[0.9375rem] md:text-sm">{t("settings.theme")}</p>
+          <div className="grid gap-2.5 px-4 py-3.5 md:flex md:items-center md:justify-between md:px-5">
+            <p className="text-[0.9375rem] font-medium md:text-sm">{t("settings.theme")}</p>
             <Segmented
               label={t("settings.theme")}
               value={mode}
               onChange={setMode}
-              className="md:w-72"
+              className="md:w-80"
               options={THEME_MODES.map((m) => ({ value: m, label: t(`settings.theme.${m}`) }))}
             />
           </div>
           {LOCALES.length > 1 ? (
-            <div className="grid gap-2 px-4 py-3 md:flex md:items-center md:justify-between">
-              <p className="text-[0.9375rem] md:text-sm">{t("settings.language")}</p>
+            <div className="grid gap-2.5 px-4 py-3.5 md:flex md:items-center md:justify-between md:px-5">
+              <p className="text-[0.9375rem] font-medium md:text-sm">{t("settings.language")}</p>
               <Segmented
                 label={t("settings.language")}
                 value={locale}
@@ -168,7 +151,7 @@ export function SettingsScreen() {
                   // The same page under app/[locale] in another language, so the cast is safe.
                   router.push(localePath(next, path) as Route, { scroll: false });
                 }}
-                className="md:w-72"
+                className="md:w-80"
                 options={LOCALES.map((l) => ({ value: l, label: localeName(l) }))}
               />
             </div>
@@ -182,6 +165,7 @@ export function SettingsScreen() {
         <ListGroup title={t("settings.library")} note={t("settings.libraryBody")}>
           <ListRow
             icon={DatabaseBackup}
+            tone={1}
             title={t("settings.backupNow")}
             sub={
               data.lastBackupAt
@@ -194,6 +178,7 @@ export function SettingsScreen() {
           />
           <ListRow
             icon={RefreshCw}
+            tone={2}
             title={t("settings.rebuild")}
             sub={t("settings.rebuildBody")}
             onClick={() => void run("rebuild")}
@@ -209,16 +194,18 @@ export function SettingsScreen() {
           {...(storage ? { note: t("settings.storageBody", { size: formatBytes(storage.usage) }) } : {})}
         >
           {storage?.persisted ? (
-            <ListRow icon={ShieldCheck} title={t("settings.persisted")} />
+            <ListRow icon={ShieldCheck} tone={1} title={t("settings.persisted")} />
           ) : (
             <ListRow
               icon={ShieldCheck}
+              tone={1}
               title={t("settings.persist")}
               onClick={() => void navigator.storage.persist().then(readStorage)}
             />
           )}
           <ListRow
             icon={Eraser}
+            tone={5}
             title={t("settings.clearThumbs")}
             sub={t("settings.clearThumbsSub")}
             onClick={() =>
@@ -232,21 +219,9 @@ export function SettingsScreen() {
         {isOwner(user?.id) ? <OwnerInvites /> : null}
 
         <ListGroup title={t("settings.activity")}>
-          {data.activity.length ? (
-            data.activity.map((a) => (
-              <div
-                key={a.id ?? a.at}
-                className="flex min-h-11 items-center justify-between gap-4 px-4 py-2 text-sm"
-              >
-                <span className={cn("min-w-0 text-pretty", a.kind === "error" && "text-destructive")}>
-                  {activityText(a)}
-                </span>
-                <span className="shrink-0 text-xs text-muted-foreground nums">{ago(a.at)}</span>
-              </div>
-            ))
-          ) : (
-            <p className="px-4 py-3.5 text-sm text-muted-foreground">{t("settings.noActivity")}</p>
-          )}
+          <div className="p-5">
+            <ActivityList entries={data.activity} />
+          </div>
         </ListGroup>
 
         <p className="px-1 text-xs text-pretty text-muted-foreground">

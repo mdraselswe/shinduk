@@ -5,6 +5,7 @@ import { useState } from "react";
 import { toast } from "sonner";
 import { ConfirmDialog } from "@/components/app/confirm-dialog";
 import { EmptyState } from "@/components/app/empty-state";
+import { EmptyBox } from "@/components/illustrations/empty-box";
 import { Screen } from "@/components/app/screen";
 import type { Action } from "@/components/ui/action-menu";
 import { Button } from "@/components/ui/button";
@@ -89,14 +90,10 @@ export function TrashScreen() {
       actions={
         empty ? undefined : (
           <>
-            <Button
-              variant="ghost"
-              className="text-destructive hover:bg-destructive/10 hover:text-destructive"
-              onClick={() => setDoomed(items)}
-            >
+            <Button variant="destructive" onClick={() => setDoomed(items)}>
               {t("trash.emptyAll")}
             </Button>
-            <div className="hidden md:block">
+            <div className="hidden rounded-full bg-card shadow-(--shadow-control) md:block">
               <ViewToggle view={view} onChange={setView} />
             </div>
           </>
@@ -106,7 +103,11 @@ export function TrashScreen() {
       {loading ? (
         <FileListSkeleton view={view} count={6} />
       ) : empty ? (
-        <EmptyState title={t("trash.empty")} body={t("trash.emptyBody")} />
+        <EmptyState
+          art={<EmptyBox className="w-full" />}
+          title={t("trash.empty")}
+          body={t("trash.emptyBody")}
+        />
       ) : (
         <FileList
           items={items}

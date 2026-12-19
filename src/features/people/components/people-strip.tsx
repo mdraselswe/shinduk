@@ -28,32 +28,32 @@ function Strip() {
   if (data.length === 0) return null;
   const base = localeHref(locale, ROUTES.people);
   return (
-    <section aria-labelledby="people-h" className="pt-3 pb-2 md:pt-0 md:pb-4">
-      <div className="mb-2 flex items-center justify-between px-4 md:px-0">
-        <h2 id="people-h" className="text-[0.9375rem] font-semibold md:text-sm">
+    <section aria-labelledby="people-h" className="pt-1 pb-2 md:pb-4">
+      <div className="mb-1.5 flex items-center justify-between px-4 md:px-0">
+        <h2 id="people-h" className="text-[1.0625rem] font-bold">
           {t("people.title")}
         </h2>
         <Link
           href={base as Route}
-          className="-mr-2 flex h-9 items-center gap-0.5 rounded-md px-2 text-[0.8125rem] font-medium text-primary outline-none focus-visible:ring-2 focus-visible:ring-ring md:text-xs"
+          className="-mr-2 flex h-9 items-center gap-0.5 rounded-full px-2 text-[0.8125rem] font-semibold text-primary outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring"
         >
           {t("people.all")}
           <ChevronRight aria-hidden="true" className="size-4" />
         </Link>
       </div>
-      <ul className="no-scrollbar flex snap-x scroll-px-4 gap-3 overflow-x-auto overscroll-x-contain px-4 md:px-0">
+      <ul className="no-scrollbar flex snap-x scroll-px-4 gap-2.5 overflow-x-auto overscroll-x-contain px-4 py-1.5 pb-3 md:-mx-1 md:px-1">
         {data.slice(0, SHOWN).map(({ person, cover, files }) => (
-          <li key={person.id} className="w-18 shrink-0 snap-start md:w-20">
+          <li key={person.id} className="shrink-0 snap-start">
             <Link
               href={`${base}?id=${person.id}` as Route}
-              className="group block rounded-lg text-center outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="group flex items-center gap-2.5 rounded-full bg-card p-1.5 pr-5 shadow-(--shadow-control) transition-[translate,box-shadow,scale] duration-(--motion-base) ease-(--ease-ui) outline-none hover:shadow-(--shadow-control-hover) focus-visible:ring-2 focus-visible:ring-ring active:scale-[0.97] md:hover:-translate-y-0.5"
             >
-              <FaceAvatar
-                face={cover}
-                className="mx-auto size-16 transition-transform duration-(--motion-fast) group-active:scale-95 md:size-18"
-              />
-              <span className="mt-1.5 block truncate text-xs font-medium">
-                {person.name ?? <span className="text-muted-foreground nums">{files.length}</span>}
+              <FaceAvatar face={cover} className="size-11 shrink-0" />
+              <span className="grid max-w-32 text-sm leading-tight">
+                {person.name ? <span className="truncate font-bold">{person.name}</span> : null}
+                <span className="truncate text-xs font-medium text-muted-foreground nums">
+                  {t("people.photos", { count: files.length })}
+                </span>
               </span>
             </Link>
           </li>

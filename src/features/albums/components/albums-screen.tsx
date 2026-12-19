@@ -65,13 +65,13 @@ function AlbumList() {
   const [creating, setCreating] = useState(false);
   const newButton = (
     <Button
-      variant="ghost"
+      variant="outline"
       size="icon"
       onClick={() => setCreating(true)}
       aria-label={t("albums.new")}
       title={t("albums.new")}
     >
-      <Plus aria-hidden="true" className="size-5.5 md:size-4.5" />
+      <Plus aria-hidden="true" className="size-5" />
     </Button>
   );
 
@@ -83,7 +83,7 @@ function AlbumList() {
         <LoadError />
       ) : data.data.length === 0 ? (
         <EmptyState
-          art={<BookImage aria-hidden="true" className="size-12 text-muted-foreground" />}
+          art={<BookImage aria-hidden="true" className="size-16 text-primary" />}
           title={t("albums.empty")}
           body={t("albums.emptyBody")}
           action={
@@ -110,8 +110,7 @@ function AlbumList() {
   );
 }
 
-const GRID =
-  "grid grid-cols-2 gap-x-3 gap-y-5 px-4 pb-6 sm:grid-cols-[repeat(auto-fill,minmax(10rem,1fr))] md:px-0";
+const GRID = "grid grid-cols-2 gap-3 pb-6 sm:grid-cols-[repeat(auto-fill,minmax(13.5rem,1fr))] md:gap-5";
 
 function AlbumGrid({ albums }: { albums: readonly AlbumSummary[] }) {
   const t = useT();
@@ -122,14 +121,13 @@ function AlbumGrid({ albums }: { albums: readonly AlbumSummary[] }) {
         <li key={album.id}>
           <Link
             href={href(album.id)}
-            className="group block rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+            className="group block rounded-3xl bg-card p-2 shadow-(--shadow-card) transition-[translate,box-shadow,scale] duration-(--motion-base) ease-(--ease-ui) outline-none focus-visible:ring-2 focus-visible:ring-ring active:scale-[0.98] md:hover:-translate-y-1 md:hover:shadow-(--shadow-card-hover)"
           >
-            <AlbumCover
-              cover={cover}
-              className="aspect-square w-full transition-transform duration-(--motion-fast) group-active:scale-[0.97]"
-            />
-            <span className="mt-2 block truncate text-sm font-medium">{album.name}</span>
-            <span className="block text-xs text-muted-foreground nums">{t("albums.count", { count })}</span>
+            <AlbumCover cover={cover} className="aspect-square w-full rounded-2xl" />
+            <span className="block truncate px-2 pt-3 text-[0.9375rem] font-bold">{album.name}</span>
+            <span className="block px-2 pb-2 text-xs text-muted-foreground nums">
+              {t("albums.count", { count })}
+            </span>
           </Link>
         </li>
       ))}
@@ -142,10 +140,10 @@ function AlbumGridSkeleton() {
   return (
     <div role="status" aria-label={t("app.loading")} className={GRID}>
       {Array.from({ length: 6 }, (_, i) => (
-        <div key={i} className="grid gap-2">
-          <Skeleton className="aspect-square w-full rounded-xl" />
-          <Skeleton className="h-3.5 w-24 rounded" />
-          <Skeleton className="h-3 w-12 rounded" />
+        <div key={i} className="grid gap-2 rounded-3xl bg-card p-2 shadow-(--shadow-card)">
+          <Skeleton className="aspect-square w-full rounded-2xl" />
+          <Skeleton className="mx-2 h-4 w-24 rounded" />
+          <Skeleton className="mx-2 mb-2 h-3 w-12 rounded" />
         </div>
       ))}
     </div>
@@ -253,23 +251,23 @@ function AlbumView({ id }: { id: string }) {
       actions={
         <>
           <Button
-            variant="ghost"
+            variant="outline"
             size="icon"
             onClick={() => setRenaming(true)}
             aria-label={t("albums.rename")}
             title={t("albums.rename")}
           >
-            <Pencil aria-hidden="true" className="size-5.5 md:size-4.5" />
+            <Pencil aria-hidden="true" className="size-5" />
           </Button>
           <Button
             ref={moreRef}
-            variant="ghost"
+            variant="outline"
             size="icon"
             onClick={() => moreRef.current && setMenuAt(moreRef.current)}
             aria-label={t("common.more")}
             title={t("common.more")}
           >
-            <MoreHorizontal aria-hidden="true" className="size-5.5 md:size-4.5" />
+            <MoreHorizontal aria-hidden="true" className="size-5" />
           </Button>
         </>
       }
@@ -284,7 +282,7 @@ function AlbumView({ id }: { id: string }) {
         />
       ) : (
         <EmptyState
-          art={<BookImage aria-hidden="true" className="size-12 text-muted-foreground" />}
+          art={<BookImage aria-hidden="true" className="size-16 text-primary" />}
           title={t("albums.emptyAlbum")}
           body={t("albums.emptyAlbumBody")}
         />
