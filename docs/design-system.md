@@ -21,6 +21,9 @@ src/config/site.ts theme.primary / primaryForeground / background   (per light &
 | `warning` / `warning-foreground`                                             | pending, needs attention                             | globals.css |
 | `info` / `info-foreground`                                                   | neutral notices, "sponsored"-style labels            | globals.css |
 | `chart-1…5`                                                                  | charts (see the dataviz rules before using)          | globals.css |
+| `tone-1…5` / `ink-1…5`                                                       | pastel tiles and the icon on them (`IconTile`)       | globals.css |
+| `tint`                                                                       | selected rows, quiet brand ground                    | globals.css |
+| `bar` / `bar-foreground` / `bar-danger`                                      | dark bars floating over the page (phone)             | globals.css |
 
 Rules: tokens only (no raw colours in components); every new token gets a light **and** dark value with AA contrast; brand-specific values come from `site.ts`, the rest live in `globals.css`. Generate a full palette with [tweakcn](https://tweakcn.com) and paste the variables if a project needs more than the brand colour.
 
@@ -47,6 +50,8 @@ How it works: `<html>` gets `data-elevation="tactile"` and friends (`brand-style
 
 **Opt-in effects** (work with any knobs): `<Button effect="shine">` (a light sweeps across), `<Button effect="beam">` (a light runs around the border), `<Card interactive>` (lifts on hover), the `edge` utility (a light layer on any element's border line, for your own glow effects), `animate-wiggle` / `animate-pop` / `animate-hop` / `animate-shake` for little reactions.
 
+**Shinduk's own utilities** (`globals.css`, the look is in [05-design-direction.md](05-design-direction.md)): `face` (brand gradient with its ink), `glow` (lights at the top of a page; put it on the page's wrapper), `rise` (staggered entrance, needs `--i`), `bg-(image:--hero)` (hero cards and empty states). `--side-w` is the room the sidebar takes: use it for anything fixed beside it.
+
 ### Choosing the look (new project)
 
 STARTER-KIT Prompt 1: the AI researches the product's own references, writes **three new directions** into `src/app/[locale]/dev/directions/directions.ts` (knob values, primary colour, references, signature ideas), and you compare them on **`/dev/directions`** with the real components. Pick or mix; the values go into `design.ts`, `site.theme` and `fonts.ts`. The three directions that ship with the starter are only examples; never reuse them as they are.
@@ -62,7 +67,8 @@ STARTER-KIT Prompt 1: the AI researches the product's own references, writes **t
 
 ## Type
 
-- Fonts in `src/config/fonts.ts`: **Inter** for Latin (its optical-size axis draws headings tighter, so one file covers text and titles), **Anek Bangla** for Bangla. Both are in every stack (`font-sans`, `font-heading`), so mixed lines render correctly. The Bangla font is not preloaded: it downloads only on pages that contain Bangla. Code and keys use the device's own monospace font.
+- Fonts in `src/config/fonts.ts`: **Plus Jakarta Sans** for Latin, **Anek Bangla** for Bangla, both hosted with the app. Both are in every stack (`font-sans`, `font-heading`), so mixed lines render correctly. The Bangla font is not preloaded: it downloads only on pages that contain Bangla. Code and keys use the device's own monospace font.
+- `text-xs` is 12.5px and `text-sm` 14.5px; `font-medium`, `font-semibold`, `font-bold` are 600, 700 and 800 (the face is light for its size).
 - `:lang(bn)` gets a taller line height (vowel signs above and below the line).
 - Headings: `font-heading`, `text-balance`. Paragraphs: `text-pretty`, `max-w-2xl` for reading width.
 
@@ -71,6 +77,7 @@ STARTER-KIT Prompt 1: the AI researches the product's own references, writes **t
 | Where                           | What                                                                                                                                                                                                                                                 |
 | ------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `src/components/ui/`            | shadcn primitives (Base UI): button, input, textarea, label, select, checkbox, switch, dialog, sheet, popover, tooltip, dropdown-menu, tabs, card, badge, avatar, separator, skeleton, sonner (toasts). Add more with `npx shadcn@latest add <name>` |
+| `src/components/app/`           | the app's own parts: screen frame, list groups, icon tiles, empty states, progress                                                                                                                                                                   |
 | `src/components/layout/`        | header, footer, theme toggle, language switcher, page shell, status scene (404, error)                                                                                                                                                               |
 | `src/components/motion/`        | page transition, suspense reveal, spotlight, parallax, number ticker (docs/motion.md)                                                                                                                                                                |
 | `src/components/illustrations/` | hairline SVG illustrations (docs/motion.md)                                                                                                                                                                                                          |

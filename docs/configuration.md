@@ -14,7 +14,7 @@ Everything project-specific lives in a few files. A new project changes these, n
 | Look: radius, control shape, border, elevation, density, motion, texture, grey tint                  | `src/config/design.ts` (docs/design-system.md)     | zod                          |
 | Contact, social links, SEO title/keywords                                                            | `src/config/site.ts`                               | zod                          |
 | Feature switches (PWA, install card, offline banner, theme toggle, toaster and its default position) | `src/config/features.ts`                           | zod                          |
-| Fonts (Inter + Anek Bangla)                                                                          | `src/config/fonts.ts`                              | TypeScript                   |
+| Fonts (Plus Jakarta Sans + Anek Bangla)                                                              | `src/config/fonts.ts`                              | TypeScript                   |
 | Routes (internal links) and sitemap pages                                                            | `src/config/routes.ts`                             | `typedRoutes`                |
 | Header/footer links                                                                                  | `src/config/navigation.ts`                         | TypeScript (i18n keys)       |
 | UI text, labels, errors (per language)                                                               | `src/i18n/messages/<locale>.ts` + `index.ts`       | typed keys; unit test        |
