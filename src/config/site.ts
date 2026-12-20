@@ -39,7 +39,7 @@ const site: SiteConfig = {
     mac: "Shinduk.dmg",
     linux: "Shinduk.AppImage",
     android: "Shinduk.apk",
-    androidVersion: 3,
+    androidVersion: 4,
   },
   socials: [{ kind: "github", url: "https://github.com/mdraselswe/shinduk" }],
   seo: {
