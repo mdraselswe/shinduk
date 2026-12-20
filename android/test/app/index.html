@@ -105,6 +105,48 @@
     await log("finished", { count });
   }
 
+  /** Adds bytes to a file opened with `save` or `create`. */
+  function write(save, text) {
+    const id = next++;
+    const bytes = new TextEncoder().encode(text);
+    const buffer = new Uint8Array(8 + bytes.length);
+    new DataView(buffer.buffer).setInt32(0, id);
+    new DataView(buffer.buffer).setInt32(4, save);
+    buffer.set(bytes, 8);
+    return new Promise((resolve, reject) => {
+      waiting.set(id, { resolve, reject });
+      shindukAndroid.postMessage(buffer.buffer);
+    });
+  }
+
+  /** Puts a file back and deletes one, as restoring and "Free up space" do. */
+  async function change() {
+    const { tree, doc } = folder();
+    const refused = (job) =>
+      job.then(
+        () => "done",
+        (error) => error.message,
+      );
+    const camera = (await call("list", { tree, doc })).find((e) => e.name === "Camera");
+    const first = (await call("list", { tree, doc: camera.doc })).find((e) => e.name === "first.bin");
+    const { doc: file, size, modified } = first;
+    const before = await refused(call("delete", { tree, doc: file, size, modified }));
+    // A backup may have opened the page without a window to ask in.
+    while (!(await call("allowChanges", { tree, delete: true })))
+      await new Promise((r) => setTimeout(r, 2000));
+    const back = await call("makeFolder", { tree, doc, name: "Back" });
+    const eid = await call("makeFolder", { tree, doc: back.doc, name: "Eid" });
+    const given = await call("create", { tree, doc: eid.doc, name: "given-up.txt" });
+    await write(given, "half");
+    await call("saved", { save: given, cancelled: true });
+    const save = await call("create", { tree, doc: eid.doc, name: "new.txt" });
+    await write(save, "hello");
+    const uri = await call("saved", { save });
+    const wrongSize = await refused(call("delete", { tree, doc: file, size: size + 1, modified }));
+    await call("delete", { tree, doc: file, size, modified });
+    await log("changed", { before, wrongSize, uri });
+  }
+
   (async () => {
     await log("opened", { hello: await call("hello") });
     // The web app plays videos and opens offline with one.
@@ -122,16 +164,10 @@
       localStorage.setItem("folder", JSON.stringify(picked));
       await look("picked");
       const save = await call("save", { name: "saved.txt", type: "text/plain", share: false });
-      const id = next++;
-      const buffer = new Uint8Array(8 + 5);
-      new DataView(buffer.buffer).setInt32(0, id);
-      new DataView(buffer.buffer).setInt32(4, save);
-      buffer.set(new TextEncoder().encode("hello"), 8);
-      await new Promise((resolve, reject) => {
-        waiting.set(id, { resolve, reject });
-        shindukAndroid.postMessage(buffer.buffer);
-      });
+      await write(save, "hello");
       await log("saved", { uri: await call("saved", { save }) });
+    } else if ((await (await fetch("/plan")).json()).changes) {
+      await change();
     }
   })().catch((e) => log("error", { error: String(e) }));
 </script>

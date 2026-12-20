@@ -31,7 +31,10 @@ test("reading chosen folders lasts, changing them is asked about, the rest is re
   assert.equal(standingPermission("fileSystem", { fileAccessType: "writable" }), false);
   assert.equal(standingPermission("fileSystem"), false);
   const write = (filePath, until) =>
-    standingPermission("fileSystem", { fileAccessType: "writable", filePath }, { folder: "Photos", until });
+    standingPermission("fileSystem", { fileAccessType: "writable", filePath }, [
+      { folder: "Music", until: Infinity },
+      { folder: "Photos", until },
+    ]);
   const soon = Date.now() + 60_000;
   assert.equal(write("D:\\Photos\\2024\\a.jpg", soon), true);
   assert.equal(write("/home/n/Photos", soon), true);
@@ -41,7 +44,7 @@ test("reading chosen folders lasts, changing them is asked about, the rest is re
     standingPermission(
       "fileSystem",
       { fileAccessType: "writable", filePath: "D:\\a", isDirectory },
-      null,
+      [],
       () => fresh,
     );
   assert.equal(save(false, true), true);

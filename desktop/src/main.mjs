@@ -38,7 +38,8 @@ const site = (!app.isPackaged && process.env.SHINDUK_URL) || SITE;
 const RELEASES = "https://github.com/mdraselswe/shinduk/releases/latest";
 const RETRY_MS = 15_000;
 const HOUR = 60 * 60_000;
-const DELETE_FOR_MS = 10 * 60_000;
+/** How long files may be changed after a yes. A big folder takes hours to come back; the page ends it sooner. */
+const CHANGE_FOR_MS = { delete: 10 * 60_000, restore: 12 * HOUR };
 
 let win = null;
 let tray = null;
@@ -49,8 +50,8 @@ let loadedAt = 0;
 let waiting = false;
 let update = null;
 let awake = null;
-/** The folder files may be deleted from for now ("Free up space"), after a yes in our own window. */
-let deleting = null;
+/** The folders files may be deleted from ("Free up space") and put back into for now, after a yes in our own window. */
+const changing = { delete: null, restore: null };
 
 const t = (key, values) => text(status.lang, key, values);
 
@@ -165,12 +166,13 @@ function isFresh(file) {
 
 function guard() {
   const { defaultSession } = session;
+  const may = (permission, details) =>
+    standingPermission(permission, details, Object.values(changing).filter(Boolean), isFresh);
   defaultSession.setPermissionCheckHandler(
-    (_contents, permission, origin, details) =>
-      isOurs(origin, site) && standingPermission(permission, details, deleting, isFresh),
+    (_contents, permission, origin, details) => isOurs(origin, site) && may(permission, details),
   );
   defaultSession.setPermissionRequestHandler((contents, permission, answer, details) =>
-    answer(isOurs(contents.getURL(), site) && standingPermission(permission, details, deleting, isFresh)),
+    answer(isOurs(contents.getURL(), site) && may(permission, details)),
   );
   defaultSession.on("file-system-access-restricted", (_event, details, answer) => {
     const own = ["desktop", "documents", "downloads", "pictures", "music", "videos"].map((name) => {
@@ -198,20 +200,26 @@ function listen() {
     refreshTray();
     return autostartOn();
   });
-  ipcMain.handle("delete:allow", async (event, folder) => {
+  const askToChange = async (event, folder, what) => {
     if (!fromUs(event) || typeof folder !== "string" || !folder) return false;
+    const restoring = what === "restore";
     const { response } = await dialog.showMessageBox(win, {
-      type: "warning",
-      message: t("write", { folder }),
-      detail: t("writeBody"),
+      type: restoring ? "question" : "warning",
+      message: t(restoring ? "restore" : "write", { folder }),
+      detail: t(restoring ? "restoreBody" : "writeBody"),
       buttons: [t("cancel"), t("allow")],
       defaultId: 0,
       cancelId: 0,
       noLink: true,
     });
     if (response !== 1) return false;
-    deleting = { folder, until: Date.now() + DELETE_FOR_MS };
+    changing[what] = { folder, until: Date.now() + CHANGE_FOR_MS[what] };
     return true;
+  };
+  ipcMain.handle("delete:allow", (event, folder) => askToChange(event, folder, "delete"));
+  ipcMain.handle("restore:allow", (event, folder) => askToChange(event, folder, "restore"));
+  ipcMain.handle("restore:end", (event) => {
+    if (fromUs(event)) changing.restore = null;
   });
   ipcMain.on("status", (event, value) => {
     if (!fromUs(event)) return;

@@ -11,6 +11,7 @@ export { FileViewer } from "./components/file-viewer";
 export * from "./file-io";
 export { zipSize, zipStream, type ZipItem } from "./zip";
 export * from "./library-actions";
+export { restoreTask } from "./restore-task";
 export { canRenameFolder, renameFolder, syncCaptions } from "./rename-folder";
 export { FileList, FileListSkeleton, type ViewMode } from "./components/file-list";
 export { useBulkActions, useEntryActions, useFileMenu } from "./components/file-menu";

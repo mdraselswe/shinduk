@@ -1,11 +1,13 @@
-import { diskPathOf, libraryDb, type FileEntry } from "@/features/library";
-import { desktopShell } from "@/infrastructure/native";
-import { fullHash } from "./hashing";
+import { diskPathOf, libraryDb, lostOnTelegram, type FileEntry } from "@/features/library";
+import { askToChange } from "@/infrastructure/native";
+import { folderFinder, splitPath } from "@/lib/folder-finder";
+import { hashOffThread } from "./media-worker-client";
+import { folderHandle } from "./sources";
 
 /**
  * "Free up space": finds files in a folder source whose exact contents are in
- * the library, then deletes only those, only after the person confirms
- * (docs/01-product-spec.md: Shinduk never deletes on its own).
+ * the library and still on Telegram, then deletes only those, only after the
+ * person confirms (docs/01-product-spec.md: Shinduk never deletes on its own).
  */
 
 export interface FreeableFile {
@@ -15,78 +17,82 @@ export interface FreeableFile {
   fileId: string;
 }
 
-type WritableDir = FileSystemDirectoryHandle & {
-  queryPermission?: (d: { mode: "readwrite" }) => Promise<PermissionState>;
-  requestPermission?: (d: { mode: "readwrite" }) => Promise<PermissionState>;
-};
-
-async function locate(root: FileSystemDirectoryHandle, path: string) {
-  const segments = path.split("/").filter(Boolean);
-  const name = segments.pop();
-  if (!name) return null;
-  let dir = root;
-  for (const s of segments) dir = await dir.getDirectoryHandle(s);
-  return { dir, name, file: await (await dir.getFileHandle(name)).getFile() };
+export interface FreeOptions {
+  /** Only files from before this (ms epoch). */
+  olderThan: number | null;
+  keepFavorites: boolean;
+  /** Keeps what is in an album. */
+  keepAlbums: boolean;
 }
 
-/** Backed-up files of a source that still exist unchanged on disk, older than `olderThan` (ms epoch). */
+/** Backed-up files of a source that still exist unchanged on this device. Throws when Telegram can't be asked. */
 export async function findFreeable(
   sourceId: string,
-  olderThan: number | null,
-  onProgress?: (checked: number, total: number) => void,
+  { olderThan, keepFavorites, keepAlbums }: FreeOptions,
+  options: { onProgress?: (checked: number, total: number) => void; signal?: AbortSignal } = {},
 ): Promise<FreeableFile[]> {
   const db = libraryDb();
-  const row = await db.handles.get(sourceId);
-  if (!row) return [];
-  const entries: FileEntry[] = await db.files.where("sourceId").equals(sourceId).toArray();
+  const { signal } = options;
+  const root = await folderHandle(sourceId);
+  if (!root) return [];
+  const inAlbums = new Set(keepAlbums ? (await db.albumItems.toArray()).map((item) => item.fileId) : []);
+  const entries = await db.files.where("sourceId").equals(sourceId).toArray();
   const candidates = entries.filter(
     (f) =>
       !f.trashedAt &&
       !f.vault &&
       f.parts.length > 0 &&
       Boolean(f.hash) &&
-      (olderThan === null || f.date < olderThan),
+      (olderThan === null || f.date < olderThan) &&
+      !(keepFavorites && f.favorite) &&
+      !inAlbums.has(f.id),
   );
-  const out: FreeableFile[] = [];
+  const folderAt = folderFinder(root);
+  const same: { entry: FileEntry; file: FreeableFile }[] = [];
   let checked = 0;
   for (const entry of candidates) {
+    signal?.throwIfAborted();
     checked += 1;
-    onProgress?.(checked, candidates.length);
+    options.onProgress?.(checked, candidates.length);
     try {
       // Where it is on the disk: a file moved in Shinduk keeps that in originPath.
       const path = diskPathOf(entry);
-      const found = await locate(row.handle, path);
-      if (!found || found.file.size !== entry.size) continue;
+      const [folder, name] = splitPath(path);
+      const file = await (await (await folderAt(folder)).getFileHandle(name)).getFile();
+      if (file.size !== entry.size) continue;
       // Re-hash: only delete what is byte-for-byte in the library.
-      if ((await fullHash(found.file)) !== entry.hash) continue;
-      out.push({ path, size: entry.size, modifiedAt: found.file.lastModified, fileId: entry.id });
+      if ((await hashOffThread(file, signal ? { signal } : {})) !== entry.hash) continue;
+      same.push({
+        entry,
+        file: { path, size: entry.size, modifiedAt: file.lastModified, fileId: entry.id },
+      });
     } catch {
       // Missing or unreadable: nothing to free.
     }
   }
-  return out;
+  signal?.throwIfAborted();
+  // This copy may be the last one: the one on Telegram must be there now, not just in the list.
+  const lost = await lostOnTelegram(same.map(({ entry }) => entry));
+  return same.filter(({ entry }) => !lost.has(entry.id)).map(({ file }) => file);
 }
 
 export async function deleteLocalFiles(
   sourceId: string,
   files: readonly FreeableFile[],
 ): Promise<{ count: number; bytes: number }> {
-  const row = await libraryDb().handles.get(sourceId);
-  if (!row) return { count: 0, bytes: 0 };
-  const root = row.handle as WritableDir;
-  // The desktop app asks in its own window; after a yes the folder may be changed for a while.
-  const shell = desktopShell();
-  if (shell && !(await shell.allowDeleting(root.name))) throw new Error("permission");
-  if (root.requestPermission && (await root.queryPermission?.({ mode: "readwrite" })) !== "granted") {
-    if ((await root.requestPermission({ mode: "readwrite" })) !== "granted") throw new Error("permission");
-  }
+  const root = await folderHandle(sourceId);
+  if (!root) return { count: 0, bytes: 0 };
+  if (!(await askToChange(root, "delete"))) throw new Error("permission");
+  const folderAt = folderFinder(root);
   let count = 0;
   let bytes = 0;
   for (const f of files) {
     try {
-      const found = await locate(root, f.path);
-      if (!found || found.file.size !== f.size || found.file.lastModified !== f.modifiedAt) continue;
-      await found.dir.removeEntry(found.name);
+      const [path, name] = splitPath(f.path);
+      const folder = await folderAt(path);
+      const file = await (await folder.getFileHandle(name)).getFile();
+      if (file.size !== f.size || file.lastModified !== f.modifiedAt) continue;
+      await folder.removeEntry(name);
       count += 1;
       bytes += f.size;
     } catch {

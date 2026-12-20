@@ -6,5 +6,8 @@
     <string name="offline">ইন্টারনেটের অপেক্ষায়। ফিরলে শিন্দুক নিজেই খুলবে।</string>
     <string name="webview_old">Play Store থেকে \"Android System WebView\" আপডেট করে আবার শিন্দুক খুলুন।</string>
     <string name="saved">Downloads-এ সেভ হয়েছে: %1$s</string>
+    <string name="delete_title">শিন্দুককে “%1$s” ফোল্ডারের ফাইল মুছতে দেবেন?</string>
+    <string name="delete_body">জায়গা খালি করার সময় আপনি যেসব ব্যাকআপ হওয়া ফাইল বেছেছেন, শুধু সেগুলোই মোছা হবে। এরপর অ্যান্ড্রয়েড এই ফোল্ডার দেখালে “এই ফোল্ডার ব্যবহার করুন” চাপুন।</string>
+    <string name="allow">অনুমতি দিন</string>
     <string name="no_app">এই ফোনের কোনো অ্যাপ এটি খুলতে পারে না।</string>
 </resources>

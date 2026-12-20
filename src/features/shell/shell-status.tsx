@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useSyncExternalStore } from "react";
+import { restoreTask } from "@/features/files";
 import { lostFiles, useLive } from "@/features/library";
 import { HOLD_TEXT, resumeText, useUploadEngine, useUploadPrefs } from "@/features/uploader";
 import { useFormatter, useLocale, useT } from "@/i18n/client";
@@ -25,26 +26,35 @@ export function ShellStatus() {
   const uploading = toSend && !engine.holding;
   // The Android app goes on by itself once there is Wi-Fi or a charger, also with its window closed.
   const waits = toSend && (engine.holding === "wifi" || engine.holding === "charger");
-  const text = loading
-    ? ""
-    : q.pending === 0
-      ? q.failed > 0
-        ? t("status.failed", { count: q.failed })
-        : lost > 0
-          ? t("check.lost", { count: lost })
-          : t("status.ok")
-      : engine.paused
-        ? t("status.paused")
-        : engine.holding === "telegram"
-          ? t("dock.waitTelegram", { time: resumeText(engine.resumeAt, fmt) })
-          : engine.holding
-            ? t(HOLD_TEXT[engine.holding])
-            : t("status.working", { count: q.pending });
+  // Putting a folder back is work too: the tray app keeps the computer awake, the phone its notification.
+  const restoring = useSyncExternalStore(
+    restoreTask.subscribe,
+    restoreTask.getSnapshot,
+    restoreTask.serverSnapshot,
+  );
+  const text = restoring
+    ? t("status.restoring")
+    : loading
+      ? ""
+      : q.pending === 0
+        ? q.failed > 0
+          ? t("status.failed", { count: q.failed })
+          : lost > 0
+            ? t("check.lost", { count: lost })
+            : t("status.ok")
+        : engine.paused
+          ? t("status.paused")
+          : engine.holding === "telegram"
+            ? t("dock.waitTelegram", { time: resumeText(engine.resumeAt, fmt) })
+            : engine.holding
+              ? t(HOLD_TEXT[engine.holding])
+              : t("status.working", { count: q.pending });
 
   useEffect(() => {
-    desktopShell()?.setStatus({ lang, uploading, text });
-    void androidShell()?.call("status", { busy: uploading, waits, text, wifiOnly, chargingOnly });
-  }, [lang, uploading, waits, text, wifiOnly, chargingOnly]);
+    const busy = uploading || restoring;
+    desktopShell()?.setStatus({ lang, uploading: busy, text });
+    void androidShell()?.call("status", { busy, waits, text, wifiOnly, chargingOnly });
+  }, [lang, uploading, restoring, waits, text, wifiOnly, chargingOnly]);
 
   return null;
 }

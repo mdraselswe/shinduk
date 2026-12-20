@@ -99,7 +99,25 @@ class Bridge(private val context: Context, private val page: Page, private val s
         }
         "synced" -> page.onSynced(if (args.has("waiting")) args.getInt("waiting") else null)
         "unrestrict" -> page.activity?.askUnrestricted() ?: false
-        "pickFolder" -> page.activity?.pickFolder()?.let { io { files.keep(it) } }
+        "pickFolder" -> {
+            val change = args.optBoolean("change")
+            page.activity?.pickFolder()?.let { io { if (change) files.fill(it) else files.keep(it) } }
+        }
+        "allowChanges" -> {
+            val tree = tree(args)
+            val delete = if (args.getBoolean("delete")) io { files.nameOf(tree) } else null
+            val yes = page.activity?.askToChange(tree, delete) ?: false
+            if (yes) files.allowChanges(tree)
+            yes
+        }
+        "delete" -> io {
+            files.delete(tree(args), args.getString("doc"), args.getLong("size"), args.getLong("modified"))
+        }
+        "makeFolder" -> io { files.makeFolder(tree(args), args.getString("doc"), args.getString("name")) }
+        "create" -> io {
+            val replaces = if (args.has("replaces")) args.getString("replaces") else null
+            saves.open(files.create(tree(args), args.getString("doc"), args.getString("name"), replaces))
+        }
         "forgetFolder" -> files.forget(tree(args))
         "allowed" -> files.allowed(tree(args))
         "list" -> io { files.list(tree(args), args.getString("doc")) }

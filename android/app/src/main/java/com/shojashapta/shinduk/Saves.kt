@@ -12,19 +12,26 @@ import java.io.FileNotFoundException
 import java.io.FileOutputStream
 import java.nio.ByteBuffer
 
-/** Files the page saves: to Downloads, or to a private place for the share sheet. */
-class Saves(private val context: Context) {
-    private class Save(val uri: Uri, val file: File?, val out: FileOutputStream)
+/**
+ * A file being written. `ready` gives its address once it is whole, `drop`
+ * leaves nothing of it behind.
+ */
+class NewFile(val out: FileOutputStream, val ready: () -> Uri, val drop: () -> Unit)
 
-    private val open = mutableMapOf<Int, Save>()
+/** Files the page writes: to Downloads, to a private place for the share sheet, or into a folder (Files.create). */
+class Saves(private val context: Context) {
+    private val open = mutableMapOf<Int, NewFile>()
     private var next = 1
 
     @Synchronized
-    fun open(name: String, type: String, share: Boolean): Int {
+    fun open(file: NewFile): Int {
         val id = next++
-        open[id] = if (share) toShare(name) else toDownloads(name, type)
+        open[id] = file
         return id
     }
+
+    fun open(name: String, type: String, share: Boolean) =
+        open(if (share) toShare(name) else toDownloads(name, type))
 
     @Synchronized
     fun write(save: Int, bytes: ByteBuffer) {
@@ -38,30 +45,22 @@ class Saves(private val context: Context) {
         val done = open.remove(save) ?: throw FileNotFoundException("Not saving")
         done.out.close()
         if (cancelled) {
-            drop(done)
+            done.drop()
             return null
         }
-        if (done.file == null) {
-            val ready = ContentValues().apply { put(MediaStore.Downloads.IS_PENDING, 0) }
-            context.contentResolver.update(done.uri, ready, null, null)
-        }
-        return done.uri.toString()
+        return done.ready().toString()
     }
 
     @Synchronized
     fun close() {
         open.values.forEach {
             runCatching { it.out.close() }
-            runCatching { drop(it) }
+            runCatching { it.drop() }
         }
         open.clear()
     }
 
-    private fun drop(save: Save) {
-        if (save.file != null) save.file.delete() else context.contentResolver.delete(save.uri, null, null)
-    }
-
-    private fun toDownloads(name: String, type: String): Save {
+    private fun toDownloads(name: String, type: String): NewFile {
         val values = ContentValues().apply {
             put(MediaStore.Downloads.DISPLAY_NAME, name)
             put(MediaStore.Downloads.MIME_TYPE, type.ifEmpty { "application/octet-stream" })
@@ -71,10 +70,18 @@ class Saves(private val context: Context) {
         val uri = context.contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
             ?: throw FileNotFoundException(name)
         val file = context.contentResolver.openFileDescriptor(uri, "w") ?: throw FileNotFoundException(name)
-        return Save(uri, null, ParcelFileDescriptor.AutoCloseOutputStream(file))
+        return NewFile(
+            ParcelFileDescriptor.AutoCloseOutputStream(file),
+            ready = {
+                val ready = ContentValues().apply { put(MediaStore.Downloads.IS_PENDING, 0) }
+                context.contentResolver.update(uri, ready, null, null)
+                uri
+            },
+            drop = { context.contentResolver.delete(uri, null, null) },
+        )
     }
 
-    private fun toShare(name: String): Save {
+    private fun toShare(name: String): NewFile {
         val folder = File(context.cacheDir, "shared")
         // Yesterday's shares have long been read by the other app.
         folder.listFiles()
@@ -82,8 +89,11 @@ class Saves(private val context: Context) {
             ?.forEach { it.deleteRecursively() }
         val place = File(folder, System.nanoTime().toString()).apply { mkdirs() }
         val file = File(place, name.replace(Regex("[/\\\\]"), "_").ifEmpty { "file" })
-        val out = FileOutputStream(file)
-        return Save(FileProvider.getUriForFile(context, "${context.packageName}.files", file), file, out)
+        return NewFile(
+            FileOutputStream(file),
+            ready = { FileProvider.getUriForFile(context, "${context.packageName}.files", file) },
+            drop = { file.delete() },
+        )
     }
 
     private companion object {

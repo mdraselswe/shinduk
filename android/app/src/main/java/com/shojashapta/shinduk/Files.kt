@@ -7,6 +7,7 @@ import android.graphics.ImageDecoder
 import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.os.ParcelFileDescriptor
+import android.os.SystemClock
 import android.provider.DocumentsContract
 import android.provider.DocumentsContract.Document
 import android.util.Base64
@@ -22,10 +23,15 @@ import java.security.MessageDigest
 import java.text.SimpleDateFormat
 import java.util.Locale
 import java.util.TimeZone
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.max
 import kotlin.math.roundToInt
 
-/** The folders the person chose in Android's own folder window. Read only. */
+/**
+ * The folders the person chose in Android's own folder window. Only the right
+ * to read is kept. Deleting files and putting them back needs a new yes
+ * (MainActivity.askToChange), which ends some time after it was last used.
+ */
 class Files(private val context: Context) {
     private val resolver = context.contentResolver
 
@@ -38,21 +44,91 @@ class Files(private val context: Context) {
         }
     }
 
+    /** Folders that may be changed, and until when. */
+    private val changing = ConcurrentHashMap<Uri, Long>()
+
     fun document(tree: Uri, doc: String): Uri = DocumentsContract.buildDocumentUriUsingTree(tree, doc)
 
     /** Remembers the access to a folder just chosen, also after a restart of the phone. */
     fun keep(tree: Uri): JSONObject {
         resolver.takePersistableUriPermission(tree, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        return describe(tree)
+    }
+
+    /** A folder just chosen to put files in: nothing of the access is kept. */
+    fun fill(tree: Uri): JSONObject {
+        allowChanges(tree)
+        return describe(tree)
+    }
+
+    private fun describe(tree: Uri): JSONObject {
         val doc = DocumentsContract.getTreeDocumentId(tree)
         val name = stat(document(tree, doc))?.getString("name") ?: doc.substringAfterLast('/')
         return JSONObject().put("tree", tree.toString()).put("doc", doc).put("name", name)
     }
 
-    fun forget(tree: Uri) {
-        if (allowed(tree)) resolver.releasePersistableUriPermission(tree, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    fun nameOf(tree: Uri): String = describe(tree).getString("name")
+
+    fun allowChanges(tree: Uri) {
+        changing[tree] = SystemClock.elapsedRealtime() + CHANGE_MS
     }
 
-    fun allowed(tree: Uri) = resolver.persistedUriPermissions.any { it.uri == tree && it.isReadPermission }
+    private fun mayChange(tree: Uri) = (changing[tree] ?: 0) > SystemClock.elapsedRealtime()
+
+    private fun change(tree: Uri) {
+        if (!mayChange(tree)) throw SecurityException("No leave to change this folder")
+        allowChanges(tree)
+    }
+
+    /** Deletes a file for good, unless it is no longer the one the page looked at. */
+    fun delete(tree: Uri, doc: String, size: Long, modified: Long) {
+        change(tree)
+        val uri = document(tree, doc)
+        val now = stat(uri) ?: throw FileNotFoundException(doc)
+        if (now.getBoolean("dir") || now.getLong("size") != size || now.getLong("modified") != modified) {
+            throw FileNotFoundException("Changed meanwhile: $doc")
+        }
+        synchronized(open) { open.remove(uri)?.close() }
+        DocumentsContract.deleteDocument(resolver, uri)
+    }
+
+    fun makeFolder(tree: Uri, parent: String, name: String): JSONObject {
+        change(tree)
+        val made = DocumentsContract.createDocument(resolver, document(tree, parent), Document.MIME_TYPE_DIR, name)
+        return made?.let { stat(it) } ?: throw FileNotFoundException(name)
+    }
+
+    /**
+     * A new file. It gets its name only when it is whole, so a restore that is
+     * cut off never leaves half a photo that looks like one. `replaces`: an
+     * empty file of that name.
+     */
+    fun create(tree: Uri, parent: String, name: String, replaces: String?): NewFile {
+        change(tree)
+        val part = DocumentsContract.createDocument(resolver, document(tree, parent), PART_TYPE, name + PART)
+            ?: throw FileNotFoundException(name)
+        val file = resolver.openFileDescriptor(part, "w") ?: throw FileNotFoundException(name)
+        return NewFile(
+            ParcelFileDescriptor.AutoCloseOutputStream(file),
+            ready = {
+                change(tree)
+                val empty = replaces?.let { document(tree, it) }
+                if (empty != null && stat(empty)?.getLong("size") == 0L) {
+                    DocumentsContract.deleteDocument(resolver, empty)
+                }
+                DocumentsContract.renameDocument(resolver, part, name) ?: part
+            },
+            drop = { DocumentsContract.deleteDocument(resolver, part) },
+        )
+    }
+
+    fun forget(tree: Uri) {
+        if (kept(tree)) resolver.releasePersistableUriPermission(tree, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    }
+
+    private fun kept(tree: Uri) = resolver.persistedUriPermissions.any { it.uri == tree && it.isReadPermission }
+
+    fun allowed(tree: Uri) = kept(tree) || mayChange(tree)
 
     fun list(tree: Uri, doc: String): JSONArray {
         if (!allowed(tree)) throw SecurityException("No access")
@@ -205,6 +281,11 @@ class Files(private val context: Context) {
     private companion object {
         const val OPEN_FILES = 6
         const val MAX_READ = 8 * 1024 * 1024
+        const val CHANGE_MS = 30 * 60_000L
+
+        /** android-files.ts knows this ending too. A type Android has no ending for, so it adds none of its own. */
+        const val PART = ".shinduk.part"
+        const val PART_TYPE = "application/octet-stream"
 
         /** Telegram takes thumbnails up to 320 pixels. */
         const val THUMB = 320

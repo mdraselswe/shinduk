@@ -17,6 +17,9 @@ class Phone implements AndroidPort {
   calls: string[] = [];
   saved: number[] = [];
   entry: AndroidEntry | null = photo;
+  /** Files made here, by the folder's doc. */
+  made: AndroidEntry[] = [];
+  asked: { call: string; args: object }[] = [];
 
   postMessage(message: string | ArrayBuffer) {
     queueMicrotask(() => this.onmessage?.({ data: this.answer(message) }));
@@ -33,6 +36,7 @@ class Phone implements AndroidPort {
       args: { doc?: string; start: number; length: number };
     };
     this.calls.push(call);
+    this.asked.push({ call, args });
     if (call === "read") {
       const bytes = BYTES.slice(args.start, args.start + args.length);
       const out = new Uint8Array(4 + bytes.length);
@@ -43,12 +47,15 @@ class Phone implements AndroidPort {
     const results: Record<string, unknown> = {
       pickFolder: { tree: "content://tree", doc: "primary:DCIM", name: "DCIM" },
       list: args.doc?.endsWith("Camera")
-        ? [this.entry]
+        ? [this.entry, ...this.made]
         : [{ ...photo, doc: "primary:DCIM/Camera", name: "Camera", dir: true }],
-      stat: this.entry,
+      stat: args.doc?.endsWith("new.jpg") ? { ...photo, doc: args.doc, name: "new.jpg" } : this.entry,
+      makeFolder: { ...photo, doc: "primary:DCIM/Eid", name: "Eid", dir: true },
+      create: 8,
+      allowChanges: true,
       hash: "abc",
       save: 7,
-      saved: "content://saved",
+      saved: "content://x/tree/primary%3ADCIM/document/primary%3ADCIM%2FCamera%2Fnew.jpg",
       allowed: true,
     };
     if (call === "info") return JSON.stringify({ id, error: "NotAllowedError" });
@@ -119,6 +126,42 @@ describe("the Android app's folders", () => {
     vi.spyOn(Date, "now").mockReturnValue(now + 120_000);
     phone.entry = null;
     await expect(handle.getFile()).rejects.toMatchObject({ name: "NotFoundError" });
+  });
+
+  it("take new files, under another name until they are whole", async () => {
+    await load();
+    const folder = await pick();
+    const camera = await folder.getDirectoryHandle("Camera");
+    phone.made = [
+      { ...photo, doc: "left", name: "new.jpg.shinduk.part" },
+      { ...photo, doc: "empty", name: "new.jpg", size: 0 },
+    ];
+    const out = await (await camera.getFileHandle("new.jpg", { create: true })).createWritable();
+    await out.write(new TextEncoder().encode("hello"));
+    await out.close();
+    expect(new TextDecoder().decode(new Uint8Array(phone.saved))).toBe("hello");
+    const of = (call: string) => phone.asked.filter((a) => a.call === call).map((a) => a.args);
+    expect(of("delete")).toMatchObject([{ doc: "left" }]);
+    expect(of("create")).toMatchObject([{ name: "new.jpg", replaces: "empty" }]);
+    // It is there now, without listing the folder again.
+    expect((await (await camera.getFileHandle("new.jpg")).getFile()).size).toBe(BYTES.length);
+    expect(phone.calls.filter((c) => c === "list")).toHaveLength(2);
+    expect((await folder.getDirectoryHandle("Eid", { create: true })).name).toBe("Eid");
+    await folder.getDirectoryHandle("Eid");
+    expect(of("makeFolder")).toHaveLength(1);
+  });
+
+  it("delete the very file that was looked at, and never a folder", async () => {
+    await load();
+    const folder = await pick();
+    await expect(folder.removeEntry("Camera")).rejects.toMatchObject({ name: "TypeMismatchError" });
+    const camera = await folder.getDirectoryHandle("Camera");
+    await camera.removeEntry("a.jpg");
+    expect(phone.asked.at(-1)).toMatchObject({
+      call: "delete",
+      args: { doc: photo.doc, size: photo.size, modified: photo.modified },
+    });
+    await expect(camera.getFileHandle("a.jpg")).rejects.toMatchObject({ name: "NotFoundError" });
   });
 
   it("pass on why the phone refused", async () => {

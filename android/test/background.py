@@ -29,7 +29,7 @@ CAMERA = "/sdcard/DCIM/Camera"
 LONG_RUN = int(os.environ.get("LONG_RUN_SECONDS", "720"))
 
 notes = []
-plan = {"seconds": 3, "chargingOnly": False}
+plan = {"seconds": 3, "chargingOnly": False, "changes": False}
 results = []
 
 
@@ -303,6 +303,30 @@ def charging():
     return f"started {got['at'] - back:.0f} s after the charger came"
 
 
+@step("Files are put back and deleted, only after a yes")
+def changes():
+    time.sleep(20)
+    close_app()
+    plan["changes"] = True
+    since = time.time()
+    shell(f"am start -W -n {PACKAGE}/com.shojashapta.shinduk.MainActivity")
+    try:
+        tap("allow", 120)  # Ours: may files be deleted?
+        tap("use this folder", 60)
+        tap("allow", 20)
+        done = wait_for(lambda: noted("changed", since) or noted("error", since), 120, "the page to change files")[0]
+    finally:
+        plan["changes"] = False
+        picture("changes.png")
+    assert done["what"] == "changed", done
+    assert done["before"] == "NotAllowedError", f"changed without asking: {done}"
+    assert done["wrongSize"] == "NotFoundError", f"deleted a file that isn't the one: {done}"
+    assert shell(f"cat '{CAMERA}/../Back/Eid/new.txt'") == "hello"
+    assert shell(f"ls {CAMERA}/../Back/Eid") == "new.txt", "something was left behind"
+    assert "No such file" in shell(f"ls {CAMERA}/first.bin 2>&1", check=False), "the file is still there"
+    assert "photo.jpg" in shell(f"ls {CAMERA}"), "another file went too"
+
+
 @step("Not allowed to run unrestricted: still backs up")
 def restricted():
     time.sleep(20)
@@ -371,7 +395,7 @@ def main():
     print("WebView:", shell("dumpsys webviewupdate | grep -i 'current webview package'", check=False))
     only = next((a.removeprefix("--only=") for a in sys.argv if a.startswith("--only=")), None)
     apks = [a for a in sys.argv[1:] if a.endswith(".apk")]
-    steps = {"closed": closed, "quiet": quiet, "doze": doze, "network": network, "charging": charging, "restricted": restricted, "restart": restart}
+    steps = {"closed": closed, "quiet": quiet, "doze": doze, "network": network, "charging": charging, "changes": changes, "restricted": restricted, "restart": restart}
     if len(apks) > 1:
         steps["release"] = functools.partial(release, apks[1])
     choose()

@@ -7,5 +7,8 @@
     <string name="offline">Waiting for the internet. Shinduk opens by itself when it is back.</string>
     <string name="webview_old">Update \"Android System WebView\" in the Play Store, then open Shinduk again.</string>
     <string name="saved">Saved to Downloads: %1$s</string>
+    <string name="delete_title">Let Shinduk delete files in “%1$s”?</string>
+    <string name="delete_body">Only the backed-up files you chose in Free up space are deleted. If Android then shows this folder, tap “Use this folder”.</string>
+    <string name="allow">Allow</string>
     <string name="no_app">No app on this phone can open that.</string>
 </resources>

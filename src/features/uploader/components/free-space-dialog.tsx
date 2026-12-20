@@ -18,7 +18,9 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { formatBytes, type Source, sourceLabel } from "@/features/library";
 import { useT } from "@/i18n/client";
+import { androidShell } from "@/infrastructure/native";
 import { deleteLocalFiles, findFreeable, type FreeableFile } from "../free-space";
+import { ToggleRow } from "./toggle-row";
 
 const AGES = [null, 3, 6, 12] as const;
 const MONTH = 30 * 86_400_000;
@@ -40,24 +42,39 @@ export function FreeSpaceDialog({ source, onClose }: { source: Source | null; on
 function Body({ source, onClose }: { source: Source; onClose: () => void }) {
   const t = useT();
   const [age, setAge] = useState<(typeof AGES)[number]>(6);
-  const [checked, setChecked] = useState<{ age: number | null; files: FreeableFile[] } | null>(null);
+  const [keep, setKeep] = useState({ favorites: true, albums: true });
+  const [checked, setChecked] = useState<{ asked: string; files: FreeableFile[] | null } | null>(null);
   const [progress, setProgress] = useState({ done: 0, total: 0 });
   const [word, setWord] = useState("");
   const [busy, setBusy] = useState(false);
 
-  useEffect(() => {
-    let live = true;
-    void findFreeable(
-      source.id,
-      age === null ? null : Date.now() - age * MONTH,
-      (done, total) => live && setProgress({ done, total }),
-    ).then((files) => live && setChecked({ age, files }));
-    return () => {
-      live = false;
-    };
-  }, [source.id, age]);
+  const { favorites, albums } = keep;
+  const asked = [age, favorites, albums].join();
 
-  const result = checked?.age === age ? checked.files : null;
+  useEffect(() => {
+    const task = new AbortController();
+    const { signal } = task;
+    findFreeable(
+      source.id,
+      {
+        olderThan: age === null ? null : Date.now() - age * MONTH,
+        keepFavorites: favorites,
+        keepAlbums: albums,
+      },
+      { signal, onProgress: (done, total) => !signal.aborted && setProgress({ done, total }) },
+    )
+      .then((files) => !signal.aborted && setChecked({ asked, files }))
+      .catch((error: unknown) => {
+        if (signal.aborted) return;
+        console.warn("Free up space:", error);
+        setChecked({ asked, files: null });
+      });
+    return () => task.abort();
+  }, [source.id, age, favorites, albums, asked]);
+
+  const phone = androidShell() !== null;
+  const answer = checked?.asked === asked ? checked : null;
+  const result = answer?.files;
   const bytes = result?.reduce((n, f) => n + f.size, 0) ?? 0;
   const confirmWord = t("free.word");
 
@@ -69,7 +86,8 @@ function Body({ source, onClose }: { source: Source; onClose: () => void }) {
       toast.success(t("free.done", { count: done.count, size: formatBytes(done.bytes) }));
       onClose();
     } catch (error) {
-      toast.error(t("common.error", { error: error instanceof Error ? error.message : String(error) }));
+      const why = error instanceof Error ? error.message : String(error);
+      toast.error(why === "permission" ? t("free.refused") : t("common.error", { error: why }));
     } finally {
       setBusy(false);
     }
@@ -78,7 +96,7 @@ function Body({ source, onClose }: { source: Source; onClose: () => void }) {
   return (
     <>
       <DialogHeader>
-        <DialogTitle>{t("free.title")}</DialogTitle>
+        <DialogTitle>{t(phone ? "free.titlePhone" : "free.title")}</DialogTitle>
         <DialogDescription>{sourceLabel(source, t)}</DialogDescription>
       </DialogHeader>
 
@@ -93,7 +111,26 @@ function Body({ source, onClose }: { source: Source; onClose: () => void }) {
         </div>
       </fieldset>
 
-      {!result ? (
+      <div className="divide-y rounded-2xl bg-muted/60">
+        <ToggleRow
+          id="free-favorites"
+          label={t("free.keepFavorites")}
+          checked={favorites}
+          onChange={(on) => setKeep({ ...keep, favorites: on })}
+        />
+        <ToggleRow
+          id="free-albums"
+          label={t("free.keepAlbums")}
+          checked={albums}
+          onChange={(on) => setKeep({ ...keep, albums: on })}
+        />
+      </div>
+
+      {answer && !result ? (
+        <p role="alert" className="text-sm">
+          {t("free.noTelegram")}
+        </p>
+      ) : !result ? (
         <div role="status" className="grid gap-2">
           <p className="flex items-center gap-2 text-sm text-muted-foreground">
             <Loader2 aria-hidden="true" className="size-4 animate-spin" />
@@ -118,7 +155,7 @@ function Body({ source, onClose }: { source: Source; onClose: () => void }) {
           </ul>
           <p className="flex gap-2.5 rounded-lg bg-warning/15 p-3 text-sm text-pretty">
             <AlertTriangle aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
-            {t("free.warning")}
+            {t(phone ? "free.warningPhone" : "free.warning")}
           </p>
           <div className="grid gap-2">
             <Label htmlFor="free-confirm">{t("free.confirmLabel", { word: confirmWord })}</Label>
@@ -143,7 +180,7 @@ function Body({ source, onClose }: { source: Source; onClose: () => void }) {
           onClick={() => void remove()}
         >
           {busy ? <Loader2 aria-hidden="true" className="animate-spin" /> : null}
-          {t("free.delete", { count: result?.length ?? 0 })}
+          {t(phone ? "free.deletePhone" : "free.delete", { count: result?.length ?? 0 })}
         </Button>
       </DialogFooter>
     </>

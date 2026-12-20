@@ -17,7 +17,6 @@ import type { Route } from "next";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useDeferredValue, useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react";
 import { toast } from "sonner";
-import { ConfirmDialog } from "@/components/app/confirm-dialog";
 import { EmptyState } from "@/components/app/empty-state";
 import { Screen } from "@/components/app/screen";
 import { EmptyBox } from "@/components/illustrations/empty-box";
@@ -38,7 +37,6 @@ import { Segmented } from "@/components/ui/segmented";
 import { ROUTES } from "@/config/routes";
 import {
   FILE_KINDS,
-  formatBytes,
   libraryDb,
   listFolder,
   useLive,
@@ -60,6 +58,7 @@ import { useSelection, useSelectionKeys } from "../use-selection";
 import { useFileActions } from "./file-actions";
 import { FileList, FileListSkeleton, FolderList, type ViewMode } from "./file-list";
 import { useBulkActions, useEntryActions, useFileMenu } from "./file-menu";
+import { FolderDownloadDialog, type FolderDownload } from "./folder-download-dialog";
 import { useMoveTo } from "./move-dialog";
 import { FileViewer } from "./file-viewer";
 import { SelectionBar } from "./selection-bar";
@@ -170,8 +169,8 @@ export function FilesScreen() {
   const now = useNow();
 
   const [renaming, setRenaming] = useState(false);
-  /** The files the folder ZIP would hold, while it asks. */
-  const [zipping, setZipping] = useState<readonly FileEntry[] | null>(null);
+  /** The folder to download, while it asks how. */
+  const [downloading, setDownloading] = useState<FolderDownload | null>(null);
   const go = (next: { source?: string; path?: string }, options: { replace?: boolean } = {}) => {
     const search = new URLSearchParams();
     if (next.source) search.set("source", next.source);
@@ -234,11 +233,11 @@ export function FilesScreen() {
     : undefined;
 
   const inFolder = () => data.files.filter((f) => f.sourceId === source?.id && f.path.startsWith(prefix));
-  const downloadFolder = (inside: readonly FileEntry[]) => {
+  const downloadZip = ({ title, files, prefix }: FolderDownload) => {
     void actions.downloadZip(
-      inside,
+      files,
       `${title}.zip`,
-      inside.map((f) => `${title}/${f.path.slice(prefix.length)}`),
+      files.map((f) => `${title}/${f.path.slice(prefix.length)}`),
     );
   };
   const narrow = (change: () => void) => {
@@ -285,7 +284,7 @@ export function FilesScreen() {
               <Button
                 variant="outline"
                 size="icon"
-                onClick={() => setZipping(inFolder())}
+                onClick={() => setDownloading({ source, title, files: inFolder(), prefix })}
                 aria-label={t("files.downloadFolder")}
                 title={t("files.downloadFolder")}
               >
@@ -391,21 +390,7 @@ export function FilesScreen() {
       <SelectionBar selection={selection} actions={bulk} />
       {move.dialog}
       {menu.menu}
-      <ConfirmDialog
-        open={zipping !== null}
-        onOpenChange={(open) => !open && setZipping(null)}
-        title={t("files.zipConfirmTitle", { name: title })}
-        body={t("files.zipConfirmBody", {
-          count: zipping?.length ?? 0,
-          size: formatBytes(zipping?.reduce((sum, f) => sum + f.size, 0) ?? 0),
-        })}
-        confirmLabel={t("files.download")}
-        cancelLabel={t("common.cancel")}
-        confirmDisabled={!zipping?.length}
-        onConfirm={() => {
-          if (zipping) downloadFolder(zipping);
-        }}
-      />
+      <FolderDownloadDialog folder={downloading} onClose={() => setDownloading(null)} onZip={downloadZip} />
       {source ? (
         <RenameFolderDialog
           open={renaming}

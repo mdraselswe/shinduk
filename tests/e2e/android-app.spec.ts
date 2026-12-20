@@ -76,4 +76,17 @@ test("the Android app's folders go into the queue and keep their access", async 
   await page.reload();
   await expect(page.getByText("Papers").first()).toBeVisible();
   await expect(page.getByText(m["upload.source.permission"], { exact: true })).toHaveCount(0);
+
+  // Space on the phone: nothing is offered for deleting before it is backed up.
+  await page
+    .getByRole("button", { name: /Papers/ })
+    .first()
+    .click();
+  await page.getByRole("button", { name: m["free.titlePhone"], exact: true }).click();
+  const free = page.getByRole("dialog", { name: m["free.titlePhone"] });
+  await expect(free.getByText(m["free.none"], { exact: true })).toBeVisible();
+  await expect(free.getByRole("switch", { name: m["free.keepFavorites"] })).toBeChecked();
+  await expect(free.getByRole("button", { name: /Delete 0/ })).toBeDisabled();
+  const again = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag22aa"]).analyze();
+  expect(again.violations.map((v) => `${v.id}: ${v.help}`)).toEqual([]);
 });

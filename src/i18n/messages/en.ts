@@ -262,10 +262,18 @@ export const en = {
   "dock.collapse": "Hide uploads",
   "dock.open": "Open Backup",
   "free.title": "Free up space on this PC",
+  "free.titlePhone": "Free up space on this phone",
   "free.body":
     "{count} {count|file|files} ({size}) in “{name}” {count|is|are} safely backed up and {count|matches|match} your library exactly.",
   "free.warning":
     "Deleting removes them from this PC for good. They stay in Shinduk and Telegram. This can't be undone on the PC.",
+  "free.warningPhone":
+    "Deleting removes them from this phone for good, also from the gallery. They stay in Shinduk and Telegram.",
+  "free.keepFavorites": "Keep favourites",
+  "free.keepAlbums": "Keep what is in an album",
+  "free.noTelegram":
+    "Telegram couldn't be asked whether the copies are still there, so nothing is offered for deleting. Try again when you are online.",
+  "free.refused": "Nothing was deleted: Shinduk wasn't allowed to change this folder.",
   "free.olderThan": "Only files older than",
   "free.any": "Any age",
   "free.months": "{count} months",
@@ -274,6 +282,7 @@ export const en = {
   "free.checking": "Checking which files are safe to remove…",
   "free.none": "Nothing to remove yet: no backed-up files match.",
   "free.delete": "Delete {count} {count|file|files} from this PC",
+  "free.deletePhone": "Delete {count} {count|file|files} from this phone",
   "free.done": "Removed {count} {count|file|files}, freed {size}",
   "free.phoneNote":
     "Browsers can't delete photos from a phone's gallery. After a backup, delete them in your Gallery app if you want the space.",
@@ -707,10 +716,27 @@ export const en = {
   "files.zipName": "Shinduk",
   "files.zipTooBig":
     "Too big to ZIP in this browser (over 1.5 GB). Choose fewer files, or use Chrome or Edge on a PC.",
-  "files.downloadFolder": "Download folder (ZIP)",
-  "files.zipConfirmTitle": "Download “{name}” as a ZIP?",
-  "files.zipConfirmBody":
-    "{count} {count|file|files}, {size}. Shinduk gets {count|it|them} from your Telegram and puts {count|it|them} in one ZIP on this device.",
+  "files.downloadFolder": "Download folder",
+  "restore.title": "Download “{name}”",
+  "restore.body": "{count} {count|file|files}, {size}",
+  "restore.back": "Put back where it was",
+  "restore.backSub": "Into “{name}” on this device. What is still there is left alone.",
+  "restore.choose": "Into a folder you choose",
+  "restore.chooseSub": "With all the folders in it. Nothing there is overwritten.",
+  "restore.zip": "As one ZIP file",
+  "restore.zipSub": "Easy to send or keep. A cut-off download starts over.",
+  "restore.busy": "Another folder is being put back. Wait until it is done.",
+  "restore.starting": "Putting {count} {count|file|files} back",
+  "restore.working": "{done} of {total} put back",
+  "restore.done": "{count} {count|file|files} put into “{name}”",
+  "restore.allThere": "Everything is there already",
+  "restore.renamed": "{count} got a number in the name, because another file was there.",
+  "restore.partly":
+    "{count} {count|file|files} couldn't be put back. Do it again: only the missing ones are fetched.",
+  "restore.stopped": "Stopped. Do it again to carry on from here.",
+  "restore.refused": "Shinduk wasn't allowed to write to this folder.",
+  "restore.full": "There is no room left. Free some space, then do it again to carry on.",
+  "status.restoring": "Putting files back",
   "files.moveShort": "Move",
   "files.moveTo": "Move to",
   "files.moveTitle": "Move {count} {count|item|items}",

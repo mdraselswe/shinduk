@@ -160,15 +160,19 @@ test.describe("library", () => {
     await expect(page).toHaveURL(/path=Photos/);
   });
 
-  test("a folder ZIP asks first, with the number of files", async ({ page }) => {
+  test("a folder can go to the disk as a folder or a ZIP, and asks first", async ({ page }) => {
     const year = String(new Date().getUTCFullYear());
     await page.goto(`${url("/app/files")}?source=phone&path=${year}`);
     await page.getByRole("button", { name: m["files.downloadFolder"] }).click();
     const dialog = page.getByRole("dialog");
     await expect(dialog.getByRole("heading")).toContainText(year);
     await expect(dialog).toContainText(/\d+ files?, /);
+    await expect(dialog.getByText(m["restore.choose"], { exact: true })).toBeVisible();
+    await expect(dialog.getByText(m["restore.zip"], { exact: true })).toBeVisible();
+    // The phone's photos were never in a folder here.
+    await expect(dialog.getByText(m["restore.back"], { exact: true })).toHaveCount(0);
     expect(await axe(page)).toEqual([]);
-    await dialog.getByRole("button", { name: m["common.cancel"] }).click();
+    await page.keyboard.press("Escape");
     await expect(dialog).toBeHidden();
   });
 

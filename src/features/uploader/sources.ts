@@ -277,7 +277,7 @@ const liveFiles = new Map<string, FileSystemFileHandle>();
 const fileKey = (sourceId: string, path: string) => `${sourceId}\u0000${path}`;
 
 /** The folder's handle: the one from this session if there is one, else the stored one. */
-async function folderHandle(sourceId: string): Promise<FileSystemDirectoryHandle | null> {
+export async function folderHandle(sourceId: string): Promise<FileSystemDirectoryHandle | null> {
   const live = liveFolders.get(sourceId);
   if (live) return live;
   const stored = (await libraryDb().handles.get(sourceId))?.handle;

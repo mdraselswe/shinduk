@@ -9,6 +9,20 @@ import type { FileEntry } from "./types";
  * them; this keeps the list and puts a new copy in their place.
  */
 
+/** Offline a question waits for the internet; whoever asked should hear that it isn't answered. */
+const ANSWER_MS = 60_000;
+async function answered<T>(question: Promise<T>): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error("telegram-silent")), ANSWER_MS);
+  });
+  try {
+    return await Promise.race([question, late]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 /** Which of these files have lost a part on Telegram. Throws when Telegram can't be asked. */
 export async function lostOnTelegram(
   entries: readonly Pick<FileEntry, "id" | "parts">[],
@@ -30,7 +44,7 @@ export async function lostOnTelegram(
     for (let i = 0; i < ids.length; i += 100) {
       const batch = ids.slice(i, i + 100);
       await before();
-      const found = await telegram().getDocuments(chatId, batch);
+      const found = await answered(telegram().getDocuments(chatId, batch));
       if (found.length !== batch.length) throw new Error("telegram-answer");
       batch.forEach((messageId, n) => {
         if (found[n] === null) for (const id of messages.get(messageId) ?? []) lost.add(id);

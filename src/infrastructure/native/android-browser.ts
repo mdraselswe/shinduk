@@ -40,7 +40,7 @@ function install(shell: AndroidShell) {
     Object.defineProperty(target, name, { value, configurable: true, writable: true });
 
   give(window, "showDirectoryPicker", async () => {
-    const folder = await shell.call("pickFolder");
+    const folder = await shell.call("pickFolder", { change: false });
     if (!folder) throw new DOMException("Nothing chosen", "AbortError");
     return new AndroidFolder(folder.tree, folder.doc, folder.name);
   });

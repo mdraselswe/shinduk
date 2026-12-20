@@ -52,7 +52,18 @@ interface Calls {
   synced: [{ waiting: number }, null];
   /** Asks the person to let Shinduk run in the background; answers whether it may. */
   unrestrict: [Record<string, never>, boolean];
-  pickFolder: [Record<string, never>, (AndroidPlace & { name: string }) | null];
+  /** `change`: to put files in, not to back up; the right to it isn't kept. */
+  pickFolder: [{ change: boolean }, (AndroidPlace & { name: string }) | null];
+  /** Asks the person whether files in a folder may be changed for now. */
+  allowChanges: [{ tree: string; delete: boolean }, boolean];
+  /** Deletes a file for good, if it still has this size and date. */
+  delete: [AndroidPlace & { size: number; modified: number }, null];
+  makeFolder: [AndroidPlace & { name: string }, AndroidEntry];
+  /**
+   * A new file in a folder, written with `write` and finished with `saved`.
+   * Until then its name ends in PART. `replaces`: an empty file that makes way for it.
+   */
+  create: [AndroidPlace & { name: string; replaces?: string }, number];
   forgetFolder: [{ tree: string }, null];
   allowed: [{ tree: string }, boolean];
   list: [AndroidPlace, AndroidEntry[]];

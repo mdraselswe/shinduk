@@ -27,12 +27,11 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
-import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { formatBytes, libraryDb, markDirty, type Source, sourceLabel, useLive } from "@/features/library";
 import { useRelativeTime } from "@/hooks/use-relative-time";
 import { useT } from "@/i18n/client";
-import { androidShell, inApp } from "@/infrastructure/native";
+import { androidShell, canChangeFolders, inApp } from "@/infrastructure/native";
 import { uploadEngine } from "../engine";
 import { parseExcludeText } from "../exclude";
 import { countUnfinished, countWaitingForAccess } from "../overview";
@@ -49,6 +48,7 @@ import {
   type PermissionStatus,
 } from "../sources";
 import { FolderDialog } from "./folder-dialog";
+import { ToggleRow } from "./toggle-row";
 
 export interface SourceStats {
   files: number;
@@ -71,6 +71,16 @@ export function SourceCard({
   const ago = useRelativeTime();
   const [permission, setPermission] = useState<PermissionStatus | null>(null);
   const [scanning, setScanning] = useState<number | null>(null);
+  /** The first versions of the Android app could only read. */
+  const [mayDelete, setMayDelete] = useState(() => androidShell() === null);
+  useEffect(() => {
+    if (!androidShell()) return;
+    let current = true;
+    void canChangeFolders().then((can) => current && setMayDelete(can));
+    return () => {
+      current = false;
+    };
+  }, []);
   const [removing, setRemoving] = useState(false);
   const [editing, setEditing] = useState(false);
   const [open, setOpen] = useState(false);
@@ -237,14 +247,14 @@ export function SourceCard({
             <DialogDescription className="nums">{summary}</DialogDescription>
           </DialogHeader>
           <div className="divide-y rounded-2xl bg-muted/60">
-            <Toggle
+            <ToggleRow
               id={`sync-${source.id}`}
               label={t("upload.source.autoSync")}
               hint={t(inApp() ? "upload.source.autoSyncHintApp" : "upload.source.autoSyncHint")}
               checked={source.autoSync}
               onChange={(v) => void setAutoSync(v)}
             />
-            <Toggle
+            <ToggleRow
               id={`media-${source.id}`}
               label={t("upload.source.mediaOnly")}
               hint={t("upload.source.mediaOnlyHint")}
@@ -266,14 +276,13 @@ export function SourceCard({
               title={t("upload.source.excludes")}
               onClick={leave(() => setEditing(true))}
             />
-            {/* The Android app may only read. */}
-            {androidShell() ? null : (
+            {mayDelete ? (
               <ListRow
                 icon={Eraser}
-                title={t("upload.source.freeSpace")}
+                title={t(androidShell() ? "free.titlePhone" : "upload.source.freeSpace")}
                 onClick={leave(() => onFreeSpace(source))}
               />
-            )}
+            ) : null}
             <ListRow
               icon={Trash2}
               title={t("upload.source.remove")}
@@ -312,39 +321,6 @@ export function SourceCard({
         }}
       />
       <ExcludesDialog source={source} open={editing} onOpenChange={setEditing} />
-    </div>
-  );
-}
-
-function Toggle({
-  id,
-  label,
-  hint,
-  checked,
-  onChange,
-}: {
-  id: string;
-  label: string;
-  hint: string;
-  checked: boolean;
-  onChange: (value: boolean) => void;
-}) {
-  return (
-    <div className="flex items-center gap-4 px-4 py-3">
-      <div className="grid min-w-0 flex-1 gap-0.5">
-        <Label htmlFor={id} className="text-[0.9375rem] font-medium md:text-sm">
-          {label}
-        </Label>
-        <p id={`${id}-hint`} className="text-[0.8125rem] text-pretty text-muted-foreground md:text-xs">
-          {hint}
-        </p>
-      </div>
-      <Switch
-        id={id}
-        checked={checked}
-        onCheckedChange={(v) => onChange(Boolean(v))}
-        aria-describedby={`${id}-hint`}
-      />
     </div>
   );
 }

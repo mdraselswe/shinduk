@@ -2,12 +2,15 @@ package com.shojashapta.shinduk
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.app.AlertDialog
 import android.content.ActivityNotFoundException
 import android.content.ClipData
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Process
 import android.provider.DocumentsContract
 import android.view.Gravity
 import android.view.View
@@ -37,6 +40,7 @@ class MainActivity : ComponentActivity() {
 
     private var folder: CompletableDeferred<Uri?>? = null
     private var power: CompletableDeferred<Boolean>? = null
+    private var deleting: CompletableDeferred<Boolean>? = null
     private var chosen: ValueCallback<Array<Uri>>? = null
 
     private val folderWindow = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) {
@@ -123,6 +127,7 @@ class MainActivity : ComponentActivity() {
     override fun onDestroy() {
         folder?.complete(null)
         power?.complete(false)
+        deleting?.complete(false)
         chosen?.onReceiveValue(null)
         page?.detach(this)
         super.onDestroy()
@@ -138,12 +143,43 @@ class MainActivity : ComponentActivity() {
         page?.view?.visibility = View.VISIBLE
     }
 
-    suspend fun pickFolder(): Uri? {
+    private suspend fun askForFolder(start: Uri): Uri? {
         folder?.complete(null)
         val result = CompletableDeferred<Uri?>()
         folder = result
-        folderWindow.launch(DocumentsContract.buildDocumentUri(STORAGE, "primary:DCIM"))
-        val picked = result.await()
+        folderWindow.launch(start)
+        return result.await()
+    }
+
+    /**
+     * May files in this folder be changed? `delete`: its name, when files are to
+     * be deleted; that is asked in a window of ours first. Android's own folder
+     * window then gives the right to write, for as long as this window lives.
+     */
+    suspend fun askToChange(tree: Uri, delete: String?): Boolean {
+        if (delete != null && !confirmDelete(delete)) return false
+        val write = Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+        val allowed = checkUriPermission(tree, Process.myPid(), Process.myUid(), write)
+        if (allowed == PackageManager.PERMISSION_GRANTED) return true
+        val start = DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree))
+        return askForFolder(start) == tree
+    }
+
+    private suspend fun confirmDelete(name: String): Boolean {
+        val result = CompletableDeferred<Boolean>()
+        deleting = result
+        AlertDialog.Builder(this)
+            .setTitle(getString(R.string.delete_title, name))
+            .setMessage(R.string.delete_body)
+            .setPositiveButton(R.string.allow) { _, _ -> result.complete(true) }
+            .setNegativeButton(android.R.string.cancel, null)
+            .setOnDismissListener { result.complete(false) }
+            .show()
+        return result.await()
+    }
+
+    suspend fun pickFolder(): Uri? {
+        val picked = askForFolder(DocumentsContract.buildDocumentUri(STORAGE, "primary:DCIM"))
         // Now there is something to say in a notification.
         if (picked != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             notifications.launch(Manifest.permission.POST_NOTIFICATIONS)

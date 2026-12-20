@@ -30,9 +30,9 @@ const ALLOWED = new Set([
   "background-sync",
 ]);
 
-/** A yes to deleting files in the folder of this name, until a time. The page knows only its name. */
+/** A yes to changing files in the folder of this name, until a time. The page knows only its name. */
 function insideAllowed(filePath, allowed) {
-  if (!allowed || Date.now() > allowed.until || typeof filePath !== "string") return false;
+  if (Date.now() > allowed.until || typeof filePath !== "string") return false;
   // A whole drive is called "D:" or "D:\\".
   if (/^[A-Za-z]:\\?$/.test(allowed.folder)) return filePath.startsWith(allowed.folder);
   return filePath.split(/[\\/]/).includes(allowed.folder);
@@ -41,16 +41,16 @@ function insideAllowed(filePath, allowed) {
 /**
  * Standing permissions. Reading a folder stays allowed between starts: the page
  * only ever holds a folder the person chose in the system's own folder window.
- * Changing files in it ("Free up space") is allowed only for a folder in `allowed`,
+ * Changing files in it ("Free up space", restoring) is allowed only for the folders in `allowed`,
  * after the person said yes in a window of ours. Saving a file is fine: the save
  * window leaves an empty file, so `isFresh` says yes to it and no to any file
  * that already holds something.
  */
-export function standingPermission(permission, details = {}, allowed = null, isFresh = () => false) {
+export function standingPermission(permission, details = {}, allowed = [], isFresh = () => false) {
   if (permission === "fileSystem")
     return (
       details.fileAccessType === "readable" ||
-      insideAllowed(details.filePath, allowed) ||
+      allowed.some((yes) => insideAllowed(details.filePath, yes)) ||
       (details.isDirectory === false && isFresh(details.filePath))
     );
   return ALLOWED.has(permission);

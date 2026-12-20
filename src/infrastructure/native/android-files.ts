@@ -18,6 +18,7 @@ function app(): AndroidShell {
 }
 
 const gone = (name: string) => new DOMException(`${name} is gone`, "NotFoundError");
+const wrongKind = (name: string) => new DOMException(`${name} is something else`, "TypeMismatchError");
 
 async function readRange(place: AndroidPlace, start: number, end: number): Promise<ArrayBuffer> {
   const out = new Uint8Array(end - start);
@@ -125,11 +126,11 @@ export async function inMemory(blob: Blob): Promise<Blob> {
 class AndroidFileHandle {
   readonly kind = "file";
   readonly name: string;
-  private listedAt = Date.now();
 
   constructor(
     private readonly tree: string,
     private entry: AndroidEntry,
+    private listedAt = Date.now(),
   ) {
     this.name = entry.name;
   }
@@ -145,6 +146,33 @@ class AndroidFileHandle {
   }
 }
 
+/** What a file being written is called meanwhile (Files.kt). A backup leaves these out. */
+const PART = ".shinduk.part";
+
+/** A file to be written: there is nothing of it on the phone until createWritable. */
+class AndroidNewFile {
+  readonly kind = "file";
+  constructor(
+    readonly name: string,
+    private readonly open: () => Promise<number>,
+    /** Told the new file's address. */
+    private readonly done: (uri: string) => Promise<void>,
+  ) {}
+
+  getFile(): Promise<File> {
+    return Promise.reject(gone(this.name));
+  }
+
+  async createWritable() {
+    const save = await this.open();
+    return {
+      write: (bytes: Uint8Array) => app().write(save, bytes),
+      close: async () => this.done((await app().call("saved", { save })) ?? ""),
+      abort: () => app().call("saved", { save, cancelled: true }),
+    };
+  }
+}
+
 /** What IndexedDB keeps of an AndroidFolder: its fields, without the methods. */
 interface StoredFolder {
   kind: "directory";
@@ -155,6 +183,8 @@ interface StoredFolder {
 
 export class AndroidFolder implements StoredFolder {
   readonly kind = "directory";
+  /** What is in it, as last listed. A # field: IndexedDB must not keep it. */
+  #listed: { at: number; entries: Promise<AndroidEntry[]> } | null = null;
 
   constructor(
     readonly tree: string,
@@ -162,29 +192,80 @@ export class AndroidFolder implements StoredFolder {
     readonly name: string,
   ) {}
 
-  private child(entry: AndroidEntry) {
+  private child(entry: AndroidEntry, listedAt?: number) {
     return entry.dir
       ? new AndroidFolder(this.tree, entry.doc, entry.name)
-      : new AndroidFileHandle(this.tree, entry);
+      : new AndroidFileHandle(this.tree, entry, listedAt);
   }
 
   async *values() {
     for (const entry of await app().call("list", { tree: this.tree, doc: this.doc })) yield this.child(entry);
   }
 
-  private async find(name: string, dir: boolean): Promise<AndroidEntry> {
-    const entries = await app().call("list", { tree: this.tree, doc: this.doc });
-    const found = entries.find((e) => e.name === name && e.dir === dir);
-    if (!found) throw gone(name);
-    return found;
+  /** Listed once for a while: looking up a thousand files mustn't list the folder a thousand times. */
+  private async lookUp(name: string): Promise<{ entry: AndroidEntry | undefined; at: number }> {
+    if (!this.#listed || Date.now() - this.#listed.at > FRESH_MS) {
+      const entries = app().call("list", { tree: this.tree, doc: this.doc });
+      this.#listed = { at: Date.now(), entries };
+      entries.catch(() => (this.#listed = null));
+    }
+    const { at, entries } = this.#listed;
+    return { entry: (await entries).find((e) => e.name === name), at };
   }
 
-  async getDirectoryHandle(name: string) {
-    return new AndroidFolder(this.tree, (await this.find(name, true)).doc, name);
+  async getDirectoryHandle(name: string, { create = false }: FileSystemGetDirectoryOptions = {}) {
+    let { entry } = await this.lookUp(name);
+    if (!entry && create) {
+      entry = await app().call("makeFolder", { tree: this.tree, doc: this.doc, name });
+      this.relist(null, entry);
+    }
+    if (!entry) throw gone(name);
+    if (!entry.dir) throw wrongKind(name);
+    return new AndroidFolder(this.tree, entry.doc, name);
   }
 
-  async getFileHandle(name: string) {
-    return new AndroidFileHandle(this.tree, await this.find(name, false));
+  async getFileHandle(name: string, { create = false }: FileSystemGetFileOptions = {}) {
+    const { entry, at } = await this.lookUp(name);
+    if (entry?.dir) throw wrongKind(name);
+    if (entry && (!create || entry.size > 0)) return new AndroidFileHandle(this.tree, entry, at);
+    if (!create) throw gone(name);
+    const place = { tree: this.tree, doc: this.doc };
+    return new AndroidNewFile(
+      name,
+      async () => {
+        // Left by a restore that was cut off.
+        const { entry: rest } = await this.lookUp(name + PART);
+        if (rest) await this.remove(rest);
+        return app().call("create", { ...place, name, ...(entry ? { replaces: entry.doc } : {}) });
+      },
+      async (uri) => {
+        const doc = decodeURIComponent(uri.slice(uri.lastIndexOf("/document/") + "/document/".length));
+        this.relist(entry?.doc ?? null, await app().call("stat", { tree: this.tree, doc }));
+      },
+    );
+  }
+
+  /** Deletes a file, never a folder. */
+  async removeEntry(name: string): Promise<void> {
+    const { entry } = await this.lookUp(name);
+    if (!entry) throw gone(name);
+    if (entry.dir) throw wrongKind(name);
+    await this.remove(entry);
+  }
+
+  private async remove({ doc, size, modified }: AndroidEntry) {
+    await app().call("delete", { tree: this.tree, doc, size, modified });
+    this.relist(doc, null);
+  }
+
+  /** Brings the last listing up to date with a change made here. */
+  private relist(without: string | null, added: AndroidEntry | null) {
+    const listed = this.#listed;
+    if (!listed) return;
+    listed.entries = listed.entries.then((entries) => [
+      ...entries.filter((e) => e.doc !== without),
+      ...(added ? [added] : []),
+    ]);
   }
 
   async queryPermission(): Promise<PermissionState> {
