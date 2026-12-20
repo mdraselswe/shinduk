@@ -56,6 +56,9 @@ export async function readBytes(file: Blob, start: number, end?: number): Promis
 const digest = async (data: BufferSource) =>
   toBase64Url(new Uint8Array(await globalThis.crypto.subtle.digest("SHA-256", data)));
 
+/** SHA-256 of bytes already in memory; the same text as fullHash gives. */
+export const bytesHash = digest;
+
 /** size + SHA-256(first 64 KiB ‖ last 64 KiB). */
 export async function quickFingerprint(file: Blob): Promise<string> {
   const head = await readBytes(file, 0, EDGE);
@@ -65,6 +68,56 @@ export async function quickFingerprint(file: Blob): Promise<string> {
   joined.set(head, 8);
   joined.set(tail, 8 + head.byteLength);
   return `${String(file.size)}:${await digest(joined)}`;
+}
+
+/** A hash that isn't finished: how far it got, and hash-wasm's own state there. */
+export interface HashState {
+  at: number;
+  state: Uint8Array;
+}
+
+/**
+ * SHA-256 of a big file from the very bytes that are sent, so it is read once
+ * (ADR 0008). Bytes come in order; those already counted (an upload that
+ * carries on) are skipped.
+ */
+export interface RunningHash {
+  add(start: number, bytes: Uint8Array): void;
+  state(): HashState;
+  /** The hash, once all `size` bytes went through. */
+  end(size: number): string;
+}
+
+/** Starts a running hash, or carries one on; null when the kept state no longer fits (a new version of hash-wasm). */
+export async function runningHash(from?: HashState): Promise<RunningHash | null> {
+  const { createSHA256 } = await import("hash-wasm");
+  const hasher = await createSHA256();
+  hasher.init();
+  let at = 0;
+  if (from) {
+    try {
+      hasher.load(from.state);
+      at = from.at;
+    } catch {
+      return null;
+    }
+  }
+  let done: string | undefined;
+  return {
+    add(start, bytes) {
+      if (start > at) throw new Error("hash-gap");
+      const end = start + bytes.byteLength;
+      if (end <= at) return;
+      hasher.update(start === at ? bytes : bytes.subarray(at - start));
+      at = end;
+    },
+    state: () => ({ at, state: hasher.save() }),
+    end(size) {
+      if (at !== size) throw new Error("hash-gap");
+      done ??= toBase64Url(hasher.digest("binary"));
+      return done;
+    },
+  };
 }
 
 /** Full SHA-256 of a file of any size, read in slices so memory stays flat. */

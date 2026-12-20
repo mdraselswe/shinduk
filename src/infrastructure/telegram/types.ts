@@ -100,14 +100,19 @@ export interface SendDocumentInput {
   fileName: string;
   fileSize: number;
   mime: string;
-  caption: string;
+  /** A function is asked once the file's bytes are sent: by then their hash is known. */
+  caption: string | (() => string);
   thumb?: Blob;
   /**
    * Lets a big file carry on where it was cut. `from` is the last checkpoint
    * kept; `save` gets a new one after every part. The caller must make sure the
-   * file is the same one, byte for byte.
+   * file is the same one, byte for byte. `read` gets the bytes as they are sent.
    */
-  resume?: { from: UploadCheckpoint | null; save: (checkpoint: UploadCheckpoint) => void };
+  resume?: {
+    from: UploadCheckpoint | null;
+    save: (checkpoint: UploadCheckpoint) => void;
+    read?: ((start: number, bytes: Uint8Array) => void) | undefined;
+  };
   onProgress?: (sent: number, total: number) => void;
   signal?: AbortSignal;
 }

@@ -2,17 +2,24 @@
 import "fake-indexeddb/auto";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type * as library from "@/features/library";
-import { libraryDb, META, setMeta, type QueueItem } from "@/features/library";
+import { libraryDb, META, parseCaption, setMeta, type QueueItem } from "@/features/library";
 import type { UploadCheckpoint } from "@/infrastructure/telegram";
 import { READ_PHASE_MS, resumeText, retryDelay, sameMedia, STALL_MS, uploadEngine } from "./engine";
-import { fullHash } from "./hashing";
+import { fullHash, quickFingerprint } from "./hashing";
+import { hashOffThread } from "./media-worker-client";
 import { SAFE_PIECE } from "./parts";
 import { holdFile } from "./picked";
 
 interface Sent {
   signal?: AbortSignal;
   fileName: string;
-  resume?: { from: unknown; save: (checkpoint: UploadCheckpoint) => void };
+  file: Blob;
+  caption: string | (() => string);
+  resume?: {
+    from: UploadCheckpoint | null;
+    save: (checkpoint: UploadCheckpoint) => void;
+    read?: (start: number, bytes: Uint8Array) => void;
+  };
 }
 const sendDocument = vi.fn<(input: Sent) => Promise<{ messageId: number }>>();
 const { deleteMessages, Expired } = vi.hoisted(() => ({
@@ -37,6 +44,7 @@ vi.mock("@/features/library", async (importOriginal) => ({
 const { readMediaInfo } = vi.hoisted(() => ({
   readMediaInfo: vi.fn<() => Promise<object>>(() => Promise.resolve({})),
 }));
+vi.mock("./media-worker-client", { spy: true });
 vi.mock("./media-info", () => ({ readMediaInfo }));
 vi.mock("./sources", () => ({
   fileFromSource: () => Promise.resolve(null),
@@ -95,6 +103,100 @@ afterEach(async () => {
   vi.useRealTimers();
   sendDocument.mockReset();
   deleteMessages.mockClear();
+});
+
+const MiB = 1024 * 1024;
+/** Big enough to be sent in numbered parts; its middle says which one it is. */
+function bigItem(name: string, middle: string, patch: Partial<QueueItem> = {}) {
+  const blob = new File([new Uint8Array(6 * MiB), middle, new Uint8Array(6 * MiB)], name, {
+    lastModified: 1,
+  });
+  return item(name, { blob, size: blob.size, ...patch });
+}
+
+/** Sends a file as the gateway does: the bytes in order from the checkpoint, then the caption. */
+async function sendParts({ file, caption, resume }: Sent, stopAt = Infinity) {
+  const partSize = MiB;
+  for (let n = resume?.from?.sentThrough ?? 0; n * partSize < file.size; n += 1) {
+    if (n === stopAt) throw new Error("FILE_ODD");
+    const start = n * partSize;
+    resume?.read?.(start, new Uint8Array(await file.slice(start, start + partSize).arrayBuffer()));
+    resume?.save({ fileId: "9", partSize, size: file.size, sentThrough: n + 1, at: Date.now() });
+  }
+  const text = typeof caption === "function" ? caption() : caption;
+  return { messageId: (message += 1), text };
+}
+
+describe("reading a file once", () => {
+  it("hashes a big new file from the bytes it sends", async () => {
+    const db = await openLibrary();
+    const texts: string[] = [];
+    sendDocument.mockImplementation(async (sent) => {
+      const { text, ...doc } = await sendParts(sent);
+      texts.push(text);
+      return doc;
+    });
+    const big = bigItem("new.mp4", "one");
+    await db.queue.put(big);
+    uploadEngine.kick();
+    await vi.waitFor(async () => expect((await states())["new.mp4"]).toBe("done"));
+    const hash = await fullHash(big.blob ?? new Blob());
+    expect((await db.files.toArray())[0]?.hash).toBe(hash);
+    expect(parseCaption(texts[0])?.h).toBe(hash);
+    expect(hashOffThread).not.toHaveBeenCalled();
+
+    // The same content again: found, not sent.
+    await db.queue.put({ ...big, id: "copy", path: "copy.mp4", name: "copy.mp4" });
+    uploadEngine.kick();
+    await vi.waitFor(async () => expect((await states()).copy).toBe("skipped"));
+    expect(sendDocument).toHaveBeenCalledTimes(1);
+    // Only its middle differs, which the quick fingerprint can't see: the whole file decides.
+    await db.queue.put(bigItem("other.mp4", "two"));
+    uploadEngine.kick();
+    await vi.waitFor(async () => expect((await states())["other.mp4"]).toBe("done"));
+    expect(sendDocument).toHaveBeenCalledTimes(2);
+  });
+
+  it("carries the hash on after a restart, and starts again when the file is another one", async () => {
+    const db = await openLibrary();
+    const big = bigItem("cut.mp4", "one");
+    sendDocument.mockImplementationOnce((sent) => sendParts(sent, 5));
+    sendDocument.mockImplementation(sendParts);
+    await db.queue.put(big);
+    uploadEngine.kick();
+    await vi.waitFor(async () => expect((await states())["cut.mp4"]).toBe("done"));
+    const from = sendDocument.mock.calls[1]?.[0].resume?.from;
+    expect(from?.sentThrough).toBeGreaterThan(0);
+    expect((await db.files.toArray())[0]?.hash).toBe(await fullHash(big.blob ?? new Blob()));
+
+    const half = {
+      hash: null,
+      quick: await quickFingerprint(big.blob ?? new Blob()),
+      id: "half",
+      limit: 1000 * MiB,
+      parts: [],
+      open: { fileId: "9", partSize: MiB, size: big.size, sentThrough: 3, at: Date.now() },
+      hashed: { at: 3 * MiB, state: new Uint8Array(3) },
+    };
+    const edited = bigItem("edited.mp4", "new", { resume: { ...half, modified: 5 } });
+    await db.files.clear();
+    await db.queue.put(edited);
+    uploadEngine.kick();
+    await vi.waitFor(async () => expect((await states())["edited.mp4"]).toBe("done"));
+    expect(sendDocument.mock.lastCall?.[0].resume?.from).toBeNull();
+    expect((await db.files.toArray())[0]?.hash).toBe(await fullHash(edited.blob ?? new Blob()));
+
+    // The same file, but a kept hash this version can't read: the file is read once more, the upload goes on.
+    await db.files.clear();
+    await db.queue.put(bigItem("old.mp4", "new", { resume: { ...half, modified: 1 } }));
+    uploadEngine.kick();
+    await vi.waitFor(async () => expect((await states())["old.mp4"]).toBe("done"));
+    expect(sendDocument.mock.lastCall?.[0].resume?.from?.sentThrough).toBe(3);
+    expect((await db.files.toArray())[0]).toMatchObject({
+      id: "half",
+      hash: await fullHash(edited.blob ?? new Blob()),
+    });
+  });
 });
 
 describe("upload engine", () => {

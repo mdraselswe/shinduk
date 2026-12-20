@@ -28,9 +28,9 @@ import {
   UploadExpiredError,
   type UploadCheckpoint,
 } from "@/infrastructure/telegram";
-import { inMemory } from "@/infrastructure/native";
+import { AndroidFile, inMemory } from "@/infrastructure/native";
 import { encryptBlob, encryptedSize } from "@/lib/crypto";
-import { quickFingerprint } from "./hashing";
+import { bytesHash, quickFingerprint, readBytes, runningHash, type RunningHash } from "./hashing";
 import { hashOffThread } from "./media-worker-client";
 import { readMediaInfo } from "./media-info";
 import { nextQueued } from "./next-item";
@@ -51,7 +51,9 @@ import { fileFromSource, folderPermission } from "./sources";
  * The upload queue (ADR 0008). Items live in IndexedDB, so a reload or a
  * crash never loses the plan; this engine works through them while the app is
  * open: hash → skip duplicates → read dates/thumbnail → (encrypt) → split →
- * send each part as a document → write the index entry.
+ * send each part as a document → write the index entry. A file is read once
+ * where that is possible: a small one is kept in memory, a big new one is
+ * hashed from the bytes as they are sent.
  */
 
 export interface ActiveUpload {
@@ -178,7 +180,7 @@ class UploadEngine {
   /** Telegram asked for a long wait: nothing is sent until then. */
   private floodHoldUntil = 0;
   private floodTimer: ReturnType<typeof setTimeout> | undefined;
-  /** Content (SHA-256) being uploaded right now; another file with it waits, then reuses that copy. */
+  /** Content (by quick fingerprint) being uploaded right now; another file with it waits, then reuses that copy. */
   private sending = new Map<string, Promise<void>>();
   private watching = false;
   private power: BatteryInfo | null = null;
@@ -369,16 +371,16 @@ class UploadEngine {
    * now (the same picture in two folders) waits for it, then finds it in the
    * library and reuses its Telegram copy instead of sending it again.
    */
-  private async claimContent(hash: string, signal: AbortSignal): Promise<() => void> {
-    for (let busy = this.sending.get(hash); busy; busy = this.sending.get(hash))
+  private async claimContent(quick: string, signal: AbortSignal): Promise<() => void> {
+    for (let busy = this.sending.get(quick); busy; busy = this.sending.get(quick))
       await raceAbort(busy, signal);
     let done = () => undefined as void;
     const promise = new Promise<void>((resolve) => {
       done = resolve;
     });
-    this.sending.set(hash, promise);
+    this.sending.set(quick, promise);
     return () => {
-      if (this.sending.get(hash) === promise) this.sending.delete(hash);
+      if (this.sending.get(quick) === promise) this.sending.delete(quick);
       done();
     };
   }
@@ -488,7 +490,7 @@ class UploadEngine {
       const source = await db.sources.get(item.sourceId);
       if (!source) throw new Error("source-missing");
       // The file picked in this session first: on iPhone the copy kept in browser storage can stop answering.
-      const file =
+      let file =
         heldFile(item.id) ??
         item.blob ??
         (source.kind === "folder" ? await fileFromSource(item.sourceId, item.path) : null);
@@ -498,15 +500,44 @@ class UploadEngine {
       if (!file) throw new Error(source.kind === "folder" ? "file-missing" : "repick");
 
       const quick = await step(quickFingerprint(file));
-      const hash = await step(hashOffThread(file, { signal }));
-      signal.throwIfAborted();
       if (source.kind !== "vault") {
         // Waiting for another copy to finish uploading is not a stuck read.
         clearTimeout(readTimer);
-        releaseContent = await this.claimContent(hash, signal);
+        releaseContent = await this.claimContent(quick, signal);
         readTimer = setTimeout(() => controller.abort(new ReadStallError()), READ_PHASE_MS);
       }
       this.checkFloodHold();
+
+      const premium = (await getMeta<boolean>(META.premium)) ?? false;
+      const kept = item.resume;
+      const sameAsKept = kept?.hash === null && kept.quick === quick && kept.modified === file.lastModified;
+      // Null: nothing in the library can be the same, so the hash is made while sending.
+      let hash: string | null;
+      let running: RunningHash | null = null;
+      if (file instanceof AndroidFile) {
+        // The phone hashes by itself, fast, and no bytes travel to the page for it.
+        hash = await step(hashOffThread(file, { signal }));
+      } else if (file.size <= RESUMABLE_FROM) {
+        const bytes = await step(readBytes(file, 0));
+        if (bytes.byteLength !== file.size) throw new Error("file-changed");
+        file = new File([bytes as Uint8Array<ArrayBuffer>], file.name, {
+          type: file.type,
+          lastModified: file.lastModified,
+        });
+        hash = await step(bytesHash(bytes as Uint8Array<ArrayBuffer>));
+      } else {
+        const whileSending =
+          source.kind !== "vault" &&
+          !kept?.hash &&
+          // The first pieces of a split file carry the hash too, long before the last one is read.
+          planParts(file.size, (sameAsKept ? kept.limit : null) ?? maxPartSize(premium)).length === 1 &&
+          !(sameAsKept && kept.open && !kept.hashed) &&
+          !(await maybeKnown(file.size, quick));
+        if (whileSending) running = await step(runningHash(sameAsKept ? kept.hashed : undefined));
+        hash = running ? null : await step(hashOffThread(file, { signal }));
+      }
+      signal.throwIfAborted();
+      const sameContent = (f: FileEntry | undefined) => hash !== null && f?.hash === hash;
 
       // Same path, same content: nothing to do.
       // A PC folder is matched by where its files are on the disk (a moved file keeps that in originPath).
@@ -520,7 +551,7 @@ class UploadEngine {
               .first();
       let path = item.path;
       let samePath = await atPath(path);
-      if (samePath?.hash === hash) {
+      if (samePath && sameContent(samePath)) {
         // Only its date on the disk changed: remember that, or every scan would read the whole file again.
         if (source.kind === "folder")
           await db.files.update(samePath.id, { modifiedAt: item.lastModified, size: file.size });
@@ -534,7 +565,7 @@ class UploadEngine {
         for (let n = 2; samePath; n += 1) {
           path = numberedPath(item.path, n);
           samePath = await atPath(path);
-          if (samePath?.hash === hash) break;
+          if (sameContent(samePath)) break;
         }
         if (samePath) {
           await db.queue.update(item.id, {
@@ -555,13 +586,16 @@ class UploadEngine {
       const mime = mimeOf(item.name, file.type);
       const now = Date.now();
       // Cut half-way last time: the same content carries on, anything else starts again.
-      let resume = source.kind !== "vault" && item.resume?.hash === hash ? item.resume : undefined;
-      const stale = resume ? undefined : item.resume;
+      let resume =
+        source.kind !== "vault" && kept && (kept.hash === null ? sameAsKept : kept.hash === hash)
+          ? { ...kept, hash }
+          : undefined;
+      const stale = resume ? undefined : kept;
       const id = resume?.id ?? crypto.randomUUID();
 
       // Same content elsewhere in the library: reuse its Telegram copy instead of uploading again.
       const twin =
-        source.kind === "vault"
+        source.kind === "vault" || hash === null
           ? undefined
           : await db.files
               .where("hash")
@@ -624,7 +658,6 @@ class UploadEngine {
       const chatId = (await getMeta<number>(META.libraryChatId)) ?? null;
       if (!chatId) throw new Error("library-missing");
       const topicId = await step(withTimeout(ensureSourceTopic(source), CALL_TIMEOUT_MS));
-      const premium = (await getMeta<boolean>(META.premium)) ?? false;
 
       const vault = source.kind === "vault" ? this.vault() : null;
       if (source.kind === "vault" && !vault) throw new Error("vault-locked");
@@ -633,7 +666,7 @@ class UploadEngine {
       const plain = planParts(file.size, limit);
       this.dropPieces(stale);
       // Vault files are encrypted afresh each time, so they can't carry on half-way.
-      if (!vault) resume ??= { hash, id, limit, parts: [] };
+      if (!vault) resume ??= { hash, quick, modified: file.lastModified, id, limit, parts: [] };
       const parts: RemotePart[] = [...(resume?.parts ?? [])];
       let uploadedBefore = parts.reduce((n, p) => n + p.size, 0);
       clearTimeout(readTimer);
@@ -644,6 +677,8 @@ class UploadEngine {
         dateStyle: "medium",
         timeZone: "Asia/Dhaka",
       }).format(effectiveDate({ takenAt: info.takenAt, modifiedAt: item.lastModified }));
+      const size = file.size;
+      const contentHash = () => hash ?? running?.end(size) ?? "";
       const storedName = vault ? await vault.encryptName(path) : path;
 
       for (const part of plain.slice(parts.length)) {
@@ -651,23 +686,24 @@ class UploadEngine {
         // Small files go out in one piece through Telegram's library, which needs a real Blob.
         const slice = vault || cut.size <= RESUMABLE_FROM ? await inMemory(cut) : cut;
         const body = vault ? encryptBlob(slice, vault.key) : slice;
-        const size = vault ? encryptedSize(part.size) : part.size;
+        const sentSize = vault ? encryptedSize(part.size) : part.size;
         const fileName = vault ? `${id}.${String(part.index + 1)}.shk` : partFileName(item.name, part);
-        const caption = buildCaption(
-          {
-            id,
-            src: item.sourceId,
-            p: storedName,
-            s: file.size,
-            m: item.lastModified,
-            ...(info.takenAt ? { t: info.takenAt } : {}),
-            // Vault captions carry no content hash: it would let anyone confirm a known file.
-            ...(vault ? {} : { h: hash }),
-            ...(part.count > 1 ? { pi: part.index, pc: part.count } : {}),
-            ...(vault ? { e: 1 as const } : {}),
-          },
-          displayDate,
-        );
+        const caption = () =>
+          buildCaption(
+            {
+              id,
+              src: item.sourceId,
+              p: storedName,
+              s: size,
+              m: item.lastModified,
+              ...(info.takenAt ? { t: info.takenAt } : {}),
+              // Vault captions carry no content hash: it would let anyone confirm a known file.
+              ...(vault ? {} : { h: contentHash() }),
+              ...(part.count > 1 ? { pi: part.index, pc: part.count } : {}),
+              ...(vault ? { e: 1 as const } : {}),
+            },
+            displayDate,
+          );
         let lastReported: number | null = null;
         let open = resume?.open ?? null;
         let savedAt = 0;
@@ -675,7 +711,7 @@ class UploadEngine {
           open = checkpoint;
           if (!resume || Date.now() - savedAt < CHECKPOINT_EVERY_MS) return;
           savedAt = Date.now();
-          resume = { ...resume, open: checkpoint };
+          resume = { ...resume, open: checkpoint, hashed: running?.state() };
           void db.queue.update(item.id, { resume }).catch(() => undefined);
         };
         const doc = await this.withRetry(
@@ -685,26 +721,28 @@ class UploadEngine {
               topicId,
               file: body,
               fileName,
-              fileSize: size,
+              fileSize: sentSize,
               mime: vault ? "application/octet-stream" : mime,
               caption,
               ...(part.index === 0 && info.thumb && !vault ? { thumb: info.thumb } : {}),
               signal: attemptSignal,
-              ...(vault ? {} : { resume: { from: open, save: keep } }),
+              ...(vault ? {} : { resume: { from: open, save: keep, read: running?.add } }),
               onProgress: (sent) => {
                 alive();
                 // The first report of an upload that carries on is what was there already, not speed.
                 const delta = lastReported === null ? (open ? 0 : sent) : sent - lastReported;
                 lastReported = sent;
                 if (delta > 0) this.sampleSpeed(delta);
-                this.trackActive(item.id, { done: uploadedBefore + Math.min(sent, size) });
+                this.trackActive(item.id, { done: uploadedBefore + Math.min(sent, sentSize) });
               },
             }),
           signal,
         );
-        parts.push({ chatId, messageId: doc.messageId, size });
-        uploadedBefore += size;
-        if (resume) resume = { ...resume, parts: [...parts], open: undefined };
+        parts.push({ chatId, messageId: doc.messageId, size: sentSize });
+        uploadedBefore += sentSize;
+        // Its hash is known by now, whichever way it was made.
+        if (resume)
+          resume = { ...resume, hash: contentHash(), parts: [...parts], open: undefined, hashed: undefined };
         await db.queue.update(item.id, { uploaded: uploadedBefore, resume, updatedAt: Date.now() });
       }
 
@@ -714,13 +752,13 @@ class UploadEngine {
         path: storedName,
         ...origin,
         name: vault ? await vault.encryptName(item.name) : placed.originPath ? baseName(path) : item.name,
-        size: file.size,
+        size,
         mime,
         kind,
         modifiedAt: item.lastModified,
         takenAt: info.takenAt,
         date: effectiveDate({ takenAt: info.takenAt, modifiedAt: item.lastModified }),
-        hash,
+        hash: contentHash(),
         quick,
         parts,
         vault: Boolean(vault),
@@ -784,6 +822,7 @@ class UploadEngine {
           resume: kept && {
             ...kept,
             open: undefined,
+            hashed: undefined,
             ...(kept.parts.length === 0 ? { limit: Math.min(kept.limit, SAFE_PIECE) } : {}),
           },
           updatedAt: Date.now(),
@@ -913,6 +952,22 @@ class StalledError extends Error {
     super("stalled");
     this.name = "StalledError";
   }
+}
+
+/**
+ * May the library have this content already? The same content always has the
+ * same quick fingerprint; entries rebuilt from captions don't know theirs.
+ */
+async function maybeKnown(size: number, quick: string): Promise<boolean> {
+  const { files } = libraryDb();
+  return Boolean(
+    (await files.where("quick").equals(quick).first()) ??
+    (await files
+      .where("size")
+      .equals(size)
+      .filter((f) => !f.quick)
+      .first()),
+  );
 }
 
 /** Settles with the promise, or rejects as soon as the signal aborts (a call that never answers). */

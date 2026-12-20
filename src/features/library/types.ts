@@ -79,9 +79,17 @@ export interface SourceHandle {
   handle: FileSystemDirectoryHandle;
 }
 
-/** A half-finished upload. Only good for the very same content (`hash`). */
+/**
+ * A half-finished upload. Only good for the very same content: the same `hash`,
+ * or, while the hash is still being made from the bytes sent, the same
+ * fingerprint and date.
+ */
 export interface UploadResume {
-  hash: string;
+  hash: string | null;
+  quick?: string;
+  modified?: number;
+  /** The unfinished hash, at or past the last part sent. */
+  hashed?: { at: number; state: Uint8Array } | undefined;
   /** The library id its captions already carry. */
   id: string;
   /** Size of the pieces it is split into; fixed once the first piece is sent. */
@@ -150,6 +158,11 @@ export interface IndexSnapshot {
   albums?: AlbumsSnapshot;
   /** People's names (older backups have none; left out while People is off). Never face descriptors. */
   people?: PeopleMarks;
+  /**
+   * Set when `files` has only what changed after this device's last whole
+   * backup (message `base`): `gone` files are no longer in its list.
+   */
+  changes?: { base: number; gone: string[] };
   /** Share links made on any device (older backups have none). Links to vault files stay on their device. */
   shares?: ShareEntry[];
 }

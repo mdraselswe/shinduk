@@ -43,6 +43,8 @@ export interface ResumableUpload {
   /** Parts on their way at once. */
   parallel: number;
   onCheckpoint: (checkpoint: UploadCheckpoint) => void;
+  /** Gets every part read, in order and before it is sent. */
+  onRead?: ((start: number, bytes: Uint8Array) => void) | undefined;
   onProgress?: (sent: number, total: number) => void;
   signal?: AbortSignal;
 }
@@ -63,6 +65,20 @@ export async function uploadResumable(options: ResumableUpload): Promise<{ fileI
   let sentBytes = Math.min(file.size, sentThrough * partSize);
   options.onProgress?.(sentBytes, file.size);
 
+  // One read at a time, in order; sending is what takes long and runs side by side.
+  let reading: Promise<unknown> = Promise.resolve();
+  const read = (start: number, end: number): Promise<Uint8Array> => {
+    const mine = reading.then(async () => {
+      const bytes = new Uint8Array(await file.slice(start, end).arrayBuffer());
+      if (bytes.byteLength !== end - start) throw new Error("file-changed");
+      signal?.throwIfAborted();
+      options.onRead?.(start, bytes);
+      return bytes;
+    });
+    reading = mine;
+    return mine;
+  };
+
   let failed = false;
   const lane = async () => {
     while (next < total && !failed) {
@@ -72,9 +88,7 @@ export async function uploadResumable(options: ResumableUpload): Promise<{ fileI
       const start = index * partSize;
       const end = Math.min(file.size, start + partSize);
       try {
-        const bytes = new Uint8Array(await file.slice(start, end).arrayBuffer());
-        if (bytes.byteLength !== end - start) throw new Error("file-changed");
-        await options.sendPart({ fileId, index, total, bytes });
+        await options.sendPart({ fileId, index, total, bytes: await read(start, end) });
       } catch (error) {
         failed = true;
         throw error;

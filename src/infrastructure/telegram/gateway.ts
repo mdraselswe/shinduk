@@ -37,6 +37,9 @@ const MESSAGE_CACHE = 400;
 /** Parts on their way per upload connection (as mtcute does). */
 const REQUESTS_PER_CONNECTION = 3;
 
+const captionOf = ({ caption }: Pick<SendDocumentInput, "caption">) =>
+  typeof caption === "function" ? caption() : caption;
+
 export function createGateway(options: GatewayOptions): TelegramGateway {
   let mtPromise: Promise<Mtcute> | null = null;
   let clientPromise: Promise<TelegramClient> | null = null;
@@ -183,6 +186,7 @@ export function createGateway(options: GatewayOptions): TelegramGateway {
       },
       parallel: pool * REQUESTS_PER_CONNECTION,
       onCheckpoint: input.resume.save,
+      onRead: input.resume.read,
       ...(input.onProgress ? { onProgress: input.onProgress } : {}),
       ...(input.signal ? { signal: input.signal } : {}),
     });
@@ -355,7 +359,7 @@ export function createGateway(options: GatewayOptions): TelegramGateway {
             InputMedia.document(uploaded, {
               fileName: input.fileName,
               fileMime: input.mime,
-              caption: input.caption,
+              caption: captionOf(input),
               ...(input.thumb ? { thumb: input.thumb } : {}),
             }),
             {
@@ -377,7 +381,7 @@ export function createGateway(options: GatewayOptions): TelegramGateway {
           fileName: input.fileName,
           fileMime: input.mime,
           fileSize: input.fileSize,
-          caption: input.caption,
+          caption: captionOf(input),
           ...(input.thumb ? { thumb: input.thumb } : {}),
         }),
         {
@@ -399,7 +403,7 @@ export function createGateway(options: GatewayOptions): TelegramGateway {
           fileName: input.fileName,
           fileMime: input.mime,
           fileSize: input.fileSize,
-          caption: input.caption,
+          caption: captionOf(input),
         }),
         {
           ...(input.onProgress ? { progressCallback: input.onProgress } : {}),

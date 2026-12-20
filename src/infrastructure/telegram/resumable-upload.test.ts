@@ -68,6 +68,26 @@ describe("uploadResumable", () => {
     expect(Buffer.compare(await tg.file(), new Uint8Array(await file.arrayBuffer()))).toBe(0);
   });
 
+  it("hands out every part it reads, in order, before sending it", async () => {
+    const file = bigFile(900 * KiB + 5);
+    const got: { start: number; bytes: Uint8Array }[] = [];
+    await uploadResumable({
+      file,
+      newFileId: () => "1",
+      from: null,
+      parallel: 4,
+      onCheckpoint: () => undefined,
+      onRead: (start, bytes) => got.push({ start, bytes }),
+      sendPart: ({ index }) => {
+        expect(got.length).toBeGreaterThan(index);
+        return new Promise((resolve) => setTimeout(resolve, 5 - (index % 5)));
+      },
+    });
+    expect(got.map((p) => p.start)).toEqual(got.map((_, i) => i * 128 * KiB));
+    const read = new Uint8Array(await new Blob(got.map((p) => p.bytes.slice())).arrayBuffer());
+    expect(Buffer.compare(read, new Uint8Array(await file.arrayBuffer()))).toBe(0);
+  });
+
   it("only remembers the unbroken run of parts when they finish out of order", async () => {
     const waiting = new Map<number, () => void>();
     const seen: number[] = [];
