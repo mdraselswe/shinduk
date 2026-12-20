@@ -1,7 +1,10 @@
 /* Service worker. Generated from scripts/sw.template.js by scripts/generate-assets.ts
-   (and, in static mode, scripts/postbuild.ts); do not edit public/sw.js or out/sw.js. */
+   (and, in static mode, scripts/service-worker.ts); do not edit public/sw.js or out/sw.js. */
 const VERSION = "__VERSION__";
+/** Every file of the offline copy: [address, hash of its content]. */
 const PRECACHE = __PRECACHE__;
+/** Big files few people need, [address, hash]: in the copy only from their first use on. */
+const KEPT_ON_USE = __KEPT_ON_USE__;
 /**
  * Paths that belong to one signed-in person (site.privatePaths, with and
  * without each locale prefix). They are never cached, so a shared device
@@ -18,13 +21,46 @@ const CACHE = `site-${VERSION}`;
 /** How long a page request may take before the cached copy is shown. */
 const NETWORK_TIMEOUT_MS = 3500;
 
+/** The start of a file's SHA-256, as long as the hashes in PRECACHE. */
+async function digest(response) {
+  const hash = await crypto.subtle.digest("SHA-256", await response.arrayBuffer());
+  return Array.from(new Uint8Array(hash, 0, 8), (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+/**
+ * Fills this version's copy. A file an earlier version has with the same
+ * content is taken from there, so an update downloads only what changed.
+ */
+async function fill() {
+  const names = (await caches.keys()).filter((k) => k.startsWith("site-"));
+  const copies = await Promise.all(names.map((k) => caches.open(k)));
+  const cache = await caches.open(CACHE);
+  const reuse = async (url, hash) => {
+    for (const copy of copies) {
+      const hit = await copy.match(url);
+      if (!hit || (await digest(hit.clone())) !== hash) continue;
+      await cache.put(url, hit);
+      return true;
+    }
+    return false;
+  };
+  const todo = [...PRECACHE];
+  const work = async () => {
+    for (let next = todo.pop(); next; next = todo.pop()) {
+      const [url, hash] = next;
+      if (await reuse(url, hash)) continue;
+      // Only build files have a new name for new content; for the rest, ask past the browser's cache.
+      const response = await fetch(url, { cache: url.startsWith("/_next/static/") ? "default" : "no-cache" });
+      if (!response.ok) throw new Error(`${url}: ${response.status}`);
+      await cache.put(url, response);
+    }
+  };
+  await Promise.all(Array.from({ length: 8 }, work));
+  await Promise.all(KEPT_ON_USE.map(([url, hash]) => reuse(url, hash)));
+}
+
 self.addEventListener("install", (event) => {
-  event.waitUntil(
-    caches
-      .open(CACHE)
-      .then((cache) => cache.addAll(PRECACHE))
-      .then(() => self.skipWaiting()),
-  );
+  event.waitUntil(fill().then(() => self.skipWaiting()));
 });
 
 self.addEventListener("activate", (event) => {

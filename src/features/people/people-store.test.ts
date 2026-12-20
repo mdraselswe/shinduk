@@ -20,6 +20,7 @@ import {
   forgetPeople,
   listPeople,
   mergePeople,
+  photosToLookAt,
   photosToNameFirst,
   regroupFaces,
   removeFace,
@@ -96,6 +97,32 @@ describe("people", () => {
     expect((await scanProgress()).faces).toBe(5);
     // …but shows up among the people seen in one photo.
     expect((await listPeople({ singles: true })).map((p) => p.files.map((f) => f.id))).toEqual([["p4"]]);
+  });
+
+  it("lists the photos still to look at, the newest first", async () => {
+    const db = library();
+    await db.files.bulkPut([
+      photo("p1"),
+      photo("p2"),
+      photo("p3"),
+      photo("p4", { kind: "video" }),
+      photo("p5", { vault: true }),
+      photo("p6", { trashedAt: 5 }),
+    ]);
+    expect(await photosToLookAt()).toEqual(["p3", "p2", "p1"]);
+    await saveFaces("p2", []);
+    expect(await photosToLookAt()).toEqual(["p3", "p1"]);
+
+    // Someone named on another device is in the oldest photo: that one goes first.
+    const mark = {
+      id: "x",
+      name: "Rina",
+      hidden: false,
+      updatedAt: 1,
+      faces: [{ fileId: "p1", box: [0, 0, 1, 1] }],
+    };
+    await setMeta(META.peopleMarks, { people: [mark] });
+    expect(await photosToLookAt()).toEqual(["p1", "p3"]);
   });
 
   it("looking at a photo again replaces its faces instead of counting them twice", async () => {

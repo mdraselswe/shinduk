@@ -6,10 +6,8 @@
  * 2. Moves the default locale to the root: out/bn/about/ → out/about/, so the
  *    default language has no URL prefix (server mode does this with a rewrite;
  *    docs/adr/0004-i18n-routing.md). Other languages stay in out/<locale>/.
- * 3. Writes out/sw.js that precaches every exported file, so the whole site
- *    works offline after the first visit. The cache version is a hash of the build.
+ * Then scripts/csp.ts and scripts/service-worker.ts finish the pages.
  */
-import { createHash } from "node:crypto";
 import {
   existsSync,
   readdirSync,
@@ -21,8 +19,8 @@ import {
   writeFileSync,
 } from "node:fs";
 import path from "node:path";
-import { features, site } from "../src/config/index.ts";
-import { DEFAULT_LOCALE, PREFIXED_LOCALES, privatePathVariants } from "../src/config/locale.ts";
+import { site } from "../src/config/index.ts";
+import { DEFAULT_LOCALE, PREFIXED_LOCALES } from "../src/config/locale.ts";
 
 const OUT = path.resolve("out");
 if (site.render !== "static" || !existsSync(OUT)) process.exit(0);
@@ -97,36 +95,4 @@ if (existsSync(defaultDir)) {
       "postbuild: could not rewrite the router payload of the default locale. Next.js may have changed its format; see docs/adr/0004-i18n-routing.md.",
     );
   }
-}
-
-if (features.pwa) {
-  const SKIP = new Set(["sw.js", "robots.txt", "sitemap.xml", "404.html", "_headers", "_redirects"]);
-  const SKIP_DIRS = ["404/", "_not-found/", "shots/", "models/"];
-  const files = (dir: string, base = ""): string[] =>
-    readdirSync(dir).flatMap((name) => {
-      const rel = base ? `${base}/${name}` : name;
-      const full = path.join(dir, name);
-      return statSync(full).isDirectory() ? files(full, rel) : [rel];
-    });
-  const all = files(OUT)
-    .filter((rel) => !SKIP.has(rel) && !SKIP_DIRS.some((d) => rel.startsWith(d)))
-    .sort();
-  const urlFor = (rel: string) =>
-    rel === "index.html"
-      ? "/"
-      : rel.endsWith("/index.html")
-        ? `/${rel.slice(0, -"index.html".length)}`
-        : `/${rel}`;
-
-  const hash = createHash("sha256");
-  for (const rel of all) hash.update(rel).update(readFileSync(path.join(OUT, rel)));
-  const version = hash.digest("hex").slice(0, 12);
-
-  const sw = readFileSync(path.resolve("scripts/sw.template.js"), "utf8")
-    .replace("__VERSION__", version)
-    .replace("__PRECACHE__", JSON.stringify(all.map(urlFor)))
-    .replace("__PRIVATE__", JSON.stringify(privatePathVariants()))
-    .replace("__SHELL_PRIVATE__", "true");
-  writeFileSync(path.join(OUT, "sw.js"), sw);
-  process.stdout.write(`postbuild: sw.js precaches ${all.length} files (version ${version})\n`);
 }

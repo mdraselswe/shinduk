@@ -141,6 +141,16 @@ test.describe("smoke", () => {
     }
   });
 
+  test("public pages arrive whole, without a placeholder that is swapped later", async ({ request }) => {
+    test.skip(site.render !== "static", "static export only");
+    for (const url of ["/", "/privacy/"]) {
+      const html = await (await request.get(url)).text();
+      expect(html, url).toContain("<h1");
+      // React puts content that arrives after its placeholder in <div hidden id="S:…">.
+      expect(html, url).not.toContain('id="S:');
+    }
+  });
+
   test("private paths are kept out of robots and the offline cache", async ({ request }) => {
     const [first] = site.privatePaths;
     test.skip(!first, "no private paths configured");

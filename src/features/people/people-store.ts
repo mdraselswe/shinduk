@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  eachRow,
   getMeta,
   libraryDb,
   markDirty,
@@ -303,6 +304,23 @@ export async function photosToNameFirst(): Promise<string[]> {
   return (await knownMarks())
     .filter((m) => !people.has(m.id))
     .flatMap((m) => m.faces.slice(0, 5).map((f) => f.fileId));
+}
+
+/** May faces be looked for in this file? */
+export const mayHaveFaces = (f: FileEntry): boolean => f.kind === "photo" && !f.vault && !f.trashedAt;
+
+/** The photos not looked at yet with this model: those named on another device first, then the newest. */
+export async function photosToLookAt(): Promise<string[]> {
+  const db = libraryDb();
+  const seen = new Set<string>();
+  for (const s of await db.faceScans.toArray()) if (s.version === FACE_MODEL_VERSION) seen.add(s.fileId);
+  const found: { id: string; date: number }[] = [];
+  await eachRow(db.files, (f) => {
+    if (mayHaveFaces(f) && !seen.has(f.id)) found.push({ id: f.id, date: f.date });
+  });
+  const named = new Set(await photosToNameFirst());
+  found.sort((a, b) => Number(named.has(b.id)) - Number(named.has(a.id)) || b.date - a.date);
+  return found.map((f) => f.id);
 }
 
 /** Names given before names were shared: one backup takes them to the other devices. */

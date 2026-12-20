@@ -10,7 +10,7 @@
   },
   "scripts": {
     "dev": "node scripts/generate-assets.ts && next dev",
-    "build": "node scripts/generate-assets.ts && next build && node scripts/postbuild.ts && node scripts/csp.ts",
+    "build": "node scripts/generate-assets.ts && next build && node scripts/postbuild.ts && node scripts/csp.ts && node scripts/service-worker.ts",
     "build:other": "node scripts/build-other.ts",
     "start": "node scripts/start.ts",
     "typecheck": "next typegen && tsc --noEmit",

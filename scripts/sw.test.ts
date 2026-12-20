@@ -1,0 +1,96 @@
+// @vitest-environment node
+import { createHash, webcrypto } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { runInNewContext } from "node:vm";
+import { beforeEach, describe, expect, it } from "vitest";
+
+/** The service worker's install step, run against a made-up site and cache storage. */
+const template = readFileSync("scripts/sw.template.js", "utf8");
+const hashOf = (body: string) => createHash("sha256").update(body).digest("hex").slice(0, 16);
+type Files = Record<string, string>;
+
+let storage: Map<string, Map<string, Response>>;
+let downloads: string[];
+
+const caches = {
+  keys: () => Promise.resolve([...storage.keys()]),
+  delete: (name: string) => Promise.resolve(storage.delete(name)),
+  open: (name: string) => {
+    const entries = storage.get(name) ?? new Map<string, Response>();
+    storage.set(name, entries);
+    return Promise.resolve({
+      match: (url: string) => Promise.resolve(entries.get(url)?.clone()),
+      put: (url: string, response: Response) => Promise.resolve(void entries.set(url, response)),
+    });
+  },
+};
+
+async function install(version: string, files: Files, onUse: Files = {}, served: Files = files) {
+  const list = (f: Files) => JSON.stringify(Object.entries(f).map(([url, body]) => [url, hashOf(body)]));
+  const code = template
+    .replace("__VERSION__", version)
+    .replace("__PRECACHE__", () => list(files))
+    .replace("__KEPT_ON_USE__", () => list(onUse))
+    .replace("__PRIVATE__", "[]")
+    .replace("__SHELL_PRIVATE__", "true");
+  const handlers = new Map<string, (event: { waitUntil: (job: Promise<unknown>) => void }) => void>();
+  const self = {
+    addEventListener: (type: string, handler: never) => handlers.set(type, handler),
+    skipWaiting: () => Promise.resolve(),
+    clients: { claim: () => Promise.resolve() },
+    location: { origin: "https://example.test" },
+  };
+  const fetch = (url: string) => {
+    downloads.push(url);
+    const body = served[url];
+    return Promise.resolve(new Response(body ?? "", { status: body === undefined ? 404 : 200 }));
+  };
+  runInNewContext(code, { self, caches, fetch, crypto: webcrypto, Uint8Array, URL, Response });
+  for (const step of ["install", "activate"]) {
+    const jobs: Promise<unknown>[] = [];
+    handlers.get(step)?.({ waitUntil: (job) => jobs.push(job) });
+    await Promise.all(jobs);
+  }
+}
+const saved = async (version: string, url: string) =>
+  storage.get(`site-${version}`)?.get(url)?.clone().text();
+
+describe("the service worker's offline copy", () => {
+  beforeEach(() => {
+    storage = new Map();
+    downloads = [];
+  });
+
+  it("downloads everything once, and only what changed in an update", async () => {
+    await install("1", { "/": "home 1", "/a.js": "a", "/b.js": "b" });
+    expect(downloads.sort()).toEqual(["/", "/a.js", "/b.js"]);
+    downloads = [];
+    await install("2", { "/": "home 2", "/a.js": "a", "/c.js": "c" });
+    expect(downloads.sort()).toEqual(["/", "/c.js"]);
+    expect([...storage.keys()]).toEqual(["site-2"]);
+    expect([...(storage.get("site-2")?.keys() ?? [])].sort()).toEqual(["/", "/a.js", "/c.js"]);
+    expect(await saved("2", "/")).toBe("home 2");
+  });
+
+  it("does not trust an old copy whose content is different", async () => {
+    await install("1", { "/": "home" });
+    storage.get("site-1")?.set("/", new Response("something else"));
+    await install("2", { "/": "home" });
+    expect(await saved("2", "/")).toBe("home");
+  });
+
+  it("keeps a big file once it was used, and never fetches it ahead", async () => {
+    await install("1", { "/": "home" }, { "/heic.js": "big" });
+    expect(downloads).toEqual(["/"]);
+    storage.get("site-1")?.set("/heic.js", new Response("big"));
+    await install("2", { "/": "home" }, { "/heic.js": "big" });
+    expect(await saved("2", "/heic.js")).toBe("big");
+    expect(downloads).toEqual(["/"]);
+  });
+
+  it("keeps the old copy when an update can't be completed", async () => {
+    await install("1", { "/": "home" });
+    await expect(install("2", { "/": "new", "/gone.js": "x" }, {}, { "/": "new" })).rejects.toThrow("404");
+    expect(await saved("1", "/")).toBe("home");
+  });
+});

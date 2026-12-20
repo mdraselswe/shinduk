@@ -16,6 +16,7 @@ import { features, site } from "../src/config/index.ts";
 import { DEFAULT_LOCALE, LOCALES, localeDir, localePath, privatePathVariants } from "../src/config/locale.ts";
 import { pageUrl, ROUTES, SITEMAP_ROUTES } from "../src/config/routes.ts";
 import { SECURITY_HEADERS } from "../src/config/security.ts";
+import { FACE_MODELS } from "../src/features/people/models.ts";
 import { toHexColor } from "./lib/color.ts";
 
 const PUBLIC = path.resolve("public");
@@ -77,6 +78,12 @@ write(
     NO_CACHE,
     "/manifest.webmanifest",
     NO_CACHE,
+    // Build files have their content's hash in the name: never asked for again.
+    "/_next/static/*",
+    "  Cache-Control: public, max-age=31536000, immutable",
+    // The landing page's pictures keep their names when they are made again.
+    "/shots/*",
+    "  Cache-Control: public, max-age=86400, stale-while-revalidate=604800",
     "",
   ].join("\n"),
 );
@@ -209,7 +216,8 @@ if (features.pwa) {
     "sw.js",
     template
       .replace("__VERSION__", `runtime-${Date.now()}`)
-      .replace("__PRECACHE__", JSON.stringify(["/"]))
+      .replace("__PRECACHE__", JSON.stringify([["/", ""]]))
+      .replace("__KEPT_ON_USE__", "[]")
       .replace("__PRIVATE__", JSON.stringify(privatePathVariants()))
       .replace("__SHELL_PRIVATE__", site.render === "static" ? "true" : "false"),
   );
@@ -223,14 +231,18 @@ process.stdout.write(
 );
 
 // People (face) models: served from this site, loaded only by people who use the People view.
-// Not precached by the service worker (scripts/postbuild.ts skips models/); the browser caches them.
+// Not precached by the service worker (scripts/service-worker.ts skips models/); the browser caches them.
 if (features.people) {
   const HUMAN = path.resolve("node_modules/@vladmandic/human");
   const MODELS = path.join(PUBLIC, "models", "human");
+  rmSync(MODELS, { recursive: true, force: true });
   mkdirSync(MODELS, { recursive: true });
   copyFileSync(path.join(HUMAN, "dist", "human.esm.js"), path.join(MODELS, "human.esm.js"));
-  for (const name of ["blazeface", "facemesh", "faceres"]) {
-    for (const ext of ["json", "bin"])
-      copyFileSync(path.join(HUMAN, "models", `${name}.${ext}`), path.join(MODELS, `${name}.${ext}`));
+  // ".weights", not ".bin": download managers (IDM) take over .bin files and hand the page an empty one.
+  for (const name of FACE_MODELS) {
+    const model = readFileSync(path.join(HUMAN, "models", `${name}.json`), "utf8");
+    if (!model.includes(`"${name}.bin"`)) throw new Error(`generate-assets: ${name}.json names no .bin file`);
+    writeFileSync(path.join(MODELS, `${name}.json`), model.replace(`"${name}.bin"`, `"${name}.weights"`));
+    copyFileSync(path.join(HUMAN, "models", `${name}.bin`), path.join(MODELS, `${name}.weights`));
   }
 }

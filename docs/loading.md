@@ -7,16 +7,17 @@ Goal: when data is slow, the page shows its own outline (a skeleton in exactly t
 A skeleton is the fallback, not the plan.
 
 - Pages without per-request data are prerendered (static mode, or Cache Components in server mode): they appear instantly with **no** skeleton.
+- **No `loading.tsx` in a static export.** Next then writes the skeleton into the page and the finished content below it, hidden, to be swapped in by a script: the landing page showed its title about 2 s later and the footer jumped (measured 2026-12-20).
 - Links prefetch: by the time you click, the next page is often ready.
 - Only the part that waits gets a skeleton: the vet list, not the page heading or the filter bar.
 
 ## The three pieces
 
-| Piece                               | Where                                                          | What it does                                                                                                                     |
-| ----------------------------------- | -------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
-| `<Skeleton>`                        | `components/ui/skeleton.tsx`                                   | Grey block that stays invisible for 150 ms (`--skeleton-delay`), then fades in and shimmers. Fast loads never flash.             |
-| `<SuspenseReveal fallback={…}>`     | `components/motion/suspense-reveal.tsx`                        | `<Suspense>` + `<ViewTransition>`: the skeleton fades out (`exit-fade`), the content fades in and rises (`enter-rise`) in place. |
-| `loading.tsx` + `PageShellSkeleton` | `app/[locale]/loading.tsx`, `components/layout/page-shell.tsx` | Whole-route fallback in the shape of `PageShell`; fades out as the page fades in.                                                |
+| Piece                               | Where                                                    | What it does                                                                                                                          |
+| ----------------------------------- | -------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| `<Skeleton>`                        | `components/ui/skeleton.tsx`                             | Grey block that stays invisible for 150 ms (`--skeleton-delay`), then fades in and shimmers. Fast loads never flash.                  |
+| `<SuspenseReveal fallback={…}>`     | `components/motion/suspense-reveal.tsx`                  | `<Suspense>` + `<ViewTransition>`: the skeleton fades out (`exit-fade`), the content fades in and rises (`enter-rise`) in place.      |
+| `loading.tsx` + `PageShellSkeleton` | a route's own folder, `components/layout/page-shell.tsx` | Whole-route fallback in the shape of `PageShell`; fades out as the page fades in. Only for routes that wait for data at request time. |
 
 ## Same shape, exactly
 

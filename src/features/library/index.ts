@@ -8,6 +8,6 @@ export * from "./merge";
 export * from "./paths";
 export * from "./people-marks";
 export * from "./read";
-export { useLive } from "./use-live";
+export { touches, useLive } from "./use-live";
 export type * from "./types";
 export { sourceLabel } from "./source-label";

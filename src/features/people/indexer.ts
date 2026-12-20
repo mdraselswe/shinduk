@@ -1,15 +1,17 @@
 "use client";
 
+import Dexie from "dexie";
 import { features } from "@/config";
 import { thumbnailBlob } from "@/features/files";
-import { getMeta, libraryDb, META, setMeta, type FileEntry } from "@/features/library";
+import { getMeta, libraryDb, META, setMeta, touches } from "@/features/library";
 import type { FacesRequest, FacesResponse, FoundFace } from "./faces.worker";
+import { MODELS_MISSING } from "./models";
 import {
   applyPeopleMarks,
-  FACE_MODEL_VERSION,
   GROUPING_VERSION,
+  mayHaveFaces,
   peopleEnabled,
-  photosToNameFirst,
+  photosToLookAt,
   regroupFaces,
   saveFaces,
   shareNamesOnce,
@@ -27,6 +29,12 @@ const PAUSE_MS = 400;
 const PAUSE_PHONE_MS = 1500;
 /** A thumbnail that takes longer than this (a stuck worker) is skipped for now. */
 const PHOTO_LIMIT_MS = 60_000;
+/** Open, the worker holds about 200 MB of graphics memory: it is closed when done, and after a pause this long. */
+const WORKER_REST_MS = 60_000;
+/** During a long look-through, newly added photos move to the front at most this often. */
+const LIST_AGAIN_MS = 5 * 60_000;
+/** Failures in a row before a long rest. */
+const MAX_FAILURES = 3;
 
 type Listener = () => void;
 const listeners = new Set<Listener>();
@@ -47,6 +55,7 @@ function set(patch: Partial<typeof state>) {
 }
 
 let worker: Worker | null = null;
+let usedAt = 0;
 let nextId = 1;
 const pending = new Map<number, { resolve: (faces: FoundFace[]) => void; reject: (error: Error) => void }>();
 
@@ -77,6 +86,7 @@ function stopWorker(reason: string) {
 
 function findFaces(image: Blob): Promise<FoundFace[]> {
   const w = getWorker();
+  usedAt = Date.now();
   const id = nextId++;
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => stopWorker("timeout"), PHOTO_LIMIT_MS);
@@ -117,22 +127,6 @@ function mayRun(busy: () => boolean): boolean {
   );
 }
 
-/** The next photos to look at: not looked at yet with this model (nor skipped). Those named on another device first, then the newest. */
-async function nextPhotos(limit: number, skip: ReadonlySet<string>) {
-  const db = libraryDb();
-  const seen = new Set<string>();
-  await db.faceScans.each((s) => {
-    if (s.version === FACE_MODEL_VERSION) seen.add(s.fileId);
-  });
-  const wanted = (f: FileEntry) =>
-    f.kind === "photo" && !f.vault && !f.trashedAt && !seen.has(f.id) && !skip.has(f.id);
-  const first = (await db.files.bulkGet([...new Set(await photosToNameFirst())])).filter(
-    (f) => f !== undefined && wanted(f),
-  );
-  if (first.length) return first.filter((f) => f !== undefined).slice(0, limit);
-  return db.files.orderBy("date").reverse().filter(wanted).limit(limit).toArray();
-}
-
 /**
  * Starts the look-through loop. `busy` says when to hold back (uploads
  * running). Returns a stop function.
@@ -142,6 +136,27 @@ export function startPeopleIndexer(busy: () => boolean): () => void {
   let failures = 0;
   // Photos that failed in this session wait until the next one, so one bad picture never blocks the rest.
   const skip = new Set<string>();
+
+  // The list is made once and worked through. Reading the whole library again
+  // is only worth it after something in it changed.
+  let todo: string[] = [];
+  let listedAt = 0;
+  let changed = true;
+  let newFiles = false;
+  const onChange = (parts: Record<string, unknown>) => {
+    if (touches(parts, ["files"])) newFiles = true;
+    if (newFiles || touches(parts, ["faceScans"])) changed = true;
+  };
+  Dexie.on("storagemutated", onChange);
+  const list = async (namesChanged: boolean) => {
+    const stale = namesChanged || (newFiles && Date.now() - listedAt > LIST_AGAIN_MS);
+    if (todo.length > 0 ? !stale : !changed) return;
+    changed = false;
+    newFiles = false;
+    todo = (await photosToLookAt()).filter((id) => !skip.has(id));
+    listedAt = Date.now();
+  };
+
   const loop = async () => {
     // Let the app open and settle first: loading the face models is the heaviest moment.
     await sleep(START_DELAY_MS);
@@ -156,21 +171,35 @@ export function startPeopleIndexer(busy: () => boolean): () => void {
     while (!stopped) {
       if (!mayRun(busy)) {
         set({ running: false });
+        if (Date.now() - usedAt > WORKER_REST_MS) stopWorker("resting");
         await sleep(5000);
         continue;
       }
       // Names from other devices first, then new photos.
       await shareNamesOnce().catch(() => undefined);
-      await applyPeopleMarks().catch((error: unknown) => console.warn("People's names:", error));
-      const photos = await nextPhotos(BATCH, skip).catch(() => []);
-      if (photos.length === 0) {
+      const named = await applyPeopleMarks().catch((error: unknown) => {
+        console.warn("People's names:", error);
+        return false;
+      });
+      await list(named).catch((error: unknown) => {
+        changed = true;
+        console.warn("People's photos:", error);
+      });
+      if (todo.length === 0) {
         set({ running: false });
+        stopWorker("done");
         await sleep(30_000);
         continue;
       }
       set({ running: true, error: null });
+      const photos = await libraryDb()
+        .files.bulkGet(todo.slice(0, BATCH))
+        .catch(() => []);
       for (const photo of photos) {
         if (stopped || !mayRun(busy)) break;
+        todo.shift();
+        // Moved to the trash or the vault since the list was made.
+        if (!photo || !mayHaveFaces(photo)) continue;
         // No thumbnail yet (offline, Telegram slow): try this photo again next time.
         const image = await withLimit(thumbnailBlob(photo), THUMB_LIMIT_MS).catch(() => null);
         if (!image) {
@@ -181,12 +210,20 @@ export function startPeopleIndexer(busy: () => boolean): () => void {
           await saveFaces(photo.id, await findFaces(image));
           failures = 0;
         } catch (error) {
-          failures += 1;
-          skip.add(photo.id);
-          set({ error: error instanceof Error ? error.message : String(error) });
-          // The models can't load here (old browser, no memory): try again much later.
-          if (failures >= 3) {
+          const message = error instanceof Error ? error.message : String(error);
+          set({ error: message });
+          if (message === MODELS_MISSING) {
+            // Not this photo's fault, and every other one would fail too.
+            todo.unshift(photo.id);
+            failures = MAX_FAILURES;
+          } else {
+            failures += 1;
+            skip.add(photo.id);
+          }
+          // The models can't load here (offline, old browser, no memory): try again much later.
+          if (failures >= MAX_FAILURES) {
             set({ running: false });
+            stopWorker("failed");
             await sleep(10 * 60_000);
             failures = 0;
             break;
@@ -199,6 +236,7 @@ export function startPeopleIndexer(busy: () => boolean): () => void {
   void loop();
   return () => {
     stopped = true;
+    Dexie.on.storagemutated.unsubscribe(onChange);
     stopWorker("stopped");
     set({ running: false });
   };

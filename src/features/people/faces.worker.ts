@@ -1,4 +1,5 @@
 import type { Config, Human } from "@vladmandic/human";
+import { FACE_MODELS, MODELS_MISSING } from "./models";
 
 /**
  * The faces worker: finds faces in a photo thumbnail and describes each one
@@ -68,16 +69,17 @@ async function start(): Promise<Human> {
   const mod = (await import(/* turbopackIgnore: true */ /* webpackIgnore: true */ url)) as {
     Human: new (config: Partial<Config>) => Human;
   };
-  try {
-    const h = new mod.Human(config("webgl"));
+  const open = async (backend: "webgl" | "cpu") => {
+    const h = new mod.Human(config(backend));
     await h.load();
     return h;
-  } catch {
-    // No WebGL in workers here: slower, but it works.
-    const h = new mod.Human(config("cpu"));
-    await h.load();
-    return h;
-  }
+  };
+  // No WebGL in workers here: the CPU is slower, but it works.
+  const h = await open("webgl").catch(() => open("cpu"));
+  // load() only logs a model that did not arrive, and detect() would then wait forever.
+  const loaded = new Set(h.models.stats().modelStats.flatMap((m) => (m.loaded ? [m.name] : [])));
+  if (!FACE_MODELS.every((name) => loaded.has(name))) throw new Error(MODELS_MISSING);
+  return h;
 }
 
 async function faces(blob: Blob): Promise<FoundFace[]> {
