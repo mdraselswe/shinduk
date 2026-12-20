@@ -18,3 +18,6 @@ export { BackupStatus, BackupStatusSkeleton, type BackupHealth } from "./compone
 export { BackupPrefs } from "./components/backup-prefs";
 export { useUploadPrefs } from "./upload-prefs";
 export { takeSharedFiles } from "./inbox";
+export { filesStillHere, sendAgain } from "./send-again";
+export { runningHash } from "./hashing";
+export { hashOffThread } from "./media-worker-client";

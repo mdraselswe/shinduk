@@ -3,6 +3,7 @@ import {
   kindOf,
   libraryDb,
   logActivity,
+  lostIds,
   markDirty,
   type QueueItem,
   type Source,
@@ -638,6 +639,8 @@ export async function queuePicked(
   );
   options.onProgress?.(total, total);
 
+  // A file whose copy on Telegram is gone is wanted again.
+  const lost = await lostIds();
   // Vault files are never matched with plain ones (their copies are encrypted).
   const readable = picked.filter((p) => p.quick);
   const known = new Set<string>();
@@ -647,19 +650,19 @@ export async function queuePicked(
       .where("quick")
       .anyOf(quicks.slice(i, i + 500))
       .each((f) => {
-        if (!f.trashedAt && f.vault === vault) known.add(f.quick);
+        if (!f.trashedAt && f.vault === vault && !lost.has(f.id)) known.add(f.quick);
       });
   }
   const waiting = new Map<string, QueueItem>();
   // Files lost when the app closed, by name: the iPhone's picker may hand back
   // a fresh copy (converted again) whose bytes, and so fingerprint, differ.
-  const lost = new Map<string, QueueItem>();
+  const dropped = new Map<string, QueueItem>();
   await db.queue
     .where("sourceId")
     .equals(sourceId)
     .each((q) => {
       if (q.quick && q.state !== "done" && q.state !== "skipped") waiting.set(q.quick, q);
-      if (q.state === "failed" && (q.error === "repick" || q.error === "unreadable")) lost.set(q.name, q);
+      if (q.state === "failed" && (q.error === "repick" || q.error === "unreadable")) dropped.set(q.name, q);
     });
 
   const now = Date.now();
@@ -681,9 +684,9 @@ export async function queuePicked(
       result.queued += 1;
       continue;
     }
-    const same = lost.get(file.name);
+    const same = dropped.get(file.name);
     if (same && same.state === "failed") {
-      lost.delete(file.name);
+      dropped.delete(file.name);
       holdFile(same.id, file);
       await db.queue.update(same.id, {
         state: "queued",

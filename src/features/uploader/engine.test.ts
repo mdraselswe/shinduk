@@ -410,6 +410,37 @@ describe("upload engine", () => {
     expect((await db.files.get("moved"))?.trashedAt).toBeTruthy();
   });
 
+  it("sends a file again whose copy on Telegram is gone, in its old place", async () => {
+    const db = await openLibrary();
+    sendDocument.mockImplementation(uploaded);
+    await db.queue.put(item("a.jpg"));
+    uploadEngine.kick();
+    await vi.waitFor(async () => expect(await states()).toEqual({ "a.jpg": "done" }));
+    const [first] = await db.files.toArray();
+    if (!first) throw new Error("not uploaded");
+    await db.files.update(first.id, { favorite: true });
+    await db.files.put({ ...first, id: "twin", path: "other/a.jpg" });
+
+    // In the library and fine: skipped. Found missing: sent, and its twin gets the new copy too.
+    await db.queue.put(item("a.jpg", { id: "again" }));
+    uploadEngine.kick();
+    await vi.waitFor(async () => expect((await states()).again).toBe("skipped"));
+    expect(sendDocument).toHaveBeenCalledTimes(1);
+    await setMeta(META.lostFiles, [first.id, "twin"]);
+    await db.queue.put(item("a.jpg", { id: "lost" }));
+    uploadEngine.kick();
+    await vi.waitFor(async () => expect((await states()).lost).toBe("done"));
+    expect(sendDocument).toHaveBeenCalledTimes(2);
+    const files = await db.files.toArray();
+    expect(files.map((f) => [f.path, f.favorite]).sort()).toEqual([
+      ["a.jpg", true],
+      ["other/a.jpg", false],
+    ]);
+    expect(new Set(files.map((f) => f.parts[0]?.messageId))).toEqual(new Set([message]));
+    expect(files.map((f) => f.id)).not.toContain(first.id);
+    expect(files.find((f) => f.path === "a.jpg")?.id).toBe((await db.queue.get("lost"))?.fileId);
+  });
+
   it("never gives up on a file because the connection is bad", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"] });
     const db = await openLibrary();

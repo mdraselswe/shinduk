@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect } from "react";
-import { useLive } from "@/features/library";
+import { lostFiles, useLive } from "@/features/library";
 import { HOLD_TEXT, resumeText, useUploadEngine, useUploadPrefs } from "@/features/uploader";
 import { useFormatter, useLocale, useT } from "@/i18n/client";
 import { androidShell, desktopShell } from "@/infrastructure/native";
@@ -19,6 +19,8 @@ export function ShellStatus() {
     throttleMs: 2000,
   });
 
+  const { data: lost } = useLive("shell-lost", async () => (await lostFiles()).length, 0);
+
   const toSend = q.pending > q.blocked && !engine.paused;
   const uploading = toSend && !engine.holding;
   // The Android app goes on by itself once there is Wi-Fi or a charger, also with its window closed.
@@ -28,7 +30,9 @@ export function ShellStatus() {
     : q.pending === 0
       ? q.failed > 0
         ? t("status.failed", { count: q.failed })
-        : t("status.ok")
+        : lost > 0
+          ? t("check.lost", { count: lost })
+          : t("status.ok")
       : engine.paused
         ? t("status.paused")
         : engine.holding === "telegram"

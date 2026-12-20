@@ -6,9 +6,11 @@ import type { ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { ButtonLink } from "@/components/ui/button-link";
 import { Skeleton } from "@/components/ui/skeleton";
-import { useLive, type Source } from "@/features/library";
+import { ROUTES } from "@/config/routes";
+import { lostFiles, useLive, type Source } from "@/features/library";
 import { useRelativeTime } from "@/hooks/use-relative-time";
-import { useFormatter, useT } from "@/i18n/client";
+import { useFormatter, useLocale, useT } from "@/i18n/client";
+import { localeHref } from "@/lib/locale-href";
 import { cn } from "@/lib/utils";
 import { HOLD_TEXT, resumeText, uploadEngine, type QueueHold } from "../engine";
 import { countWaitingForAccess } from "../overview";
@@ -28,6 +30,7 @@ export type StatusIssue =
   | { kind: "permission"; label: string }
   | { kind: "stale"; label: string; since: number }
   | { kind: "failed"; count: number }
+  | { kind: "lost"; count: number }
   | { kind: "holding"; reason: QueueHold }
   | { kind: "paused" };
 
@@ -36,6 +39,8 @@ export function statusIssues(input: {
   sources: readonly Pick<Source, "label" | "kind" | "autoSync" | "lastScanAt">[];
   needsPermission: ReadonlySet<string>;
   failed: number;
+  /** Files a backup check found missing on Telegram. */
+  lost?: number;
   holding: QueueHold | null;
   paused: boolean;
   now: number;
@@ -43,6 +48,7 @@ export function statusIssues(input: {
   const issues: StatusIssue[] = [];
   for (const label of input.needsPermission) issues.push({ kind: "permission", label });
   if (input.failed > 0) issues.push({ kind: "failed", count: input.failed });
+  if (input.lost) issues.push({ kind: "lost", count: input.lost });
   if (input.paused) issues.push({ kind: "paused" });
   else if (input.holding) issues.push({ kind: "holding", reason: input.holding });
   for (const s of input.sources) {
@@ -72,6 +78,7 @@ export function BackupStatus({
   const t = useT();
   const fmt = useFormatter();
   const ago = useRelativeTime();
+  const locale = useLocale();
   const engine = useUploadEngine();
   const folderIds = sources
     .filter((s) => s.kind === "folder")
@@ -94,12 +101,14 @@ export function BackupStatus({
     { tables: ["sources", "handles", "queue"], throttleMs: 2000 },
   );
   const { missing: needsPermission, now } = checked;
+  const { data: lost } = useLive("status-lost", async () => (await lostFiles()).length, 0, { keep: true });
 
   if (sources.length === 0) return null;
   const issues = statusIssues({
     sources,
     needsPermission,
     failed: health.failed,
+    lost,
     holding: engine.holding,
     paused: engine.paused,
     now,
@@ -115,11 +124,13 @@ export function BackupStatus({
         ? t("status.stale", { name: issue.label, when: ago(issue.since) })
         : issue.kind === "failed"
           ? t("status.failed", { count: issue.count })
-          : issue.kind === "paused"
-            ? t("status.paused")
-            : issue.reason === "telegram"
-              ? t("dock.waitTelegram", { time: resumeText(engine.resumeAt, fmt) })
-              : t(HOLD_TEXT[issue.reason]);
+          : issue.kind === "lost"
+            ? t("check.lost", { count: issue.count })
+            : issue.kind === "paused"
+              ? t("status.paused")
+              : issue.reason === "telegram"
+                ? t("dock.waitTelegram", { time: resumeText(engine.resumeAt, fmt) })
+                : t(HOLD_TEXT[issue.reason]);
   // One short problem is the headline itself; several, or a long one, get a list.
   const [first] = issues;
   const only =
@@ -137,6 +148,10 @@ export function BackupStatus({
         <RotateCcw aria-hidden="true" />
         {t("upload.retry")}
       </Button>
+    ) : issue.kind === "lost" ? (
+      <ButtonLink size={only ? "default" : "sm"} href={localeHref(locale, ROUTES.settings)}>
+        {t("check.see")}
+      </ButtonLink>
     ) : issue.kind === "paused" ? (
       <Button size={only ? "default" : "sm"} onClick={() => uploadEngine.resume()}>
         {t("upload.resume")}

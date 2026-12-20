@@ -13,7 +13,10 @@ import {
   getMeta,
   setMeta,
   mimeOf,
+  lostIds,
+  replaceLost,
   type FileEntry,
+  type NewCopy,
   type QueueItem,
   type RemotePart,
   type Source,
@@ -539,6 +542,9 @@ class UploadEngine {
       }
       signal.throwIfAborted();
       const sameContent = (f: FileEntry | undefined) => hash !== null && f?.hash === hash;
+      // Found missing on Telegram by a backup check: being in the library doesn't count for these.
+      const lost = await lostIds();
+      const safe = (f: FileEntry | undefined) => f !== undefined && !lost.has(f.id);
 
       // Same path, same content: nothing to do.
       // A PC folder is matched by where its files are on the disk (a moved file keeps that in originPath).
@@ -552,7 +558,7 @@ class UploadEngine {
               .first();
       let path = item.path;
       let samePath = await atPath(path);
-      if (samePath && sameContent(samePath)) {
+      if (samePath && sameContent(samePath) && safe(samePath)) {
         // Only its date on the disk changed: remember that, or every scan would read the whole file again.
         if (source.kind === "folder")
           await db.files.update(samePath.id, { modifiedAt: item.lastModified, size: file.size });
@@ -562,13 +568,13 @@ class UploadEngine {
       }
       // In a folder, a new file at the same path is a new version of it. Phone picks
       // often reuse names (image.jpg) for different photos: keep both.
-      if (samePath && source.kind !== "folder") {
+      if (samePath && source.kind !== "folder" && !sameContent(samePath)) {
         for (let n = 2; samePath; n += 1) {
           path = numberedPath(item.path, n);
           samePath = await atPath(path);
           if (sameContent(samePath)) break;
         }
-        if (samePath) {
+        if (samePath && safe(samePath)) {
           await db.queue.update(item.id, {
             state: "skipped",
             skipReason: "unchanged",
@@ -601,8 +607,29 @@ class UploadEngine {
           : await db.files
               .where("hash")
               .equals(hash)
-              .filter((f) => !f.vault && !f.trashedAt)
+              .filter((f) => !f.vault && !f.trashedAt && safe(f))
               .first();
+      /** Lost files with this content: they get the new copy too. */
+      const lostTwins = async (content: string) =>
+        lost.size && source.kind !== "vault"
+          ? (await db.files.where("hash").equals(content).toArray()).filter(
+              (f) => lost.has(f.id) && !f.vault && !f.trashedAt,
+            )
+          : [];
+      if (twin && samePath && sameContent(samePath)) {
+        // Lost here, but there is another copy of the same thing.
+        await replaceLost([samePath], { ...copyOf(twin), uploadedAt: now });
+        await db.queue.update(item.id, {
+          state: "skipped",
+          skipReason: "duplicate",
+          blob: undefined,
+          resume: undefined,
+          updatedAt: now,
+        });
+        this.dropPieces(item.resume);
+        releaseFile(item.id);
+        return;
+      }
       if (twin) {
         await db.files.add({
           ...twin,
@@ -642,7 +669,7 @@ class UploadEngine {
         // The same picture has the same name (sameMedia), so only those are compared.
         const named = await db.files.where("name").equalsIgnoreCase(item.name).toArray();
         const again = named.find(
-          (f) => f.sourceId === item.sourceId && !f.trashedAt && !f.vault && sameMedia(facts, f),
+          (f) => f.sourceId === item.sourceId && !f.trashedAt && !f.vault && safe(f) && sameMedia(facts, f),
         );
         if (again) {
           await db.queue.update(item.id, {
@@ -772,9 +799,15 @@ class UploadEngine {
         // Vault files keep nothing readable, not even a colour.
         ...(info.tint && !vault ? { tint: info.tint } : {}),
       };
+      // Those first whose messages carry this id: the file at this very place, if it was lost.
+      const twins = (await lostTwins(entry.hash ?? "")).sort(
+        (a, b) => Number(b.id === samePath?.id) - Number(a.id === samePath?.id),
+      );
+      const mended = samePath !== undefined && twins[0]?.id === samePath.id;
+      await replaceLost(twins, copyOf(entry), mended ? id : undefined);
       await db.transaction("rw", [db.files, db.queue, db.thumbs], async () => {
-        await db.files.add(entry);
-        if (samePath) {
+        if (!mended) await db.files.add(entry);
+        if (samePath && !mended) {
           const at = Date.now();
           await db.files.update(samePath.id, { trashedAt: at, changedAt: at });
         }
@@ -932,6 +965,14 @@ class UploadEngine {
     this.wakeLock = null;
   }
 }
+
+const copyOf = ({ size, hash, quick, parts, uploadedAt }: FileEntry): NewCopy => ({
+  size,
+  hash,
+  quick,
+  parts,
+  uploadedAt,
+});
 
 /** Telegram holds the whole queue until `until` (ms). */
 class FloodHoldError extends Error {

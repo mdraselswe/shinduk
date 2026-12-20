@@ -135,6 +135,10 @@ export const META = {
   peopleMarksNew: "peopleMarksNew",
   /** This device's names were put in a backup once (names given before they were shared). */
   peopleShared: "peopleShared",
+  /** When this device last looked whether everything is still on Telegram (src/features/backup-check). */
+  backupCheck: "backupCheck",
+  /** Files that look found missing there (ids). */
+  lostFiles: "lostFiles",
   /** The parts of the index this device's last backup had (INDEX_PARTS). */
   indexParts: "indexParts",
 } as const;

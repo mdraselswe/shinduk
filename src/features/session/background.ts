@@ -1,5 +1,6 @@
 "use client";
 
+import { startBackupCheck } from "@/features/backup-check";
 import { listenForRangeRequests, syncCaptions } from "@/features/files";
 import { backupIndex, getMeta, libraryDb, META, syncFromOtherDevices } from "@/features/library";
 import { startPeopleIndexer } from "@/features/people";
@@ -128,6 +129,14 @@ export function startBackground(): () => void {
 
   // People: look through photo thumbnails for faces while nothing is uploading.
   stops.push(startPeopleIndexer(() => uploadEngine.getSnapshot().active.length > 0));
+
+  // Once a week: is everything still on Telegram? Not while files go up or Telegram asked for a pause.
+  stops.push(
+    startBackupCheck(() => {
+      const { active, holding } = uploadEngine.getSnapshot();
+      return active.length > 0 || holding !== null;
+    }),
+  );
 
   // Folders that keep in sync: changes on the disk go into the upload queue by themselves.
   stops.push(startFolderSync());

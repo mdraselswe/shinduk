@@ -1,5 +1,6 @@
 "use client";
 
+import { BackupCheck } from "@/features/backup-check";
 import { PeopleSettings } from "@/features/people";
 import { DatabaseBackup, Eraser, Loader2, LogOut, RefreshCw, ShieldCheck, Ticket } from "lucide-react";
 import type { Route } from "next";
@@ -182,6 +183,7 @@ export function SettingsScreen() {
             disabled={busy !== null}
             trailing={busy === "backup" ? spinner : null}
           />
+          <BackupCheck />
           <ListRow
             icon={RefreshCw}
             tone={2}
