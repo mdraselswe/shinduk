@@ -24,13 +24,15 @@ export function wokeUp(previousTick: number, now: number, every = TICK): boolean
   return now - previousTick > every * 4;
 }
 
-let lookNow: (() => Promise<void>) | null = null;
+let lookNow: (() => Promise<number>) | null = null;
 
-/** Looks through every synced folder now; done when all are. False before the sync has started. */
-export async function syncFoldersNow(): Promise<boolean> {
-  if (!lookNow) return false;
-  await lookNow();
-  return true;
+/**
+ * Looks through every synced folder now; done when all are. Returns how much
+ * needs another look (files still being written, folders that couldn't be
+ * read), or null before the sync has started.
+ */
+export async function syncFoldersNow(): Promise<number | null> {
+  return lookNow ? await lookNow() : null;
 }
 
 export function startFolderSync(): () => void {
@@ -42,12 +44,12 @@ export function startFolderSync(): () => void {
   /** Watched folders, with the function that stops watching (null: the browser can't watch). */
   const watched = new Map<string, (() => void) | null>();
 
-  /** One look at a time per folder; a change during it means one more look afterwards. */
-  const scan = async (id: string): Promise<void> => {
-    if (stopped) return;
+  /** One look at a time per folder; a change during it means one more look afterwards. Returns what needs that. */
+  const scan = async (id: string): Promise<number> => {
+    if (stopped) return 1;
     if (scanning.has(id)) {
       again.add(id);
-      return;
+      return 1;
     }
     scanning.add(id);
     lastScan.set(id, Date.now());
@@ -55,8 +57,10 @@ export function startFolderSync(): () => void {
       const result = await scanFolderSource(id);
       if (result.queued) uploadEngine.kick();
       if (result.settling) later(id, SETTLE_AGAIN);
+      return result.settling;
     } catch (error) {
       console.warn("Folder could not be checked:", error);
+      return 1;
     } finally {
       scanning.delete(id);
       if (again.delete(id)) later(id, 1000);
@@ -148,7 +152,8 @@ export function startFolderSync(): () => void {
   lookNow = async () => {
     reconcile();
     await reconciling;
-    await Promise.all([...watched.keys()].map(scan));
+    const left = await Promise.all([...watched.keys()].map(scan));
+    return left.reduce((a, b) => a + b, 0);
   };
 
   return () => {

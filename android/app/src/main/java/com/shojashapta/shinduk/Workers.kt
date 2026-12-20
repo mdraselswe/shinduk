@@ -30,7 +30,7 @@ class NudgeWorker(context: Context, params: WorkerParameters) : CoroutineWorker(
 }
 
 /**
- * One backup: opens the page without a window if it isn't open, has it look
+ * One backup, if there is anything new in the folders: opens the page without a window if it isn't open, has it look
  * through the folders, and stays until everything is sent. With a notification
  * it may take as long as it needs. Android allows that from the background only
  * when the person lets Shinduk run unrestricted; otherwise it gets a few
@@ -38,6 +38,10 @@ class NudgeWorker(context: Context, params: WorkerParameters) : CoroutineWorker(
  */
 class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
+        if (nothingNew()) {
+            Log.i(TAG, "Nothing new, the page stays closed")
+            return Result.success()
+        }
         val unlimited = try {
             setForeground(foreground(null))
             true
@@ -48,15 +52,19 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
             false
         }
         Log.i(TAG, "Backup starts, unlimited: $unlimited")
+        // Seen before the page looks: a file that comes in meanwhile counts as new the next time.
+        val look = Look.at(applicationContext)
         val done = withContext(Dispatchers.Main) {
             val page = Page.get(applicationContext)
             page.workers += 1
             try {
-                if (unlimited) {
+                val ended = if (unlimited) {
                     page.sync { setForeground(foreground(it)) }
                 } else {
                     withTimeoutOrNull(BRIEF) { page.sync { } } ?: false
                 }
+                if (ended && page.waiting == 0 && look != null) Settings.setBackedUp(applicationContext, look)
+                ended
             } finally {
                 page.workers -= 1
                 page.closeIfUnused()
@@ -64,6 +72,16 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
         }
         Log.i(TAG, "Backup ends, finished: $done")
         return if (done) Result.success() else Result.retry()
+    }
+
+    private suspend fun nothingNew(): Boolean {
+        while (true) {
+            val asked = Schedule.asked.get()
+            val before = Settings.backedUp(applicationContext) ?: return false
+            if (Look.at(applicationContext) != before) return false
+            // Asked again while looking: that change may be in a folder already passed.
+            if (Schedule.asked.get() == asked) return true
+        }
     }
 
     override suspend fun getForegroundInfo() = foreground(null)
@@ -103,7 +121,7 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
         const val CHANNEL = "backup"
         const val NOTIFICATION = 1
 
-        /** Android stops a worker without a notification after ten minutes. */
-        val BRIEF = 9.minutes
+        /** Android stops a worker without a notification after ten minutes; looking first takes some of them. */
+        val BRIEF = 8.minutes
     }
 }

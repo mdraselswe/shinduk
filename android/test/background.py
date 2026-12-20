@@ -103,15 +103,15 @@ def tap(pattern, seconds=30, needed=True):
     return False
 
 
-def put(name, size):
-    """A new file in the camera folder; returns its SHA-256."""
+def put(name, size, into=CAMERA):
+    """A new file, in the camera folder unless told otherwise; returns its SHA-256."""
     data = os.urandom(size)
     with tempfile.TemporaryDirectory() as folder:
         file = pathlib.Path(folder, name)
         file.write_bytes(data)
-        adb("push", str(file), f"{CAMERA}/{name}")
+        adb("push", str(file), f"{into}/{name}")
     # A camera adds its picture to Android's media index; a file pushed by adb isn't in it until it is scanned.
-    shell(f"am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file://{CAMERA}/{name}")
+    shell(f"am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file://{into}/{name}")
     time.sleep(2)
     row = shell(f"content query --uri content://media/external/file --projection _id --where \"_display_name='{name}'\"", check=False)
     print("    in the media index:", row, flush=True)
@@ -191,6 +191,35 @@ def closed():
     assert got["read"] == sha
     wait_for(lambda: noted("finished", since), 60, "the backup to end")
     return f"seen after {got['at'] - since:.0f} s"
+
+
+def said(pattern):
+    """What the app logged since the log was last cleared."""
+    return re.findall(pattern, adb("logcat", "-d", "-s", "Shinduk:*", check=False))
+
+
+@step("Nothing new in the folder: the page stays closed")
+def quiet():
+    time.sleep(15)
+    since = time.time()
+    shell(f"mkdir -p {CAMERA}/many && cd {CAMERA}/many && for i in $(seq 1 2000); do echo $i > $i.txt; done")
+    put("last.bin", 1000)
+    end = wait_for(lambda: [n for n in noted("finished", since) if n["count"] > 2000], 900, "the page to see them all")
+    print("    files:", end[0]["count"], flush=True)
+    time.sleep(30)
+    close_app()
+    shell("logcat -c", check=False)
+    since = time.time()
+    shell("mkdir -p /sdcard/Pictures")
+    put("outside.bin", 1000, "/sdcard/Pictures")
+    wait_for(lambda: said("page stays closed"), 420, "the app to look and find nothing")
+    time.sleep(20)
+    assert not noted("opened", since), "the page was opened for a file outside the folder"
+    looks = said(r"Looked at (\d+) files in (\d+) ms")
+    assert looks and int(looks[0][0]) > 2000, f"it looked at: {looks}"
+    put("inside.bin", 1000)
+    wait_for(lambda: noted("file", since, path="Camera/inside.bin"), 420, "the new file to be seen")
+    return f"looks (files, ms): {looks}"
 
 
 @step(f"Screen off and Doze: {LONG_RUN} s of work without a break")
@@ -308,7 +337,7 @@ def main():
     print("WebView:", shell("dumpsys webviewupdate | grep -i 'current webview package'", check=False))
     only = next((a.removeprefix("--only=") for a in sys.argv if a.startswith("--only=")), None)
     apks = [a for a in sys.argv[1:] if a.endswith(".apk")]
-    steps = {"closed": closed, "doze": doze, "network": network, "restricted": restricted, "restart": restart}
+    steps = {"closed": closed, "quiet": quiet, "doze": doze, "network": network, "restricted": restricted, "restart": restart}
     if len(apks) > 1:
         steps["release"] = functools.partial(release, apks[1])
     choose()

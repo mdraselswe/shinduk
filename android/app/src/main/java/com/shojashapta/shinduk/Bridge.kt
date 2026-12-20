@@ -95,7 +95,7 @@ class Bridge(private val context: Context, private val page: Page, private val s
             if (wifiOnly != Settings.wifiOnly(context)) Settings.setWifiOnly(context, wifiOnly)
             page.onStatus(Page.Status(args.optBoolean("busy"), args.optString("text").take(120)))
         }
-        "synced" -> page.onSynced()
+        "synced" -> page.onSynced(if (args.has("waiting")) args.getInt("waiting") else null)
         "unrestrict" -> page.activity?.askUnrestricted() ?: false
         "pickFolder" -> page.activity?.pickFolder()?.let { io { files.keep(it) } }
         "forgetFolder" -> files.forget(tree(args))

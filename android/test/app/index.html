@@ -83,7 +83,7 @@
   async function work() {
     await call("status", { busy: true, text: "Looking", wifiOnly: false });
     const count = folder() ? await look("sync") : 0;
-    await call("synced");
+    await call("synced", { waiting: 0 });
     const { seconds } = await (await fetch("/plan")).json();
     const until = Date.now() + seconds * 1000;
     let n = 0;
@@ -97,6 +97,8 @@
       await new Promise((r) => setTimeout(r, 1000));
     }
     await call("status", { busy: false, text: "", wifiOnly: false });
+    // As the web app does when it is asked once more: nothing is left.
+    await call("synced", { waiting: 0 });
     await log("finished", { count });
   }
 

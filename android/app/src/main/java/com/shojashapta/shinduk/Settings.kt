@@ -12,6 +12,25 @@ object Settings {
 
     fun setWifiOnly(context: Context, on: Boolean) = prefs(context).edit { putBoolean("wifiOnly", on) }
 
+    /** What the folders looked like (Look.kt) when everything in them was last backed up; null if something waits. */
+    fun backedUp(context: Context): String? = prefs(context).run {
+        val age = System.currentTimeMillis() - getLong("backedUpAt", 0)
+        getString("backedUp", null).takeIf { age in 0..DAY_MS }
+    }
+
+    fun setBackedUp(context: Context, look: String) = prefs(context).edit {
+        putString("backedUp", look)
+        putLong("backedUpAt", System.currentTimeMillis())
+    }
+
+    /** Something waits to be sent: the next time, the page has to open. */
+    fun forgetBackedUp(context: Context) {
+        if (prefs(context).contains("backedUp")) prefs(context).edit { remove("backedUp") }
+    }
+
+    /** Once a day the page opens anyway, for files that failed and for anything a look from here can't see. */
+    private const val DAY_MS = 24 * 60 * 60 * 1000L
+
     /** Is there any folder to back up? Without one nothing has to start by itself. */
     fun hasFolders(context: Context) = context.contentResolver.persistedUriPermissions.any { it.isReadPermission }
 

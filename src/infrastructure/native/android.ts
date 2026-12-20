@@ -41,8 +41,12 @@ interface Calls {
   hello: [Record<string, never>, { version: number; unrestricted: boolean }];
   /** What the notification says, and whether the app must stay awake for it. */
   status: [{ busy: boolean; text: string; wifiOnly: boolean }, null];
-  /** The folders were looked through, as the "sync" event asked. */
-  synced: [Record<string, never>, null];
+  /**
+   * The folders were looked through, as the "sync" event asked. `waiting`: files
+   * and changes not sent yet. At 0 the app opens the page again only once
+   * something in the folders changes.
+   */
+  synced: [{ waiting: number }, null];
   /** Asks the person to let Shinduk run in the background; answers whether it may. */
   unrestrict: [Record<string, never>, boolean];
   pickFolder: [Record<string, never>, (AndroidPlace & { name: string }) | null];

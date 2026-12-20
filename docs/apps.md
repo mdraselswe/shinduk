@@ -43,6 +43,7 @@ A WebView around the live site, in Kotlin. It is installed by hand from the down
 | `Files.kt`        | Listing and reading chosen folders, hashes, dates and thumbnails                     |
 | `Saves.kt`        | Saving to Downloads/Shinduk and sharing                                              |
 | `Schedule.kt`     | When to look: new photos, every so often, after a restart, when the internet is back |
+| `Look.kt`         | Has anything in the folders changed? If not, the page stays closed                   |
 | `Workers.kt`      | The background work itself, with its notification                                    |
 | `MainActivity.kt` | The window, the folder window, the permission questions                              |
 

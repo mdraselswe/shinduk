@@ -143,12 +143,18 @@ export function startBackground(): () => void {
       answering = true;
       try {
         await uploadEngine.retryNow();
-        if (!(await syncFoldersNow())) return;
+        const unsettled = await syncFoldersNow();
+        if (unsettled === null) return;
         await uploadsSettled();
         // The usual minute before saving the index would come after the page is gone.
         if (navigator.onLine && (await getMeta<number | null>(META.dirtySince)))
           await backupIndex().catch(failed);
-        await phone.call("synced");
+        const queued = await libraryDb()
+          .queue.where("state")
+          .anyOf("queued", "reading", "uploading", "paused")
+          .count();
+        const unsaved = (await getMeta<number | null>(META.dirtySince)) ? 1 : 0;
+        await phone.call("synced", { waiting: unsettled + queued + unsaved });
       } finally {
         answering = false;
       }

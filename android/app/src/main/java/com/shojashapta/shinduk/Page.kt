@@ -44,6 +44,10 @@ class Page private constructor(private val app: Context) {
     var failed = false
         private set
 
+    /** What was still waiting when the page last said it was done; null when it didn't say, or started again. */
+    var waiting: Int? = null
+        private set
+
     private var loadedAt = 0L
     private var status = Status()
     private var synced = 0
@@ -112,12 +116,17 @@ class Page private constructor(private val app: Context) {
 
     fun onStatus(next: Status) {
         status = next
+        if (next.busy) {
+            waiting = null
+            Settings.forgetBackedUp(app)
+        }
         // Files are waiting while the app is on screen: the backup must outlive the window.
         if (next.busy && workers == 0) Schedule.now(app)
     }
 
-    fun onSynced() {
+    fun onSynced(left: Int?) {
         synced += 1
+        waiting = left
     }
 
     fun onBack(nothing: () -> Unit) {
@@ -131,6 +140,7 @@ class Page private constructor(private val app: Context) {
     suspend fun sync(show: suspend (String) -> Unit): Boolean {
         val start = SystemClock.elapsedRealtime()
         val before = synced
+        waiting = null
         var shown: String? = null
         var asked = 0L
         var quietSince = 0L

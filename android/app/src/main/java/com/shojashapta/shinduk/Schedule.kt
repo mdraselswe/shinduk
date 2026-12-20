@@ -11,6 +11,7 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import java.time.Duration
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * When a backup runs (docs/adr/0012). Android keeps these across restarts:
@@ -19,11 +20,16 @@ import java.time.Duration
  * - whenever the app is started for any reason (App.kt),
  * - at once, while the page still has files to send; cut off by a lost
  *   connection, it starts again by itself when there is one.
+ *
+ * Most of these find nothing new. Then the page stays closed (Look.kt).
  */
 object Schedule {
     private const val HOURLY = "hourly"
     private const val WATCH = "watch"
     const val NOW = "now"
+
+    /** How often a backup was asked for, so one that is just ending notices a new wish. */
+    val asked = AtomicInteger()
 
     fun start(context: Context) {
         WorkManager.getInstance(context).enqueueUniquePeriodicWork(
@@ -50,6 +56,7 @@ object Schedule {
 
     /** Waits for a connection, then backs up. A backup already waiting or running is left alone. */
     fun now(context: Context) {
+        asked.incrementAndGet()
         val network = if (Settings.wifiOnly(context)) NetworkType.UNMETERED else NetworkType.CONNECTED
         val request = OneTimeWorkRequestBuilder<SyncWorker>()
             .setConstraints(Constraints.Builder().setRequiredNetworkType(network).build())
