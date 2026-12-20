@@ -53,7 +53,19 @@ class Files(private val context: Context) {
     /** Remembers the access to a folder just chosen, also after a restart of the phone. */
     fun keep(tree: Uri): JSONObject {
         resolver.takePersistableUriPermission(tree, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        letGoOfWriting(tree)
         return describe(tree)
+    }
+
+    /**
+     * Choosing a folder also gives the right to write, which Android would
+     * leave with the app until the phone restarts. After this it ends with the
+     * window that asked.
+     */
+    private fun letGoOfWriting(tree: Uri) {
+        runCatching {
+            resolver.releasePersistableUriPermission(tree, Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+        }
     }
 
     /** A folder just chosen to put files in: nothing of the access is kept. */
@@ -71,6 +83,11 @@ class Files(private val context: Context) {
     fun nameOf(tree: Uri): String = describe(tree).getString("name")
 
     fun allowChanges(tree: Uri, delete: Boolean) {
+        letGoOfWriting(tree)
+        renew(tree, delete)
+    }
+
+    private fun renew(tree: Uri, delete: Boolean) {
         (if (delete) emptying else filling)[tree] = SystemClock.elapsedRealtime() + CHANGE_MS
     }
 
@@ -79,7 +96,7 @@ class Files(private val context: Context) {
 
     private fun change(tree: Uri, delete: Boolean) {
         if (!may(tree, delete)) throw SecurityException("No leave to change this folder")
-        allowChanges(tree, delete)
+        renew(tree, delete)
     }
 
     /** Deletes a file for good, unless it is no longer the one the page looked at. */
