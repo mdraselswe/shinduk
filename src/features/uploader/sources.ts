@@ -1,4 +1,12 @@
-import { diskPathOf, kindOf, libraryDb, logActivity, type QueueItem, type Source } from "@/features/library";
+import {
+  diskPathOf,
+  kindOf,
+  libraryDb,
+  logActivity,
+  markDirty,
+  type QueueItem,
+  type Source,
+} from "@/features/library";
 import { compileExcludes, DEFAULT_EXCLUDES } from "./exclude";
 import { quickFingerprint } from "./hashing";
 import { forgetFolder, reviveFolder } from "@/infrastructure/native";
@@ -624,15 +632,37 @@ export async function queuePickedFiles(
   return (await queuePicked(sourceId, [{ folder, files: [...files] }])).queued;
 }
 
+/**
+ * Stops backing up a folder, here and on the person's other devices. The
+ * source stays, marked, so its files keep their folder in Files.
+ */
 export async function removeSource(sourceId: string): Promise<void> {
+  const now = Date.now();
+  await libraryDb().sources.update(sourceId, { removedAt: now, changedAt: now, autoSync: false });
+  await letGoOfFolder(sourceId);
+  await markDirty();
+}
+
+/** Drops a stopped folder's access and whatever still waits to upload from it. */
+async function letGoOfFolder(sourceId: string): Promise<void> {
   const db = libraryDb();
   const stored = await db.handles.get(sourceId);
   if (stored) await forgetFolder(stored.handle).catch(() => undefined);
-  await db.transaction("rw", [db.sources, db.handles, db.queue], async () => {
+  liveFolders.delete(sourceId);
+  await db.transaction("rw", [db.handles, db.queue], async () => {
     await db.queue.where("sourceId").equals(sourceId).delete();
     await db.handles.delete(sourceId);
-    await db.sources.delete(sourceId);
   });
+}
+
+/** Folders whose backup was stopped on another device: this one lets go of them too. */
+export async function letGoOfStopped(): Promise<void> {
+  const db = libraryDb();
+  for (const source of await db.sources.filter((s) => Boolean(s.removedAt)).toArray()) {
+    const held = await db.handles.get(source.id);
+    const waiting = await db.queue.where("sourceId").equals(source.id).count();
+    if (held || waiting) await letGoOfFolder(source.id);
+  }
 }
 
 type ObserverCtor = new (cb: (records: unknown[]) => void) => {

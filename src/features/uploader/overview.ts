@@ -40,7 +40,7 @@ export async function loadQueueOverview(): Promise<QueueOverview> {
   const db = libraryDb();
   const count = (states: QueueState[]) => db.queue.where("state").anyOf(states).count();
   const [sources, waiting, failed, finished, open] = await Promise.all([
-    db.sources.filter((s) => s.kind !== "vault").toArray(),
+    db.sources.filter((s) => s.kind !== "vault" && !s.removedAt).toArray(),
     count(WAITING),
     count(["failed"]),
     count(FINISHED),

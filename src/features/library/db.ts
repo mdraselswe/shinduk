@@ -116,6 +116,8 @@ export const META = {
   peopleMarksNew: "peopleMarksNew",
   /** This device's names were put in a backup once (names given before they were shared). */
   peopleShared: "peopleShared",
+  /** The parts of the index this device's last backup had (INDEX_PARTS). */
+  indexParts: "indexParts",
 } as const;
 
 export async function getMeta<T>(key: string): Promise<T | undefined> {

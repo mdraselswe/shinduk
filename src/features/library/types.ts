@@ -67,6 +67,10 @@ export interface Source {
   mediaOnly?: boolean;
   /** For linked chats: the chat they mirror. */
   chatId?: number;
+  /** Its backup was stopped: no device looks at the folder any more; its files stay in the library. */
+  removedAt?: number;
+  /** When it was last renamed or stopped: across devices the newer one wins. */
+  changedAt?: number;
 }
 
 /** Folder handles can't be serialised into the index backup, so they live in their own table. */
@@ -146,6 +150,8 @@ export interface IndexSnapshot {
   albums?: AlbumsSnapshot;
   /** People's names (older backups have none; left out while People is off). Never face descriptors. */
   people?: PeopleMarks;
+  /** Share links made on any device (older backups have none). Links to vault files stay on their device. */
+  shares?: ShareEntry[];
 }
 
 /** Where a named person's face is: a photo and a place in it. Not what the face looks like. */
@@ -162,6 +168,8 @@ export interface PersonMark {
   /** The last change by hand: the newer one wins. */
   updatedAt: number;
   faces: FaceMark[];
+  /** Faces taken out of this person by hand ("Not this person"). */
+  not?: FaceMark[];
 }
 
 export interface PeopleMarks {
@@ -207,9 +215,12 @@ export interface VaultKeys {
   byPassword: { iv: string; data: string };
   byRecovery: { iv: string; data: string };
   createdAt: number;
+  /** When the password and the recovery key were last changed: across devices the newer one wins. */
+  passwordAt?: number;
+  recoveryAt?: number;
 }
 
-/** A share link this person made (kept on this device; the link holds the key). */
+/** A share link this person made (the link holds the key). */
 export interface ShareEntry {
   id: string;
   fileIds: string[];
@@ -221,6 +232,8 @@ export interface ShareEntry {
   expiresAt: number;
   maxDownloads: number | null;
   hasPassword: boolean;
+  /** Has a file of the vault: kept on this device, as the index backup is not encrypted. */
+  vault?: boolean;
 }
 
 /** A face found in a photo's thumbnail, on this device (src/features/people). */
@@ -252,6 +265,8 @@ export interface PersonEntry {
   createdAt: number;
   /** The last change by hand (name, hide, merge, faces taken out); unset when never touched. */
   updatedAt?: number;
+  /** Faces taken out of this person by hand: no device puts them back. */
+  not?: FaceMark[];
 }
 
 /** A photo already looked at for faces (with the model version that looked). */

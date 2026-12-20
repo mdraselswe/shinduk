@@ -86,6 +86,7 @@ export async function readPeopleMarks(): Promise<PeopleMarks> {
           fileId: f.fileId,
           box: [round(f.box[0]), round(f.box[1]), round(f.box[2]), round(f.box[3])],
         })),
+      ...(p.not?.length ? { not: p.not } : {}),
     });
   }
   return mergePeopleMarks({ people: here, ...(known.merged ? { merged: known.merged } : {}) }, known).marks;

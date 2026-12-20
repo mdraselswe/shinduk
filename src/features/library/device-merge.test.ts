@@ -4,13 +4,14 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { buildCaption } from "./caption";
 import { getMeta, libraryDb, META, setMeta } from "./db";
 import {
+  buildSnapshot,
   latestBackups,
   mergeSnapshot,
   rebuildFromCaptions,
   rememberDeleted,
   syncFromOtherDevices,
 } from "./library-service";
-import type { FileEntry, IndexSnapshot, Source } from "./types";
+import type { FileEntry, IndexSnapshot, ShareEntry, Source, VaultKeys } from "./types";
 
 const fake = {
   searchDocuments: vi.fn(),
@@ -189,5 +190,95 @@ describe("rebuildFromCaptions", () => {
     expect(await rebuildFromCaptions(1, new Map([["💻 PC", 5]]))).toBe(1);
     expect(await db.files.get("k1")).toMatchObject({ favorite: true, trashedAt: 3 });
     expect(await db.files.get("n1")).toMatchObject({ name: "n1.jpg" });
+  });
+});
+
+describe("changes made on another device", () => {
+  const keys = (extra: Partial<VaultKeys> = {}): VaultKeys => ({
+    salt: "salt",
+    iterations: 1,
+    byPassword: { iv: "p1", data: "p1" },
+    byRecovery: { iv: "r1", data: "r1" },
+    createdAt: 1,
+    ...extra,
+  });
+  const share = (id: string, extra: Partial<ShareEntry> = {}): ShareEntry => ({
+    id,
+    fileIds: ["f1"],
+    name: "f1.jpg",
+    size: 1,
+    url: `https://example.test/s/#${id}`,
+    ownerSecret: "o",
+    createdAt: 1,
+    expiresAt: Date.now() + 1_000_000,
+    maxDownloads: null,
+    hasPassword: false,
+    vault: false,
+    ...extra,
+  });
+
+  it("takes the newer vault password and the newer recovery key, each on its own", async () => {
+    await setMeta(META.vaultKeys, keys({ recoveryAt: 50, byRecovery: { iv: "mine", data: "mine" } }));
+    const theirs = keys({ passwordAt: 40, byPassword: { iv: "p2", data: "p2" } });
+    await mergeSnapshot(snapshot({ vault: theirs }));
+    expect(await getMeta(META.vaultKeys)).toMatchObject({
+      byPassword: { iv: "p2" },
+      byRecovery: { iv: "mine" },
+      passwordAt: 40,
+      recoveryAt: 50,
+    });
+    // An older backup never brings the old password back.
+    await setMeta(META.dirtySince, null);
+    await mergeSnapshot(snapshot({ vault: keys() }));
+    expect(await getMeta(META.vaultKeys)).toMatchObject({ byPassword: { iv: "p2" } });
+    expect(await getMeta(META.dirtySince)).toBeNull();
+  });
+
+  it("never takes the keys of a different vault", async () => {
+    await setMeta(META.vaultKeys, keys());
+    await mergeSnapshot(snapshot({ vault: keys({ salt: "other", passwordAt: 99 }) }));
+    expect(await getMeta(META.vaultKeys)).toEqual(keys());
+  });
+
+  it("takes a source's newer name, and that its backup was stopped", async () => {
+    const db = libraryDb();
+    await db.sources.put(source("pc"));
+    await mergeSnapshot(snapshot({ sources: [{ ...source("pc"), label: "Work", changedAt: 10 }] }));
+    expect(await db.sources.get("pc")).toMatchObject({ label: "Work", autoSync: true, lastScanAt: 9 });
+    await mergeSnapshot(snapshot({ sources: [{ ...source("pc"), label: "Old", changedAt: 5 }] }));
+    expect((await db.sources.get("pc"))?.label).toBe("Work");
+    await mergeSnapshot(
+      snapshot({ sources: [{ ...source("pc"), label: "Work", changedAt: 20, removedAt: 20 }] }),
+    );
+    expect(await db.sources.get("pc")).toMatchObject({ removedAt: 20, autoSync: false });
+  });
+
+  it("sends links, but never one to a vault file or to files it can't check", async () => {
+    const db = libraryDb();
+    await setMeta(META.libraryChatId, 1);
+    await db.files.bulkPut([file("f1"), file("v1", { vault: true })]);
+    // Links made before vault ones were marked.
+    const old = share("old");
+    delete old.vault;
+    await db.shares.bulkPut([
+      share("plain"),
+      old,
+      share("secret", { fileIds: ["v1"], vault: true }),
+      { ...old, id: "old-secret", fileIds: ["f1", "v1"] },
+      { ...old, id: "old-gone", fileIds: ["nope"] },
+      share("long-over", { expiresAt: 5 }),
+    ]);
+    const sent = (await buildSnapshot()).shares?.map((s) => s.id).sort();
+    expect(sent).toEqual(["old", "plain"]);
+  });
+
+  it("gets links from other devices, and a revoked one ends here", async () => {
+    const db = libraryDb();
+    await mergeSnapshot(snapshot({ shares: [share("a"), share("over", { expiresAt: 5 })] }));
+    expect(await db.shares.toCollection().primaryKeys()).toEqual(["a"]);
+    await mergeSnapshot(snapshot({ shares: [share("a", { expiresAt: 100 })] }));
+    expect((await db.shares.get("a"))?.expiresAt).toBe(100);
+    await mergeSnapshot(snapshot({ shares: [share("a")] }));
+    expect((await db.shares.get("a"))?.expiresAt).toBe(100);
   });
 });

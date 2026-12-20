@@ -83,7 +83,7 @@ async function loadOverview(): Promise<Overview> {
   const db = libraryDb();
   const [files, sources, indexAt, lastPhone, activity] = await Promise.all([
     db.files.toArray(),
-    db.sources.filter((s) => s.kind !== "vault").toArray(),
+    db.sources.filter((s) => s.kind !== "vault" && !s.removedAt).toArray(),
     getMeta<number>(META.lastBackupAt),
     getMeta<number>(META.lastPhoneBackupAt),
     // Failed uploads are the status card's news; here they would push out everything else.

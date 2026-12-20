@@ -8,6 +8,7 @@ import {
   META,
   readPeopleMarks,
   setMeta,
+  type FaceMark,
   type FileEntry,
   type IndexSnapshot,
   type PeopleMarks,
@@ -347,6 +348,33 @@ describe("names from another device", () => {
     await receive({ people: [mark({ name: "Ira R", updatedAt: Date.now() + 5000 })] });
     expect((await who("p1"))?.name).toBeNull();
     expect((await who("p2"))?.name).toBe("Ira R");
+  });
+
+  it("takes a face out here that was taken out on another device, and keeps it out", async () => {
+    const db = await device();
+    await receive({ people: [mark()] });
+    const not = [{ fileId: "p2", box: [0.2, 0.21, 0.3, 0.3] as FaceMark["box"] }];
+    await receive({ people: [mark({ updatedAt: 2000, not })] });
+    expect((await who("p2"))?.name).toBeNull();
+    expect(await who("p1")).toMatchObject({ name: "Ira", faces: 2 });
+    // Looked at again, it isn't put back, though it looks just like them.
+    await saveFaces("p2", [face(1)]);
+    expect((await who("p2"))?.name).toBeNull();
+    // And this device passes it on.
+    expect((await readPeopleMarks()).people[0]?.not).toEqual(not);
+    expect(await db.faces.count()).toBe(5);
+  });
+
+  it("sends faces taken out by hand, until they are put back by hand", async () => {
+    const db = await device();
+    const ira = (await who("p1"))?.id ?? "";
+    await renamePerson(ira, "Ira");
+    await removeFromPerson(ira, ["p3"]);
+    expect((await readPeopleMarks()).people[0]?.not?.map((m) => m.fileId)).toEqual(["p3"]);
+    const [out] = await db.faces.where("fileId").equals("p3").toArray();
+    await mergePeople(ira, out?.personId ?? "");
+    expect((await readPeopleMarks()).people[0]?.not).toBeUndefined();
+    expect((await who("p3"))?.id).toBe(ira);
   });
 
   it("asks for no backup when nothing is new, and drops names when faces are forgotten", async () => {

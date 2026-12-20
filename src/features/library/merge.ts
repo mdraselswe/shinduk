@@ -1,4 +1,13 @@
-import type { AlbumEntry, AlbumItem, AlbumsSnapshot, AlbumTombstone, FileEntry } from "./types";
+import type {
+  AlbumEntry,
+  AlbumItem,
+  AlbumsSnapshot,
+  AlbumTombstone,
+  FileEntry,
+  ShareEntry,
+  Source,
+  VaultKeys,
+} from "./types";
 
 /**
  * Merging another device's index backup (ADR 0010). Pure, for tests; applied
@@ -23,6 +32,46 @@ export function newerFileChanges(
     favorite: remote.favorite,
     changedAt: theirs,
   };
+}
+
+/** A source both devices have: the other's newer name, or that its backup was stopped. */
+export function newerSourceChanges(local: Source, remote: Source): Partial<Source> | null {
+  if ((remote.changedAt ?? 0) <= (local.changedAt ?? 0)) return null;
+  return {
+    label: remote.label,
+    changedAt: remote.changedAt,
+    ...(remote.removedAt ? { removedAt: remote.removedAt, autoSync: false } : {}),
+  };
+}
+
+/**
+ * The vault's wrapped keys from two devices: the newer password and the newer
+ * recovery key. Only for the same vault (the same salt): another vault's keys
+ * could not open the files here. Null when there is nothing newer.
+ */
+export function newerVaultKeys(local: VaultKeys, remote: VaultKeys): VaultKeys | null {
+  if (local.salt !== remote.salt || local.createdAt !== remote.createdAt) return null;
+  const password = (remote.passwordAt ?? 0) > (local.passwordAt ?? 0);
+  const recovery = (remote.recoveryAt ?? 0) > (local.recoveryAt ?? 0);
+  if (!password && !recovery) return null;
+  return {
+    ...local,
+    ...(password ? { byPassword: remote.byPassword, passwordAt: remote.passwordAt } : {}),
+    ...(recovery ? { byRecovery: remote.byRecovery, recoveryAt: remote.recoveryAt } : {}),
+  };
+}
+
+/** Links that ended longer ago than this are not passed on. */
+export const ENDED_SHARES_MS = 30 * 24 * 60 * 60_000;
+
+/** Links to write here: new ones, and those revoked on the other device (they end sooner). */
+export function newerShares(local: readonly ShareEntry[], remote: readonly ShareEntry[], now: number) {
+  const mine = new Map(local.map((s) => [s.id, s]));
+  return remote.flatMap((s) => {
+    const here = mine.get(s.id);
+    if (here) return s.expiresAt < here.expiresAt ? [{ ...here, expiresAt: s.expiresAt }] : [];
+    return s.expiresAt > now - ENDED_SHARES_MS ? [s] : [];
+  });
 }
 
 export const MAX_ALBUM_TOMBSTONES = 2000;

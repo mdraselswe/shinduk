@@ -25,6 +25,10 @@ People want their own albums ("Cox's Bazar 2026") and to tidy files into folders
 - _Albums_ merge by id: the newer `updatedAt` wins, with its whole item list. A deleted album leaves a tombstone (`META.deletedAlbums`, `albums.deleted` in the snapshot); it wins over changes older than it, so no backup brings the album back.
 - _Files_ get `changedAt`, set when their folder, name, trash or favourite changes (move, folder rename, trash, restore, star, replaced by a new version). For a file both devices have, the newer `changedAt` wins for those fields only. Bytes, parts and fingerprints are never taken from the other copy, and no file is added twice or dropped by this step (deletion for good stays the `deleted` list). A name the folder already has here gets " (2)". So the worst a wrong merge can do is show a file in the wrong folder, or in the trash, where it can be restored.
 
+- _Sources_ get `changedAt` when renamed or stopped; the newer name wins. "Stop backing up" marks the source (`removedAt`) instead of deleting it: its files keep their folder in Files, and every device, also the one that has the folder, stops looking at it and drops what still waits to upload.
+- _The vault's password and recovery key_ are stamped (`passwordAt`, `recoveryAt`) when changed, and the newer of each wins, for the same vault only (same salt). Before, a device kept the old password for good, and a new device could be given the old one. Changes made before the stamps existed can't be told apart and stay per device until changed again.
+- _Share links_ are in the index (`shares`), with their keys: whoever can read the index can already read those files. Links to vault files are left out, because the index is not encrypted. A revoked link ends everywhere; links that ended over 30 days ago are not passed on.
+
 **Snapshot stays version 1.** The snapshot gets an optional `albums` field (`{ albums, items }`). Older app versions check `version === 1` and ignore the unknown field, so they still restore files.
 
 ## Consequences

@@ -75,7 +75,7 @@ export async function changePassword(keys: VaultKeys, key: CryptoKey, password: 
     key,
     await deriveKeyFromPassword(password, fromBase64Url(keys.salt), keys.iterations),
   );
-  return { ...keys, byPassword };
+  return { ...keys, byPassword, passwordAt: Math.max(Date.now(), (keys.passwordAt ?? 0) + 1) };
 }
 
 /** A new recovery key for an unlocked vault; the old one stops working. */
@@ -88,7 +88,8 @@ export async function rotateRecovery(
     key,
     await deriveKeyFromSecret(recovery, RECOVERY_INFO, fromBase64Url(keys.salt)),
   );
-  return { keys: { ...keys, byRecovery }, recoveryCode: toRecoveryCode(recovery) };
+  const recoveryAt = Math.max(Date.now(), (keys.recoveryAt ?? 0) + 1);
+  return { keys: { ...keys, byRecovery, recoveryAt }, recoveryCode: toRecoveryCode(recovery) };
 }
 
 /** 0 (weak) – 4 (strong); a rough guide for the meter, not a guarantee. */

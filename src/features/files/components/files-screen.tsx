@@ -127,7 +127,9 @@ function sourceFolders(
     own.totalSize += f.size;
     own.latest = Math.max(own.latest, f.modifiedAt);
   }
-  return [...totals.values()];
+  // A folder whose backup was stopped stays only while it has files.
+  const stopped = new Set(sources.filter((s) => s.removedAt).map((s) => s.id));
+  return [...totals.values()].filter((f) => f.fileCount > 0 || !stopped.has(f.path));
 }
 
 interface Filters {

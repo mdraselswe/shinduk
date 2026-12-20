@@ -2,7 +2,15 @@
 
 import { publicEnv } from "@/config/env";
 import { fileStream, zipItems, zipSize, zipStream } from "@/features/files";
-import { getMeta, libraryDb, logActivity, META, type FileEntry, type ShareEntry } from "@/features/library";
+import {
+  getMeta,
+  libraryDb,
+  logActivity,
+  markDirty,
+  META,
+  type FileEntry,
+  type ShareEntry,
+} from "@/features/library";
 import { telegram } from "@/infrastructure/telegram";
 import { encryptBlob, encryptedSize, encryptJson, randomBytes, toBase64Url } from "@/lib/crypto";
 import {
@@ -191,8 +199,10 @@ export async function createShare(
     expiresAt: created.expiresAt,
     maxDownloads: options.maxDownloads,
     hasPassword: Boolean(options.password),
+    vault: entries.some((e) => e.vault),
   };
   await libraryDb().shares.put(share);
+  await markDirty();
   await logActivity({ kind: "share", text: `share:${displayName}` });
   return share;
 }
@@ -204,7 +214,8 @@ export async function revokeShare(share: ShareEntry): Promise<void> {
   }).catch((error: unknown) => {
     if (!(error instanceof Error && error.message === "not_found")) throw error;
   });
-  await libraryDb().shares.update(share.id, { expiresAt: Date.now() });
+  await libraryDb().shares.update(share.id, { expiresAt: Math.min(share.expiresAt, Date.now()) });
+  await markDirty();
 }
 
 // ── receiving (the public /s/ page) ──────────────────────────────────────────

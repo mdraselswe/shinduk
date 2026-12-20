@@ -1,7 +1,7 @@
 import { liveQuery } from "dexie";
 import { libraryDb } from "@/features/library";
 import { uploadEngine } from "./engine";
-import { folderPermission, scanFolderSource, watchFolder } from "./sources";
+import { folderPermission, letGoOfStopped, scanFolderSource, watchFolder } from "./sources";
 
 /**
  * Keeps every "Keep in sync" folder backed up without anyone pressing a button.
@@ -83,10 +83,12 @@ export function startFolderSync(): () => void {
     reconciling = reconciling
       .then(async () => {
         if (stopped) return;
+        await letGoOfStopped();
         const sources = await libraryDb().sources.where("kind").equals("folder").toArray();
         const wanted = new Set<string>();
         for (const source of sources) {
-          if (source.autoSync && (await folderPermission(source.id)) === "granted") wanted.add(source.id);
+          if (source.autoSync && !source.removedAt && (await folderPermission(source.id)) === "granted")
+            wanted.add(source.id);
         }
         for (const [id, stop] of watched) {
           if (wanted.has(id)) continue;
@@ -113,7 +115,12 @@ export function startFolderSync(): () => void {
       db.sources.where("kind").equals("folder").toArray(),
       db.handles.toCollection().primaryKeys(),
     ]);
-    return sources.map((s) => `${s.id}:${String(s.autoSync)}:${String(handles.includes(s.id))}`).join(",");
+    return sources
+      .map(
+        (s) =>
+          `${s.id}:${String(s.autoSync)}:${String(Boolean(s.removedAt))}:${String(handles.includes(s.id))}`,
+      )
+      .join(",");
   }).subscribe({ next: reconcile, error: (error: unknown) => console.warn("Folder sync:", error) });
 
   const onReturn = () => {

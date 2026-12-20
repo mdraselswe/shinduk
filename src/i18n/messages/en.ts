@@ -201,7 +201,7 @@ export const en = {
   "upload.source.remove": "Stop backing up",
   "upload.source.removeTitle": "Stop backing up “{name}”?",
   "upload.source.removeBody":
-    "Files already in Telegram stay there and stay in your library. Shinduk just stops checking this folder.",
+    "Files already in Telegram stay there and stay in your library. Shinduk stops checking this folder, on all your devices.",
   "upload.source.freeSpace": "Free up space on this PC",
   "upload.source.phone": "This phone",
   "upload.source.vault": "Vault",
@@ -413,7 +413,8 @@ export const en = {
   "share.vaultNote": "Vault files are decrypted in your browser and re-encrypted with the link's own key.",
   "share.botHint": "Pieces are sent through @{bot}. You'll see them in that chat; please keep it.",
   "shares.title": "Shared links",
-  "shares.sub": "Links you made. Revoke one to stop it working right away.",
+  "shares.sub":
+    "Links you made on any of your devices. Revoke one to stop it working right away. Links to vault files show only on the device they were made on.",
   "shares.empty": "No shared links yet",
   "shares.expired": "Expired",
   "shares.active": "Active until {date}",

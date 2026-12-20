@@ -41,7 +41,14 @@ describe("vault keys", () => {
     await expect(unlockWithPassword(changed, "second password")).resolves.toBeDefined();
     await expect(unlockWithRecovery(changed, vault.recoveryCode)).resolves.toBeDefined();
 
+    // Stamped, so other devices take the newer one.
+    expect(changed.passwordAt).toBeGreaterThan(0);
+    const again = await changePassword(changed, vault.key, "third password");
+    expect(again.passwordAt).toBeGreaterThan(changed.passwordAt ?? 0);
+
     const rotated = await rotateRecovery(changed, vault.key);
+    expect(rotated.keys).toMatchObject({ passwordAt: changed.passwordAt, byPassword: changed.byPassword });
+    expect(rotated.keys.recoveryAt).toBeGreaterThan(0);
     await expect(unlockWithRecovery(rotated.keys, vault.recoveryCode)).rejects.toThrow();
     await expect(unlockWithRecovery(rotated.keys, rotated.recoveryCode)).resolves.toBeDefined();
   });

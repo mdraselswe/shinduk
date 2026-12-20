@@ -22,11 +22,11 @@ People want to find photos by who is in them, like Google Photos, but Shinduk ha
 
 **Names are shared between a person's own devices** (changed 2026-12-20; before, they stayed on one device, and naming people again on each device was the first complaint). The index backup has an optional `people` part (`src/features/library/people-marks.ts`): for everyone named or hidden by hand, an id, the name, the hidden switch, when it last changed, and up to 60 places (photo id and box) where their face is. Descriptors stay out of it. Like the rest of the index it is in the person's private Telegram group, not separately encrypted. Nothing about people is written while People is off.
 
-The other device finds faces itself. A face in the same photo at the same place (boxes overlapping by at least 40%) gets the name, and the unnamed group it is in follows. Photos with named faces are looked at first, so names show up soon. The newer change of a person wins. A name given here to someone else is kept, the same name given on two devices becomes one person, and "Same person" merges are passed on. Faces taken out by hand are not put back by another device.
+The other device finds faces itself. A face in the same photo at the same place (boxes overlapping by at least 40%) gets the name, and the unnamed group it is in follows. Photos with named faces are looked at first, so names show up soon. The newer change of a person wins. A name given here to someone else is kept, the same name given on two devices becomes one person, and "Same person" merges are passed on. Faces taken out of someone by hand ("Not this person") are kept as places in a list with that person (`not`), so other devices take them out too and none puts them back.
 
 ## Consequences
 
 - No cost, no server, no face descriptor leaves the device. The price is about 10 MB of models downloaded once per device, and battery while it runs.
 - Small thumbnails limit accuracy: small or side-on faces are missed, and look-alikes may be merged or split until the person fixes them.
-- Taking a face out of a person, or undoing a merge, changes only the device it was done on when the other one has placed that face already.
+- Undoing a merge changes only the device it was done on when the other one has already put the two together.
 - Headless test browsers have no GPU, so the models run on the CPU there. E2E tests that time other heavy work switch People off.

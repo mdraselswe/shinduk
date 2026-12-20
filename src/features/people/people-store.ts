@@ -10,6 +10,7 @@ import {
   sameFace,
   setMeta,
   type FaceEntry,
+  type FaceMark,
   type FileEntry,
   type PeopleMarks,
   type PersonEntry,
@@ -71,6 +72,7 @@ export async function saveFaces(fileId: string, found: readonly FoundFace[]): Pr
     const placed = [
       ...named,
       ...assign(
+        fileId,
         rest,
         people,
         now,
@@ -114,6 +116,7 @@ function personFromMark(mark: PersonMark, face: { id: string; embedding: Float32
     hidden: mark.hidden,
     createdAt: now,
     updatedAt: mark.updatedAt,
+    ...(mark.not ? { not: mark.not } : {}),
   } satisfies PersonEntry;
 }
 
@@ -137,11 +140,32 @@ function placeNamed<F extends { id: string; box: FaceEntry["box"]; embedding: Fl
     if (!best) continue;
     free.delete(best.face);
     const person = people.find((p) => p.id === mark.id);
+    if (person && takenOut(person, fileId, best.face.box)) continue;
     if (person) addFace(person, best.face);
     else people.push(personFromMark(mark, best.face, now));
     out.push({ personId: mark.id, face: best.face });
   }
   return out;
+}
+
+/** Was this face taken out of the person by hand, here or on another device? */
+const takenOut = (person: Pick<PersonEntry, "not">, fileId: string, box: FaceEntry["box"]) =>
+  (person.not ?? []).some((m) => m.fileId === fileId && sameFace(m.box, box) > 0);
+
+/** At most this many taken-out faces are kept for a person, the latest. */
+const MAX_TAKEN_OUT = 500;
+
+/** A face as someone of its own. */
+function alone(face: FaceEntry, now: number): PersonEntry {
+  return {
+    id: newId(),
+    name: null,
+    centroid: face.embedding,
+    faces: 1,
+    coverFaceId: face.id,
+    hidden: false,
+    createdAt: now,
+  };
 }
 
 /** When someone was last changed by hand. */
@@ -203,7 +227,22 @@ export async function applyPeopleMarks(): Promise<boolean> {
           name: mark.name,
           hidden: mark.hidden,
           updatedAt: mark.updatedAt,
+          not: mark.not,
         });
+    }
+
+    // Faces taken out of someone on another device come out here too.
+    for (const person of await db.people.filter((p) => Boolean(p.not?.length)).toArray()) {
+      const photos = [...new Set((person.not ?? []).map((m) => m.fileId))];
+      const out = (await db.faces.where("fileId").anyOf(photos).toArray()).filter(
+        (f) => f.personId === person.id && takenOut(person, f.fileId, f.box),
+      );
+      for (const face of out) {
+        const someone = alone(face, now);
+        await db.people.add(someone);
+        await db.faces.update(face.id, { personId: someone.id });
+      }
+      if (out.length) await recount(person.id);
     }
 
     // Which faces here are those named there, and how often in each group nobody named.
@@ -247,7 +286,7 @@ export async function applyPeopleMarks(): Promise<boolean> {
         (await db.faces.where("personId").equals(mark.id).toArray()).map((f) => f.fileId),
       );
       for (const face of await db.faces.where("personId").equals(groupId).toArray()) {
-        if (face.fixed || taken.has(face.fileId)) continue;
+        if (face.fixed || taken.has(face.fileId) || takenOut(mark, face.fileId, face.box)) continue;
         taken.add(face.fileId);
         await give(face, mark);
       }
@@ -275,6 +314,7 @@ export async function shareNamesOnce(): Promise<void> {
 
 /** Puts the faces of one photo with people (changing `people` in place: new people, averages). */
 function assign<F extends { id: string; box: [number, number, number, number]; embedding: Float32Array }>(
+  fileId: string,
   faces: readonly F[],
   people: PersonEntry[],
   now: number,
@@ -283,7 +323,8 @@ function assign<F extends { id: string; box: [number, number, number, number]; e
   const taken = new Set(already);
   const out: { personId: string; face: F }[] = [];
   for (const face of [...faces].sort((a, b) => b.box[2] - a.box[2])) {
-    const match = closest(face.embedding, people, thresholdFor(face.box[2]), taken);
+    const not = people.filter((p) => takenOut(p, fileId, face.box)).map((p) => p.id);
+    const match = closest(face.embedding, people, thresholdFor(face.box[2]), new Set([...taken, ...not]));
     let person = match?.person;
     if (person) {
       addFace(person, face);
@@ -343,8 +384,9 @@ export async function regroupFaces(): Promise<void> {
     for (const list of photos) {
       const fileId = list[0]?.fileId;
       // Someone kept by their cover face in this photo is not in it a second time.
+      if (!fileId) continue;
       const kept = faces.filter((f) => f.fileId === fileId && covers.has(f.id)).map((f) => f.personId);
-      for (const { personId, face } of assign(list, people, now, kept)) face.personId = personId;
+      for (const { personId, face } of assign(fileId, list, people, now, kept)) face.personId = personId;
     }
     await db.people.clear();
     await db.people.bulkPut(people);
@@ -408,11 +450,17 @@ export async function mergePeople(into: string, from: string): Promise<MergeUndo
   const undo = await db.transaction("rw", [db.faces, db.people, db.meta], async () => {
     const [a, b] = await Promise.all([db.people.get(into), db.people.get(from)]);
     if (!a || !b) return null;
-    const moved = await db.faces.where("personId").equals(from).primaryKeys();
+    const both = await db.faces.where("personId").anyOf(into, from).toArray();
+    const moved = both.filter((f) => f.personId === from).map((f) => f.id);
+    // Put together by hand: their faces belong here now, also ones taken out before.
+    const not = [...(a.not ?? []), ...(b.not ?? [])].filter(
+      (m) => !both.some((f) => f.fileId === m.fileId && sameFace(f.box, m.box) > 0),
+    );
     await db.faces.where("personId").equals(from).modify({ personId: into });
     const now = Date.now();
     await db.people.update(into, {
       updatedAt: now,
+      not: not.length ? not : undefined,
       centroid: mergeMeans(a.centroid, a.faces, b.centroid, b.faces),
       faces: a.faces + b.faces,
       name: a.name ?? b.name,
@@ -440,10 +488,15 @@ export async function undoMerge(undo: MergeUndo): Promise<void> {
   await markDirty();
 }
 
-/** A named or hidden person's faces were changed by hand: other devices take the new list. */
-async function touch(personId: string) {
+/** Faces taken out of a named or hidden person by hand: remembered, and passed on to other devices. */
+async function rememberTakenOut(personId: string, faces: readonly FaceEntry[]) {
   const person = await libraryDb().people.get(personId);
-  if (person && touched(person)) await libraryDb().people.update(personId, { updatedAt: Date.now() });
+  if (!person || !touched(person)) return;
+  const marks: FaceMark[] = faces.map((f) => ({ fileId: f.fileId, box: f.box }));
+  await libraryDb().people.update(personId, {
+    updatedAt: Date.now(),
+    not: [...(person.not ?? []), ...marks].slice(-MAX_TAKEN_OUT),
+  });
 }
 
 /** "Not this person" for one face: it becomes someone of its own. */
@@ -452,19 +505,11 @@ export async function removeFace(faceId: string): Promise<void> {
   await db.transaction("rw", [db.faces, db.people], async () => {
     const face = await db.faces.get(faceId);
     if (!face) return;
-    const person: PersonEntry = {
-      id: newId(),
-      name: null,
-      centroid: face.embedding,
-      faces: 1,
-      coverFaceId: face.id,
-      hidden: false,
-      createdAt: Date.now(),
-    };
+    const person = alone(face, Date.now());
     await db.people.add(person);
     await db.faces.update(face.id, { personId: person.id, fixed: true });
     await recount(face.personId);
-    await touch(face.personId);
+    await rememberTakenOut(face.personId, [face]);
   });
   await markDirty();
 }
@@ -479,20 +524,12 @@ export async function removeFromPerson(personId: string, fileIds: readonly strin
     );
     const now = Date.now();
     for (const face of faces) {
-      const person: PersonEntry = {
-        id: newId(),
-        name: null,
-        centroid: face.embedding,
-        faces: 1,
-        coverFaceId: face.id,
-        hidden: false,
-        createdAt: now,
-      };
+      const person = alone(face, now);
       await db.people.add(person);
       await db.faces.update(face.id, { personId: person.id, fixed: true });
     }
     await recount(personId);
-    await touch(personId);
+    await rememberTakenOut(personId, faces);
   });
   await markDirty();
 }

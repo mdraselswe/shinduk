@@ -3,10 +3,25 @@ import { parseCaption } from "./caption";
 import { effectiveDate } from "./dates";
 import { libraryDb, logActivity, markDirty, META, getMeta, setMeta } from "./db";
 import { kindOf, mimeOf } from "./kinds";
-import { newerFileChanges, planAlbumMerge } from "./merge";
+import {
+  ENDED_SHARES_MS,
+  newerFileChanges,
+  newerShares,
+  newerSourceChanges,
+  newerVaultKeys,
+  planAlbumMerge,
+} from "./merge";
 import { baseName, joinPath, parentPath, uniqueName } from "./paths";
 import { readPeopleMarks, savePeopleMarks, sharesPeople } from "./people-marks";
-import type { AlbumsSnapshot, AlbumTombstone, FileEntry, IndexSnapshot, Source, VaultKeys } from "./types";
+import type {
+  AlbumsSnapshot,
+  AlbumTombstone,
+  FileEntry,
+  IndexSnapshot,
+  ShareEntry,
+  Source,
+  VaultKeys,
+} from "./types";
 
 export const LIBRARY_TITLE = "Shinduk Library";
 export const LIBRARY_MARKER = "shinduk-library:v1";
@@ -107,6 +122,33 @@ async function gunzip(stream: ReadableStream<Uint8Array>): Promise<string> {
   return new Response(stream.pipeThrough(gunzipper)).text();
 }
 
+/** Raised when the index backup gets a new part: what this device already has is then sent once. */
+const INDEX_PARTS = 2;
+
+async function sendNewPartsOnce(): Promise<void> {
+  if (((await getMeta<number>(META.indexParts)) ?? 0) >= INDEX_PARTS) return;
+  if ((await sharesToSend()).length) await markDirty();
+  await setMeta(META.indexParts, INDEX_PARTS);
+}
+
+/**
+ * Links for the person's other devices. A link holds its key, and the index
+ * is not encrypted: fine for files in the same Telegram group, not for vault
+ * files. A link whose files are gone is held back too: it can't be told.
+ */
+async function sharesToSend(): Promise<ShareEntry[]> {
+  const db = libraryDb();
+  const recent = await db.shares
+    .filter((s) => !s.vault && s.expiresAt > Date.now() - ENDED_SHARES_MS)
+    .toArray();
+  const out: ShareEntry[] = [];
+  for (const share of recent) {
+    const files = await db.files.bulkGet(share.fileIds);
+    if (share.vault === false || files.every((f) => f && !f.vault)) out.push(share);
+  }
+  return out;
+}
+
 export async function buildSnapshot(): Promise<IndexSnapshot> {
   const db = libraryDb();
   const inviteCode = await getMeta<string>(META.inviteCode);
@@ -118,6 +160,7 @@ export async function buildSnapshot(): Promise<IndexSnapshot> {
     ...(deletedAlbums.length ? { deleted: deletedAlbums } : {}),
   };
   const people = sharesPeople() ? await readPeopleMarks() : { people: [] };
+  const shares = await sharesToSend();
   return {
     format: "shinduk-index",
     version: 1,
@@ -131,6 +174,7 @@ export async function buildSnapshot(): Promise<IndexSnapshot> {
     ...(deleted.length ? { deleted } : {}),
     ...(albums.albums.length || deletedAlbums.length ? { albums } : {}),
     ...(people.people.length || people.merged?.length ? { people } : {}),
+    ...(shares.length ? { shares } : {}),
   };
 }
 
@@ -256,6 +300,7 @@ export async function syncFromOtherDevices(): Promise<number> {
   const chatId = await getMeta<number>(META.libraryChatId);
   const systemTopicId = await getMeta<number>(META.systemTopicId);
   if (!chatId || !systemTopicId) return 0;
+  await sendNewPartsOnce();
   const me = await deviceId();
   const own = new Set((await getMeta<number[]>("backupHistory")) ?? []);
   const merged = new Set((await getMeta<number[]>(META.mergedBackups)) ?? []);
@@ -273,8 +318,10 @@ export async function syncFromOtherDevices(): Promise<number> {
 /**
  * Merges another device's backup without changing anything this device
  * already has: new files and sources are added, files that device deleted
- * for good are dropped (their Telegram copies are gone), a vault or invite
- * is taken only when this device has none. Returns how many files were added.
+ * for good are dropped (their Telegram copies are gone), an invite or vault
+ * is taken only when this device has none. Where both have something, the
+ * newer change wins: a file's place, a source's name, an album, a person's
+ * name, the vault's password, a revoked link. Returns how many files were added.
  */
 export async function mergeSnapshot(
   snapshot: IndexSnapshot,
@@ -282,7 +329,17 @@ export async function mergeSnapshot(
 ): Promise<number> {
   const db = libraryDb();
   const gone = snapshot.deleted ?? [];
-  const tables = [db.files, db.sources, db.meta, db.thumbs, db.albums, db.albumItems, db.people, db.faces];
+  const tables = [
+    db.files,
+    db.sources,
+    db.meta,
+    db.thumbs,
+    db.albums,
+    db.albumItems,
+    db.people,
+    db.faces,
+    db.shares,
+  ];
   const changed = await db.transaction("rw", tables, async () => {
     const deleted = new Set([...((await getMeta<string[]>(META.deletedFiles)) ?? []), ...gone]);
     const have = new Set(await db.files.toCollection().primaryKeys());
@@ -301,14 +358,29 @@ export async function mergeSnapshot(
       await db.albumItems.where("fileId").anyOf(drop).delete();
     }
     if (newSources.length) await db.sources.bulkPut(newSources);
+    let others = 0;
+    for (const remote of snapshot.sources) {
+      const local = await db.sources.get(remote.id);
+      const patch = local && newerSourceChanges(local, remote);
+      if (!patch) continue;
+      await db.sources.update(remote.id, patch);
+      others += 1;
+    }
+    const shares = newerShares(await db.shares.toArray(), snapshot.shares ?? [], Date.now());
+    if (shares.length) await db.shares.bulkPut(shares);
+    others += shares.length;
     const albums = await mergeAlbums(snapshot.albums, deleted);
     const people = await savePeopleMarks(snapshot.people);
     if (gone.length) await rememberDeleted(gone);
-    if (snapshot.vault && !(await getMeta<VaultKeys>(META.vaultKeys)))
-      await setMeta(META.vaultKeys, snapshot.vault);
+    const vault = await getMeta<VaultKeys>(META.vaultKeys);
+    const keys = snapshot.vault && (vault ? newerVaultKeys(vault, snapshot.vault) : snapshot.vault);
+    if (keys) {
+      await setMeta(META.vaultKeys, keys);
+      others += 1;
+    }
     if (snapshot.inviteCode && !(await getMeta<string>(META.inviteCode)))
       await setMeta(META.inviteCode, snapshot.inviteCode);
-    const any = fresh.length + drop.length + newSources.length + albums + people + updated > 0;
+    const any = fresh.length + drop.length + newSources.length + albums + people + updated + others > 0;
     return { added: fresh.length, any };
   });
   // This device's next backup then carries the union, so every device ends up with the same list.
@@ -396,7 +468,7 @@ async function mergeAlbums(incoming: AlbumsSnapshot | undefined, deletedFiles: R
 
 export async function importSnapshot(snapshot: IndexSnapshot): Promise<void> {
   const db = libraryDb();
-  const tables = [db.files, db.sources, db.meta, db.albums, db.albumItems, db.people, db.faces];
+  const tables = [db.files, db.sources, db.meta, db.albums, db.albumItems, db.people, db.faces, db.shares];
   await db.transaction("rw", tables, async () => {
     await db.sources.bulkPut(snapshot.sources.map((s) => ({ ...s, lastScanAt: null })));
     await db.files.bulkPut(snapshot.files);
@@ -406,6 +478,7 @@ export async function importSnapshot(snapshot: IndexSnapshot): Promise<void> {
       if (snapshot.albums.deleted) await setMeta(META.deletedAlbums, snapshot.albums.deleted);
     }
     await savePeopleMarks(snapshot.people);
+    await db.shares.bulkPut(newerShares(await db.shares.toArray(), snapshot.shares ?? [], Date.now()));
     if (snapshot.vault) await setMeta(META.vaultKeys, snapshot.vault);
     if (snapshot.inviteCode) await setMeta(META.inviteCode, snapshot.inviteCode);
   });

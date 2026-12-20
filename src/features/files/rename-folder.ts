@@ -61,7 +61,7 @@ export async function renameFolder(sourceId: string, folder: string, newName: st
 
   if (folder === "") {
     if (name === source.label) throw new Error("same");
-    await db.sources.update(sourceId, { label: name });
+    await db.sources.update(sourceId, { label: name, changedAt: Date.now() });
     await markDirty();
     if (source.kind === "folder" && source.topicId) void renameTopic(source.topicId, name);
     return "";
