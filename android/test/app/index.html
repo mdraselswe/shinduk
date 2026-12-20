@@ -81,10 +81,13 @@
 
   /** Looks at the folder, then pretends to upload for as long as the test says. */
   async function work() {
-    await call("status", { busy: true, text: "Looking", wifiOnly: false });
+    const { seconds, chargingOnly } = await (await fetch("/plan")).json();
+    const wants = { wifiOnly: false, chargingOnly };
+    const { charging } = await navigator.getBattery();
+    await log("power", { charging });
+    await call("status", { busy: true, text: "Looking", ...wants });
     const count = folder() ? await look("sync") : 0;
     await call("synced", { waiting: 0 });
-    const { seconds } = await (await fetch("/plan")).json();
     const until = Date.now() + seconds * 1000;
     let n = 0;
     while (Date.now() < until) {
@@ -92,11 +95,11 @@
       await call("status", {
         busy: true,
         text: `${Math.round((until - Date.now()) / 1000)} s left`,
-        wifiOnly: false,
+        ...wants,
       });
       await new Promise((r) => setTimeout(r, 1000));
     }
-    await call("status", { busy: false, text: "", wifiOnly: false });
+    await call("status", { busy: false, text: "", ...wants });
     // As the web app does when it is asked once more: nothing is left.
     await call("synced", { waiting: 0 });
     await log("finished", { count });

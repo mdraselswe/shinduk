@@ -62,8 +62,7 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
                     withTimeoutOrNull(BRIEF) { backUp(page) { } } ?: false
                 }
             } finally {
-                page.workers -= 1
-                page.closeIfUnused()
+                page.onWorkerEnded()
             }
         }
         Log.i(TAG, "Backup ends, finished: $done")

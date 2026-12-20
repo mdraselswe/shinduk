@@ -54,15 +54,28 @@ object Schedule {
         WorkManager.getInstance(context).enqueueUniqueWork(WATCH, policy, request)
     }
 
-    /** Waits for a connection, then backs up. A backup already waiting or running is left alone. */
-    fun now(context: Context) {
+    /**
+     * Waits for a connection, and a charger if the person wants that, then backs
+     * up. A backup already waiting or running is left alone, unless `again`: it
+     * would go on waiting for what was asked of it before.
+     */
+    fun now(context: Context, again: Boolean = false) {
         asked.incrementAndGet()
         val network = if (Settings.wifiOnly(context)) NetworkType.UNMETERED else NetworkType.CONNECTED
         val request = OneTimeWorkRequestBuilder<SyncWorker>()
-            .setConstraints(Constraints.Builder().setRequiredNetworkType(network).build())
+            .setConstraints(
+                Constraints.Builder()
+                    .setRequiredNetworkType(network)
+                    .setRequiresCharging(Settings.chargingOnly(context))
+                    .build(),
+            )
             .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, Duration.ofSeconds(30))
             .build()
-        WorkManager.getInstance(context).enqueueUniqueWork(NOW, ExistingWorkPolicy.KEEP, request)
+        WorkManager.getInstance(context).enqueueUniqueWork(
+            NOW,
+            if (again) ExistingWorkPolicy.REPLACE else ExistingWorkPolicy.KEEP,
+            request,
+        )
     }
 
     fun isWatch(tags: Set<String>) = WATCH in tags

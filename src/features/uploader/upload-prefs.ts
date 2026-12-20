@@ -9,6 +9,8 @@ import { useSyncExternalStore } from "react";
 export interface UploadPrefs {
   /** Wait for Wi-Fi instead of using mobile data (where the browser says which it is). */
   wifiOnly: boolean;
+  /** Wait for a charger. */
+  chargingOnly: boolean;
   /** Pause while the battery is below 15% and not charging. */
   batterySaver: boolean;
   /** Show a notification when a backup finishes while Shinduk is in the background. */
@@ -16,7 +18,7 @@ export interface UploadPrefs {
 }
 
 const KEY = "shinduk.uploadPrefs";
-const DEFAULTS: UploadPrefs = { wifiOnly: false, batterySaver: true, notify: false };
+const DEFAULTS: UploadPrefs = { wifiOnly: false, chargingOnly: false, batterySaver: true, notify: false };
 const listeners = new Set<() => void>();
 let cache: { raw: string | null; prefs: UploadPrefs } | null = null;
 
@@ -86,15 +88,16 @@ export async function battery(): Promise<BatteryInfo | null> {
   }
 }
 
-export type HoldReason = "wifi" | "battery";
+export type HoldReason = "wifi" | "charger" | "battery";
 
 /** Why uploads should wait right now, if they should. Pure, for tests. */
 export function holdReason(
-  prefs: Pick<UploadPrefs, "wifiOnly" | "batterySaver">,
+  prefs: Pick<UploadPrefs, "wifiOnly" | "chargingOnly" | "batterySaver">,
   network: string | null,
   power: Pick<BatteryInfo, "level" | "charging"> | null,
 ): HoldReason | null {
   if (prefs.wifiOnly && network === "cellular") return "wifi";
+  if (prefs.chargingOnly && power && !power.charging) return "charger";
   if (prefs.batterySaver && power && !power.charging && power.level < 0.15) return "battery";
   return null;
 }

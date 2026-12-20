@@ -39,8 +39,11 @@ export interface AndroidMediaInfo {
 
 interface Calls {
   hello: [Record<string, never>, { version: number; unrestricted: boolean }];
-  /** What the notification says, and whether the app must stay awake for it. */
-  status: [{ busy: boolean; text: string; wifiOnly: boolean }, null];
+  /**
+   * What the notification says, and whether the app must stay awake for it.
+   * `waits`: there is something to send, but not before there is Wi-Fi or a charger.
+   */
+  status: [{ busy: boolean; waits: boolean; text: string; wifiOnly: boolean; chargingOnly: boolean }, null];
   /**
    * The folders were looked through, as the "sync" event asked. `waiting`: files
    * and changes not sent yet. At 0 the app opens the page again only once

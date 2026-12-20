@@ -611,6 +611,10 @@ export const en = {
     "On mobile data, uploads wait and carry on by themselves when this phone joins Wi-Fi.",
   "backupPrefs.wifiUnknown":
     "This browser doesn't say whether it's on Wi-Fi or mobile data (iPhone, most PCs), so uploads always run here.",
+  "backupPrefs.charging": "Upload only while charging",
+  "backupPrefs.chargingHint": "On battery, uploads wait; they carry on by themselves when you plug in.",
+  "backupPrefs.chargingUnknown":
+    "This browser doesn't tell Shinduk whether the device is charging, so this has no effect here.",
   "backupPrefs.battery": "Pause when the battery is low",
   "backupPrefs.batteryHint": "Below 15% and not charging, uploads wait; they carry on when you plug in.",
   "backupPrefs.notify": "Notify me when a backup finishes",
@@ -621,6 +625,7 @@ export const en = {
     "This browser can't show notifications. On iPhone, install Shinduk to the Home Screen first.",
   "dock.waitWifi": "Waiting for Wi-Fi",
   "dock.waitOffline": "No internet. Uploads carry on by themselves when it is back",
+  "dock.waitCharger": "Waiting for the charger",
   "dock.waitBattery": "Battery low: plug in to carry on",
   "dock.waitTelegram": "Telegram asked for a pause. Uploads carry on by themselves at {time}",
   "upload.notifyDone": "{count} {count|file|files} backed up",

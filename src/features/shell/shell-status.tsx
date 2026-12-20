@@ -13,13 +13,16 @@ export function ShellStatus() {
   const fmt = useFormatter();
   const lang = useLocale();
   const engine = useUploadEngine();
-  const { wifiOnly } = useUploadPrefs();
+  const { wifiOnly, chargingOnly } = useUploadPrefs();
   const { data: q, loading } = useLive("shell-queue", summariseQueue, NO_UPLOADS, {
     tables: ["queue"],
     throttleMs: 2000,
   });
 
-  const uploading = q.pending > q.blocked && !engine.paused && !engine.holding;
+  const toSend = q.pending > q.blocked && !engine.paused;
+  const uploading = toSend && !engine.holding;
+  // The Android app goes on by itself once there is Wi-Fi or a charger, also with its window closed.
+  const waits = toSend && (engine.holding === "wifi" || engine.holding === "charger");
   const text = loading
     ? ""
     : q.pending === 0
@@ -36,8 +39,8 @@ export function ShellStatus() {
 
   useEffect(() => {
     desktopShell()?.setStatus({ lang, uploading, text });
-    void androidShell()?.call("status", { busy: uploading, text, wifiOnly });
-  }, [lang, uploading, text, wifiOnly]);
+    void androidShell()?.call("status", { busy: uploading, waits, text, wifiOnly, chargingOnly });
+  }, [lang, uploading, waits, text, wifiOnly, chargingOnly]);
 
   return null;
 }

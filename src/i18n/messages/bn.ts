@@ -596,6 +596,10 @@ export const bn = {
   "backupPrefs.wifiOnlyHint": "মোবাইল ডেটায় আপলোড অপেক্ষা করবে, ফোন Wi-Fi-তে এলে নিজেই আবার চলবে।",
   "backupPrefs.wifiUnknown":
     "এই ব্রাউজার জানায় না Wi-Fi না মোবাইল ডেটা (iPhone, বেশিরভাগ পিসি), তাই এখানে আপলোড সবসময় চলবে।",
+  "backupPrefs.charging": "শুধু চার্জে থাকলে আপলোড",
+  "backupPrefs.chargingHint": "ব্যাটারিতে চললে আপলোড অপেক্ষা করবে, চার্জে দিলে নিজেই আবার চলবে।",
+  "backupPrefs.chargingUnknown":
+    "এই ব্রাউজার শিন্দুককে জানায় না ডিভাইস চার্জে আছে কি না, তাই এখানে এটা কাজ করবে না।",
   "backupPrefs.battery": "ব্যাটারি কম হলে থামুন",
   "backupPrefs.batteryHint": "১৫%-এর নিচে আর চার্জে না থাকলে আপলোড অপেক্ষা করবে; চার্জে দিলে আবার চলবে।",
   "backupPrefs.notify": "ব্যাকআপ শেষ হলে জানান",
@@ -605,6 +609,7 @@ export const bn = {
     "এই ব্রাউজার নোটিফিকেশন দেখাতে পারে না। iPhone-এ আগে শিন্দুক হোম স্ক্রিনে ইনস্টল করুন।",
   "dock.waitWifi": "Wi-Fi-এর অপেক্ষায়",
   "dock.waitOffline": "ইন্টারনেট নেই। ফিরলে আপলোড নিজেই চলবে",
+  "dock.waitCharger": "চার্জারের অপেক্ষায়",
   "dock.waitBattery": "ব্যাটারি কম: চার্জে দিলে চলবে",
   "dock.waitTelegram": "টেলিগ্রাম একটু বিরতি চেয়েছে। {time}-এ আপলোড নিজে থেকেই আবার চলবে",
   "upload.notifyDone": "{count}টা ফাইল ব্যাকআপ হয়েছে।",

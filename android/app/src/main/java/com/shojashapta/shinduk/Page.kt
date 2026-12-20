@@ -51,8 +51,10 @@ class Page private constructor(private val app: Context) {
     private var loadedAt = 0L
     private var status = Status()
     private var synced = 0
+    private var whenChanged = false
 
-    data class Status(val busy: Boolean = false, val text: String = "")
+    /** `waits`: there are files to send, but not before there is Wi-Fi or a charger. */
+    data class Status(val busy: Boolean = false, val waits: Boolean = false, val text: String = "")
 
     init {
         setUp()
@@ -116,12 +118,29 @@ class Page private constructor(private val app: Context) {
 
     fun onStatus(next: Status) {
         status = next
-        if (next.busy) {
+        if (next.busy || next.waits) {
             waiting = null
             Settings.forgetBackedUp(app)
         }
         // Files are waiting while the app is on screen: the backup must outlive the window.
-        if (next.busy && workers == 0) Schedule.now(app)
+        if ((next.busy || next.waits) && workers == 0) Schedule.now(app)
+    }
+
+    /** When backups may run was changed: one that waits has to wait for the new conditions instead. */
+    fun onWhenChanged() {
+        if (workers > 0) whenChanged = true else askAgain()
+    }
+
+    /** A running backup is left to end first. */
+    fun onWorkerEnded() {
+        workers -= 1
+        if (workers == 0 && whenChanged) askAgain()
+        closeIfUnused()
+    }
+
+    private fun askAgain() {
+        whenChanged = false
+        if (Settings.hasFolders(app)) Schedule.now(app, again = true)
     }
 
     fun onSynced(left: Int?) {

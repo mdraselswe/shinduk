@@ -87,6 +87,7 @@ export type QueueHold = HoldReason | "telegram" | "offline";
 /** The words for each reason except Telegram's, which also says when it ends. */
 export const HOLD_TEXT = {
   wifi: "dock.waitWifi",
+  charger: "dock.waitCharger",
   battery: "dock.waitBattery",
   offline: "dock.waitOffline",
 } as const satisfies Record<Exclude<QueueHold, "telegram">, string>;

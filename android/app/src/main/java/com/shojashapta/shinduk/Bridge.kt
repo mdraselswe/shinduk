@@ -91,9 +91,11 @@ class Bridge(private val context: Context, private val page: Page, private val s
                 .put("version", BuildConfig.VERSION_CODE)
                 .put("unrestricted", Settings.unrestricted(context))
         "status" -> {
-            val wifiOnly = args.optBoolean("wifiOnly")
-            if (wifiOnly != Settings.wifiOnly(context)) Settings.setWifiOnly(context, wifiOnly)
-            page.onStatus(Page.Status(args.optBoolean("busy"), args.optString("text").take(120)))
+            val changed = Settings.setWhen(context, args.optBoolean("wifiOnly"), args.optBoolean("chargingOnly"))
+            if (changed) page.onWhenChanged()
+            page.onStatus(
+                Page.Status(args.optBoolean("busy"), args.optBoolean("waits"), args.optString("text").take(120)),
+            )
         }
         "synced" -> page.onSynced(if (args.has("waiting")) args.getInt("waiting") else null)
         "unrestrict" -> page.activity?.askUnrestricted() ?: false

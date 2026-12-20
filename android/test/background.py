@@ -29,7 +29,7 @@ CAMERA = "/sdcard/DCIM/Camera"
 LONG_RUN = int(os.environ.get("LONG_RUN_SECONDS", "720"))
 
 notes = []
-plan = {"seconds": 3}
+plan = {"seconds": 3, "chargingOnly": False}
 results = []
 
 
@@ -276,6 +276,33 @@ def network():
     return f"carried on {again['at'] - back:.0f} s after the network came back"
 
 
+@step("Only while charging: waits for the charger, then starts by itself")
+def charging():
+    time.sleep(20)
+    plan["chargingOnly"] = True
+    since = time.time()
+    put("plugged.bin", 1000)
+    # The page passes the wish on; from the next backup on it counts.
+    wait_for(lambda: noted("finished", since), 420, "the page to ask for it")
+    time.sleep(20)
+    close_app()
+    try:
+        shell("dumpsys battery unplug")
+        time.sleep(5)
+        since = time.time()
+        put("unplugged.bin", 1000)
+        time.sleep(240)
+        assert not noted("opened", since), "it started without a charger"
+        back = time.time()
+        shell("dumpsys battery set ac 1; dumpsys battery set status 2")
+        got = wait_for(lambda: noted("file", back, path="Camera/unplugged.bin"), 420, "the backup to start")[0]
+        assert noted("power", back)[0]["charging"], "the page doesn't see the charger"
+    finally:
+        plan["chargingOnly"] = False
+        shell("dumpsys battery reset", check=False)
+    return f"started {got['at'] - back:.0f} s after the charger came"
+
+
 @step("Not allowed to run unrestricted: still backs up")
 def restricted():
     time.sleep(20)
@@ -344,7 +371,7 @@ def main():
     print("WebView:", shell("dumpsys webviewupdate | grep -i 'current webview package'", check=False))
     only = next((a.removeprefix("--only=") for a in sys.argv if a.startswith("--only=")), None)
     apks = [a for a in sys.argv[1:] if a.endswith(".apk")]
-    steps = {"closed": closed, "quiet": quiet, "doze": doze, "network": network, "restricted": restricted, "restart": restart}
+    steps = {"closed": closed, "quiet": quiet, "doze": doze, "network": network, "charging": charging, "restricted": restricted, "restart": restart}
     if len(apks) > 1:
         steps["release"] = functools.partial(release, apks[1])
     choose()

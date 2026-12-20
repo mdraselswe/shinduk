@@ -1,6 +1,6 @@
 "use client";
 
-import { useId } from "react";
+import { useEffect, useId, useState } from "react";
 import { toast } from "sonner";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
@@ -8,7 +8,7 @@ import { useMounted } from "@/hooks/use-mounted";
 import { useT } from "@/i18n/client";
 import { androidShell } from "@/infrastructure/native";
 import { uploadEngine } from "../engine";
-import { connectionType, setUploadPrefs, useUploadPrefs } from "../upload-prefs";
+import { battery, connectionType, setUploadPrefs, useUploadPrefs } from "../upload-prefs";
 
 function Pref({
   checked,
@@ -50,6 +50,15 @@ export function BackupPrefs() {
   // Only Chrome on Android tells a page whether it is on Wi-Fi or mobile data.
   const knowsNetwork = mounted && connectionType() !== null;
 
+  const [knowsPower, setKnowsPower] = useState(true);
+  useEffect(() => {
+    let current = true;
+    void battery().then((found) => current && setKnowsPower(found !== null));
+    return () => {
+      current = false;
+    };
+  }, []);
+
   const setNotify = async (notify: boolean) => {
     if (!notify) return setUploadPrefs({ notify: false });
     if (typeof Notification === "undefined") return toast.error(t("backupPrefs.notifyUnsupported"));
@@ -68,6 +77,15 @@ export function BackupPrefs() {
         }}
         label={t("backupPrefs.wifiOnly")}
         hint={knowsNetwork ? t("backupPrefs.wifiOnlyHint") : t("backupPrefs.wifiUnknown")}
+      />
+      <Pref
+        checked={prefs.chargingOnly}
+        onChange={(chargingOnly) => {
+          setUploadPrefs({ chargingOnly });
+          uploadEngine.kick();
+        }}
+        label={t("backupPrefs.charging")}
+        hint={t(knowsPower ? "backupPrefs.chargingHint" : "backupPrefs.chargingUnknown")}
       />
       <Pref
         checked={prefs.batterySaver}

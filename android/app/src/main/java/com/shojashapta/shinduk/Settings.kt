@@ -10,7 +10,17 @@ object Settings {
 
     fun wifiOnly(context: Context) = prefs(context).getBoolean("wifiOnly", false)
 
-    fun setWifiOnly(context: Context, on: Boolean) = prefs(context).edit { putBoolean("wifiOnly", on) }
+    fun chargingOnly(context: Context) = prefs(context).getBoolean("chargingOnly", false)
+
+    /** When backups may run; true if that is new. */
+    fun setWhen(context: Context, wifiOnly: Boolean, chargingOnly: Boolean): Boolean {
+        if (wifiOnly == wifiOnly(context) && chargingOnly == chargingOnly(context)) return false
+        prefs(context).edit {
+            putBoolean("wifiOnly", wifiOnly)
+            putBoolean("chargingOnly", chargingOnly)
+        }
+        return true
+    }
 
     /** What the folders looked like (Look.kt) when everything in them was last backed up; null if something waits. */
     fun backedUp(context: Context): String? = prefs(context).run {
