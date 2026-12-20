@@ -208,11 +208,18 @@ def quiet():
     print("    files:", end[0]["count"], flush=True)
     time.sleep(30)
     close_app()
-    shell("logcat -c", check=False)
-    since = time.time()
     shell("mkdir -p /sdcard/Pictures")
-    put("outside.bin", 1000, "/sdcard/Pictures")
-    wait_for(lambda: said("page stays closed"), 420, "the app to look and find nothing")
+    for n in range(3):
+        shell("logcat -c", check=False)
+        since = time.time()
+        put(f"outside{n}.bin", 1000, "/sdcard/Pictures")
+        wait_for(lambda: said("page stays closed|Backup ends"), 420, "the app to look")
+        # Files that came in while the last backup was looking are rightly looked at once more.
+        if not said("Backup starts"):
+            break
+        print("    one more backup first", flush=True)
+    else:
+        raise AssertionError("the page is opened every time for files outside the folder")
     time.sleep(20)
     assert not noted("opened", since), "the page was opened for a file outside the folder"
     looks = said(r"Looked at (\d+) files in (\d+) ms")
