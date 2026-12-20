@@ -53,32 +53,179 @@ export async function pickFolder(
   }
 }
 
+/** Stands for the files right inside a folder, in Source.skipFolders. */
+export const LOOSE_FILES = ".";
+
+/** Not joinPath and parentPath: those take a "." out of a path. */
+const inFolder = (folder: string, name: string) => (folder ? `${folder}/${name}` : name);
+const folderOf = (path: string) => path.slice(0, Math.max(0, path.lastIndexOf("/")));
+
+/** Where `inner` is inside `outer`: "" when they are the same folder, null when it isn't in it. */
+async function pathInside(
+  outer: FileSystemDirectoryHandle,
+  inner: FileSystemDirectoryHandle,
+): Promise<string | null> {
+  const folder = reviveFolder(outer) as Partial<FileSystemDirectoryHandle>;
+  const steps = await folder.resolve?.(reviveFolder(inner)).catch(() => null);
+  return steps?.join("/") ?? null;
+}
+
+/** Folders inside this one that are kept in sync on their own: taking them here too would list every file twice. */
+async function coveredFolders(
+  dir: FileSystemDirectoryHandle,
+  own: Pick<Source, "id" | "mediaOnly"> | null,
+): Promise<string[]> {
+  const db = libraryDb();
+  const covered: string[] = [];
+  for (const { sourceId, handle } of await db.handles.toArray()) {
+    if (sourceId === own?.id) continue;
+    const path = await pathInside(dir, liveFolders.get(sourceId) ?? handle);
+    if (!path) continue;
+    const source = await db.sources.get(sourceId);
+    if (source?.autoSync && !source.removedAt && (!source.mediaOnly || own?.mediaOnly)) covered.push(path);
+  }
+  return covered;
+}
+
+export interface FolderContents {
+  name: string;
+  /** The folders right inside it, without those that are never backed up (node_modules…). */
+  folders: string[];
+  /** Which of them are backed up on their own already. */
+  covered: string[];
+  /** Are there files in no folder? */
+  loose: boolean;
+}
+
+/** What is right inside a folder, for choosing what of it to back up. */
+export async function folderContents(dir: FileSystemDirectoryHandle): Promise<FolderContents> {
+  const excluded = compileExcludes(DEFAULT_EXCLUDES);
+  const folders: string[] = [];
+  let loose = false;
+  for await (const entry of (dir as PermissionedHandle).values?.() ?? []) {
+    if (excluded(entry.name)) continue;
+    if (entry.kind === "directory") folders.push(entry.name);
+    else loose = true;
+  }
+  const covered = new Set(await coveredFolders(dir, null));
+  return {
+    name: dir.name,
+    folders: folders.sort((a, b) => a.localeCompare(b, undefined, { numeric: true })),
+    covered: folders.filter((name) => covered.has(name)),
+    loose,
+  };
+}
+
+/** The same for a folder that is backed up already; null without access to it. */
+export async function sourceContents(sourceId: string): Promise<FolderContents | null> {
+  const dir = await folderHandle(sourceId);
+  return dir ? folderContents(dir) : null;
+}
+
+/** The folder source with exactly this folder. */
+async function sourceOf(handle: FileSystemDirectoryHandle): Promise<Source | null> {
+  const db = libraryDb();
+  for (const existing of await db.handles.toArray()) {
+    const same = await reviveFolder(existing.handle)
+      .isSameEntry(handle)
+      .catch(() => false);
+    const source = same ? await db.sources.get(existing.sourceId) : undefined;
+    if (source) return source;
+  }
+  return null;
+}
+
+/** What was left out the last time, of what is right inside this folder. */
+export async function skippedBefore(handle: FileSystemDirectoryHandle): Promise<string[]> {
+  return skippedIn((await sourceOf(handle)) ?? {});
+}
+
+/** The same for a source; names, without what is left out deeper inside. */
+export const skippedIn = (source: Pick<Source, "skipFolders">): string[] =>
+  (source.skipFolders ?? []).filter((path) => folderOf(path) === "");
+
+/**
+ * Leaves these out from now on: names of what is right inside the source, or
+ * inside its folder `within`. What is in Shinduk already stays there.
+ */
+export async function chooseFolders(sourceId: string, names: readonly string[], within = ""): Promise<void> {
+  const db = libraryDb();
+  const before = (await db.sources.get(sourceId))?.skipFolders ?? [];
+  const skipFolders = [
+    ...before.filter((path) => folderOf(path) !== within),
+    ...names.map((name) => inFolder(within, name)),
+  ];
+  if (!before.length && !skipFolders.length) return;
+  await db.sources.update(sourceId, { skipFolders });
+  await markDirty();
+}
+
+/**
+ * Backs up a folder the person chose, without what they left out. It becomes
+ * part of a source that has it already instead of a second one: then
+ * `within` is true.
+ */
+export async function takeFolder(
+  handle: FileSystemDirectoryHandle,
+  skip: readonly string[] = [],
+): Promise<{ source: Source; within: boolean }> {
+  const source = await addFolderSource(handle, { autoSync: true });
+  const stored = (await libraryDb().handles.get(source.id))?.handle;
+  const within = (stored && (await pathInside(stored, handle))) ?? "";
+  await chooseFolders(source.id, skip, within);
+  if (within) await letGoOfPick(handle);
+  return { source, within: within !== "" };
+}
+
+/** A folder that was picked and then not taken: Android would keep its access for good. */
+export async function letGoOfPick(handle: FileSystemDirectoryHandle): Promise<void> {
+  if (!(await sourceOf(handle))) await forgetFolder(handle).catch(() => undefined);
+}
+
+/** The folder this one is in, when that is backed up and takes this one with it. */
+async function takenWith(
+  handle: FileSystemDirectoryHandle,
+  options: { autoSync: boolean; mediaOnly?: boolean },
+): Promise<Source | null> {
+  const db = libraryDb();
+  for (const { sourceId, handle: outer } of await db.handles.toArray()) {
+    const path = await pathInside(liveFolders.get(sourceId) ?? outer, handle);
+    if (!path) continue;
+    const source = await db.sources.get(sourceId);
+    if (!source || source.removedAt || (options.autoSync && !source.autoSync)) continue;
+    if ((source.mediaOnly && !options.mediaOnly) || compileExcludes(source.excludes)(path)) continue;
+    const skip = source.skipFolders ?? [];
+    if (skip.some((left) => path.startsWith(`${left}/`))) continue;
+    if (!skip.includes(path)) return source;
+    // Left out before and chosen now: it is wanted after all.
+    const skipFolders = skip.filter((left) => left !== path);
+    await db.sources.update(source.id, { skipFolders });
+    await markDirty();
+    return { ...source, skipFolders };
+  }
+  return null;
+}
+
 export async function addFolderSource(
   handle: FileSystemDirectoryHandle,
   options: { autoSync: boolean; mediaOnly?: boolean },
 ): Promise<Source> {
   const db = libraryDb();
-  for (const existing of await db.handles.toArray()) {
-    if (
-      await reviveFolder(existing.handle)
-        .isSameEntry(handle)
-        .catch(() => false)
-    ) {
-      const source = await db.sources.get(existing.sourceId);
-      if (source) {
-        // Picked again: this object has access now, and the stored one may not.
-        liveFolders.set(source.id, handle);
-        await db.handles.put({ sourceId: source.id, handle });
-        await requeueBlocked(source.id);
-        // Adding it again from the "all photos" button narrows it to media; never the other way.
-        if (options.mediaOnly && !source.mediaOnly) {
-          await db.sources.update(source.id, { mediaOnly: true });
-          return { ...source, mediaOnly: true };
-        }
-        return source;
-      }
+  const known = await sourceOf(handle);
+  if (known) {
+    // Picked again: this object has access now, and the stored one may not.
+    liveFolders.set(known.id, handle);
+    await db.handles.put({ sourceId: known.id, handle });
+    await requeueBlocked(known.id);
+    // Adding it again from the "all photos" button narrows it to media; never the other way.
+    if (options.mediaOnly && !known.mediaOnly) {
+      await db.sources.update(known.id, { mediaOnly: true });
+      return { ...known, mediaOnly: true };
     }
+    return known;
   }
+  const taken = await takenWith(handle, options);
+  if (taken) return taken;
   const source: Source = {
     id: crypto.randomUUID().slice(0, 12),
     kind: "folder",
@@ -297,6 +444,10 @@ async function scan(
   const dir = await folderHandle(sourceId);
   if (!source || !dir) throw new Error("source-missing");
   const excludes = compileExcludes(source.excludes);
+  // Looked up each time: a folder may have been added on its own, or stopped, since the last look.
+  const skip = new Set([...(source.skipFolders ?? []), ...(await coveredFolders(dir, source))]);
+  const leftOut = (path: string, isDir: boolean) =>
+    excludes(path) || (isDir ? skip.has(path) : skip.has(inFolder(folderOf(path), LOOSE_FILES)));
 
   const known = new Map<string, { size: number; modifiedAt: number }>();
   for (const f of await db.files.where("sourceId").equals(sourceId).toArray()) {
@@ -327,7 +478,7 @@ async function scan(
   for await (const { path, handle } of walk(
     dir,
     "",
-    excludes,
+    leftOut,
     () => (result.excluded += 1),
     () => (complete = false),
   )) {
@@ -630,8 +781,18 @@ export async function queuePickedFiles(
  * source stays, marked, so its files keep their folder in Files.
  */
 export async function removeSource(sourceId: string): Promise<void> {
+  const db = libraryDb();
   const now = Date.now();
-  await libraryDb().sources.update(sourceId, { removedAt: now, changedAt: now, autoSync: false });
+  const stopped = await folderHandle(sourceId);
+  // A folder around it, backed up too, must not start on it now.
+  for (const { sourceId: outerId, handle } of stopped ? await db.handles.toArray() : []) {
+    if (outerId === sourceId || !stopped) continue;
+    const path = await pathInside(liveFolders.get(outerId) ?? handle, stopped);
+    const outer = path ? await db.sources.get(outerId) : undefined;
+    if (path && outer)
+      await db.sources.update(outerId, { skipFolders: [...new Set([...(outer.skipFolders ?? []), path])] });
+  }
+  await db.sources.update(sourceId, { removedAt: now, changedAt: now, autoSync: false });
   await letGoOfFolder(sourceId);
   await markDirty();
 }

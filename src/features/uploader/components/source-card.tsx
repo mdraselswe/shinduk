@@ -3,6 +3,7 @@
 import {
   Eraser,
   FolderOpen,
+  FolderTree,
   HardDrive,
   KeyRound,
   ListX,
@@ -36,13 +37,18 @@ import { uploadEngine } from "../engine";
 import { parseExcludeText } from "../exclude";
 import { countUnfinished, countWaitingForAccess } from "../overview";
 import {
+  chooseFolders,
   folderPermission,
   reconnectFolder,
   removeSource,
   requeueBlocked,
   scanFolderSource,
+  skippedIn,
+  sourceContents,
+  type FolderContents,
   type PermissionStatus,
 } from "../sources";
+import { FolderDialog } from "./folder-dialog";
 
 export interface SourceStats {
   files: number;
@@ -69,6 +75,7 @@ export function SourceCard({
   const [editing, setEditing] = useState(false);
   const [open, setOpen] = useState(false);
   const [reconnecting, setReconnecting] = useState(false);
+  const [choosing, setChoosing] = useState<FolderContents | null>(null);
   const folder = source.kind === "folder";
   const name = sourceLabel(source, t);
   const { data: waitingForAccess } = useLive(
@@ -102,6 +109,13 @@ export function SourceCard({
     }
     setPermission("granted");
     await scanAfterAccess();
+  };
+
+  const choose = async () => {
+    const contents = await sourceContents(source.id).catch(() => null);
+    if (contents) setChoosing(contents);
+    // No access to the folder now: this asks for it.
+    else await rescan();
   };
 
   const reconnect = async () => {
@@ -246,6 +260,7 @@ export function SourceCard({
               onClick={() => void rescan()}
               disabled={scanning !== null}
             />
+            <ListRow icon={FolderTree} title={t("folders.choose")} onClick={leave(() => void choose())} />
             <ListRow
               icon={ListX}
               title={t("upload.source.excludes")}
@@ -286,6 +301,15 @@ export function SourceCard({
         confirmLabel={t("upload.reconnect.action")}
         cancelLabel={t("common.cancel")}
         onConfirm={reconnect}
+      />
+      <FolderDialog
+        contents={choosing}
+        skipped={skippedIn(source)}
+        onClose={() => setChoosing(null)}
+        onConfirm={(skip) => {
+          setChoosing(null);
+          void chooseFolders(source.id, skip).then(rescan);
+        }}
       />
       <ExcludesDialog source={source} open={editing} onOpenChange={setEditing} />
     </div>

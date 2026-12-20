@@ -102,7 +102,10 @@ describe("the Android app's folders", () => {
     const folder = await pick();
     const stored = structuredClone(folder);
     expect(await reviveFolder(stored).isSameEntry(folder)).toBe(true);
-    expect((await reviveFolder(stored).getDirectoryHandle("Camera")).name).toBe("Camera");
+    const camera = await reviveFolder(stored).getDirectoryHandle("Camera");
+    expect(camera.name).toBe("Camera");
+    expect(await folder.resolve(camera)).toEqual(["Camera"]);
+    expect(await camera.resolve(folder)).toBeNull();
   });
 
   it("ask the phone again after a while, and notice a file that is gone", async () => {

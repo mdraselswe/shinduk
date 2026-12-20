@@ -196,6 +196,16 @@ export class AndroidFolder implements StoredFolder {
     return this.queryPermission();
   }
 
+  /** The way from here to a folder inside, as the browser's own gives it. Android's ids for storage folders are paths. */
+  resolve(other: unknown): Promise<string[] | null> {
+    if (!isStoredFolder(other)) return Promise.resolve(null);
+    if (other.doc === this.doc) return Promise.resolve([]);
+    const inside = this.doc.endsWith(":") ? this.doc : `${this.doc}/`;
+    return Promise.resolve(
+      other.doc.startsWith(inside) ? other.doc.slice(inside.length).split("/").filter(Boolean) : null,
+    );
+  }
+
   isSameEntry(other: unknown): Promise<boolean> {
     return Promise.resolve(isStoredFolder(other) && other.tree === this.tree && other.doc === this.doc);
   }

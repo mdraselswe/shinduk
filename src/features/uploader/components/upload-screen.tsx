@@ -36,10 +36,15 @@ import {
   addFolderSource,
   canPickFolders,
   ensureDeviceSource,
+  folderContents,
+  letGoOfPick,
   pickFolder,
   queuePicked,
   queuePickedFiles,
   scanFolderSource,
+  skippedBefore,
+  takeFolder,
+  type FolderContents,
   type PickResult,
 } from "../sources";
 import { markPicking, pickEnded, takeLostPick } from "../pick-guard";
@@ -48,6 +53,7 @@ import { useUploadEngine } from "../use-upload-engine";
 import { loadLibraryStats, loadQueueOverview, type QueueOverview } from "../overview";
 import { BackupStatus, BackupStatusSkeleton } from "./backup-status";
 import { DeviceApp } from "./device-app";
+import { FolderDialog } from "./folder-dialog";
 import { FreeSpaceDialog } from "./free-space-dialog";
 import { PhoneGuide } from "./phone-guide";
 import { SourceCard } from "./source-card";
@@ -93,6 +99,12 @@ export function UploadScreen() {
   );
   const [dragging, setDragging] = useState(false);
   const [freeing, setFreeing] = useState<Source | null>(null);
+  /** A folder with folders in it, while the person says which to take. */
+  const [choosing, setChoosing] = useState<{
+    handle: FileSystemDirectoryHandle;
+    contents: FolderContents;
+    skipped: readonly string[];
+  } | null>(null);
   const photos = useRef<HTMLInputElement>(null);
   const files = useRef<HTMLInputElement>(null);
   const folder = useRef<HTMLInputElement>(null);
@@ -160,13 +172,20 @@ export function UploadScreen() {
     });
   };
 
-  const addFolder = async () => {
-    const handle = await pickFolder();
-    if (!handle) return;
-    const source = await addFolderSource(handle, { autoSync: true });
+  const backUpFolder = async (handle: FileSystemDirectoryHandle, skip?: string[]) => {
+    const { source, within } = await takeFolder(handle, skip);
+    if (within) toast(t("folders.within", { name: source.label }));
     const result = await scanFolderSource(source.id);
     announce(result.queued);
     if (result.queued) uploadEngine.kick();
+  };
+
+  const addFolder = async () => {
+    const handle = await pickFolder();
+    if (!handle) return;
+    const contents = await folderContents(handle);
+    if (contents.folders.length < 2) return backUpFolder(handle);
+    setChoosing({ handle, contents, skipped: await skippedBefore(handle) });
   };
 
   const onPick = (byMonth: boolean) => async (e: ChangeEvent<HTMLInputElement>) => {
@@ -364,6 +383,24 @@ export function UploadScreen() {
           </p>
         ) : null}
       </div>
+      <FolderDialog
+        contents={choosing?.contents ?? null}
+        skipped={choosing?.skipped ?? []}
+        onClose={() => {
+          if (choosing) void letGoOfPick(choosing.handle);
+          setChoosing(null);
+        }}
+        onConfirm={(skip) => {
+          const handle = choosing?.handle;
+          setChoosing(null);
+          if (handle)
+            backUpFolder(handle, skip).catch((error: unknown) => {
+              toast.error(
+                t("common.error", { error: error instanceof Error ? error.message : String(error) }),
+              );
+            });
+        }}
+      />
       <FreeSpaceDialog source={freeing} onClose={() => setFreeing(null)} />
     </Screen>
   );

@@ -65,6 +65,12 @@ export interface Source {
   excludes: string[];
   /** Back up only photos and videos from this folder (the "whole PC" backup). */
   mediaOnly?: boolean;
+  /**
+   * Folders inside this one that the person left out, by their path in it. "."
+   * stands for the files that are in no folder, "Trips/." for those right inside Trips. Kept apart from `excludes`, where
+   * a name with "*" or "#" in it would mean something else.
+   */
+  skipFolders?: string[];
   /** For linked chats: the chat they mirror. */
   chatId?: number;
   /** Its backup was stopped: no device looks at the folder any more; its files stay in the library. */
