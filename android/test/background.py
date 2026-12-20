@@ -287,7 +287,8 @@ def charging():
     time.sleep(20)
     close_app()
     try:
-        shell("dumpsys battery unplug")
+        # "unplug" leaves the status at charging, which is what WorkManager goes by; a real phone changes both.
+        shell("dumpsys battery unplug; dumpsys battery set status 3")
         time.sleep(5)
         since = time.time()
         put("unplugged.bin", 1000)
@@ -306,7 +307,8 @@ def charging():
 @step("Files are put back and deleted, only after a yes")
 def changes():
     time.sleep(20)
-    close_app()
+    # As after a restart: the right to write that came with choosing the folder ended with the window.
+    shell(f"am force-stop {PACKAGE}")
     plan["changes"] = True
     since = time.time()
     shell(f"am start -W -n {PACKAGE}/com.shojashapta.shinduk.MainActivity")
