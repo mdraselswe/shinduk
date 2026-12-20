@@ -18,11 +18,15 @@ People want to find photos by who is in them, like Google Photos, but Shinduk ha
 
 **Faces are shown from the thumbnail.** The face picture is not drawn on a canvas, because that came out black on iPhones. It is the photo's thumbnail, zoomed in on the face with CSS.
 
-**Stored apart.** Dexie version 3 adds `faces`, `people` and `faceScans`. These tables are not part of the index backup and are never sent anywhere. Each device builds its own people; names are not shared between devices. `FACE_MODEL_VERSION` makes photos be looked at again when the models change. Settings → People turns it off or forgets every face.
+**Stored apart.** Dexie version 3 adds `faces`, `people` and `faceScans`. Faces and descriptors are never sent anywhere. Each device builds its own people. `FACE_MODEL_VERSION` makes photos be looked at again when the models change. Settings → People turns it off or forgets every face.
+
+**Names are shared between a person's own devices** (changed 2026-12-20; before, they stayed on one device, and naming people again on each device was the first complaint). The index backup has an optional `people` part (`src/features/library/people-marks.ts`): for everyone named or hidden by hand, an id, the name, the hidden switch, when it last changed, and up to 60 places (photo id and box) where their face is. Descriptors stay out of it. Like the rest of the index it is in the person's private Telegram group, not separately encrypted. Nothing about people is written while People is off.
+
+The other device finds faces itself. A face in the same photo at the same place (boxes overlapping by at least 40%) gets the name, and the unnamed group it is in follows. Photos with named faces are looked at first, so names show up soon. The newer change of a person wins. A name given here to someone else is kept, the same name given on two devices becomes one person, and "Same person" merges are passed on. Faces taken out by hand are not put back by another device.
 
 ## Consequences
 
-- No cost, no server, no face data leaves the phone. The price is about 10 MB of models downloaded once per device, and battery while it runs.
+- No cost, no server, no face descriptor leaves the device. The price is about 10 MB of models downloaded once per device, and battery while it runs.
 - Small thumbnails limit accuracy: small or side-on faces are missed, and look-alikes may be merged or split until the person fixes them.
-- Names and fixes stay on one device. Syncing them would need encrypting them into the index backup: a later decision.
+- Taking a face out of a person, or undoing a merge, changes only the device it was done on when the other one has placed that face already.
 - Headless test browsers have no GPU, so the models run on the CPU there. E2E tests that time other heavy work switch People off.

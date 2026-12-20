@@ -1,14 +1,28 @@
 "use client";
 
-import { libraryDb, type FaceEntry, type FileEntry, type PersonEntry } from "@/features/library";
+import {
+  getMeta,
+  libraryDb,
+  markDirty,
+  META,
+  PEOPLE_PREF,
+  rememberMerged,
+  sameFace,
+  setMeta,
+  type FaceEntry,
+  type FileEntry,
+  type PeopleMarks,
+  type PersonEntry,
+  type PersonMark,
+} from "@/features/library";
 import { readStorage, writeStorage } from "@/lib/storage";
 import { addToMean, CLEAR_WIDTH, closest, MAYBE_SAME, mergeMeans, similarity, thresholdFor } from "./match";
 import type { FoundFace } from "./faces.worker";
 
 /**
- * People live on this device only: faces, their descriptors and names are
- * never sent anywhere, and are not part of the index backup. Another device
- * finds the same people by itself.
+ * Faces and their descriptors stay on this device: each device finds faces by
+ * itself. Names (and who is hidden or the same person) go to the person's other
+ * devices in the index backup, with where those faces are (library/people-marks.ts).
  */
 
 /** Bumped when the models or settings change, so photos are looked at again. */
@@ -16,16 +30,17 @@ export const FACE_MODEL_VERSION = 1;
 /** A person shows up once they are in this many photos (or have a name). */
 export const MIN_PHOTOS = 2;
 
-const PREF = "shinduk.people";
 const prefListeners = new Set<() => void>();
 
 export function peopleEnabled(): boolean {
-  return readStorage<string>(PREF, "on") !== "off";
+  return readStorage<string>(PEOPLE_PREF, "on") !== "off";
 }
 
 export function setPeopleEnabled(on: boolean): void {
-  writeStorage(PREF, on ? "on" : "off");
+  writeStorage(PEOPLE_PREF, on ? "on" : "off");
   for (const fn of prefListeners) fn();
+  // The next index backup then has the names, or no longer has them.
+  void markDirty().catch(() => undefined);
 }
 
 /** For useSyncExternalStore: the People switch, in this tab. */
@@ -43,14 +58,26 @@ const newId = () => crypto.randomUUID();
  */
 export async function saveFaces(fileId: string, found: readonly FoundFace[]): Promise<void> {
   const db = libraryDb();
-  await db.transaction("rw", [db.faces, db.people, db.faceScans], async () => {
+  await db.transaction("rw", [db.faces, db.people, db.faceScans, db.meta], async () => {
     // A photo looked at again replaces its old faces.
     const old = await db.faces.where("fileId").equals(fileId).toArray();
     if (old.length) await removeFaces(old);
     const people = await db.people.toArray();
     const now = Date.now();
     const faces = found.map((face) => ({ ...face, id: newId() }));
-    for (const { personId, face } of assign(faces, people, now)) {
+    // Faces named on another device go to that person; the rest by likeness.
+    const named = placeNamed(fileId, faces, people, await knownMarks(), now);
+    const rest = faces.filter((f) => !named.some((n) => n.face.id === f.id));
+    const placed = [
+      ...named,
+      ...assign(
+        rest,
+        people,
+        now,
+        named.map((n) => n.personId),
+      ),
+    ];
+    for (const { personId, face } of placed) {
       await db.faces.add({
         id: face.id,
         fileId,
@@ -66,6 +93,186 @@ export async function saveFaces(fileId: string, found: readonly FoundFace[]): Pr
   });
 }
 
+async function knownMarks(): Promise<PersonMark[]> {
+  return (await getMeta<PeopleMarks>(META.peopleMarks))?.people ?? [];
+}
+
+/** Adds a face to a person in place: their average (clear faces only) and count. */
+function addFace(person: PersonEntry, face: { box: FaceEntry["box"]; embedding: Float32Array }) {
+  if (face.box[2] >= CLEAR_WIDTH) person.centroid = addToMean(person.centroid, person.faces, face.embedding);
+  person.faces += 1;
+}
+
+/** Someone named on another device, starting here with their first face. */
+function personFromMark(mark: PersonMark, face: { id: string; embedding: Float32Array }, now: number) {
+  return {
+    id: mark.id,
+    name: mark.name,
+    centroid: Float32Array.from(face.embedding),
+    faces: 1,
+    coverFaceId: face.id,
+    hidden: mark.hidden,
+    createdAt: now,
+    updatedAt: mark.updatedAt,
+  } satisfies PersonEntry;
+}
+
+/** The faces of one photo that another device gave a name (changing `people` in place). */
+function placeNamed<F extends { id: string; box: FaceEntry["box"]; embedding: Float32Array }>(
+  fileId: string,
+  faces: readonly F[],
+  people: PersonEntry[],
+  marks: readonly PersonMark[],
+  now: number,
+): { personId: string; face: F }[] {
+  const out: { personId: string; face: F }[] = [];
+  const free = new Set(faces);
+  for (const mark of marks) {
+    const boxes = mark.faces.filter((m) => m.fileId === fileId).map((m) => m.box);
+    if (boxes.length === 0) continue;
+    const best = [...free]
+      .map((face) => ({ face, overlap: Math.max(...boxes.map((b) => sameFace(b, face.box))) }))
+      .filter((x) => x.overlap > 0)
+      .sort((a, b) => b.overlap - a.overlap)[0];
+    if (!best) continue;
+    free.delete(best.face);
+    const person = people.find((p) => p.id === mark.id);
+    if (person) addFace(person, best.face);
+    else people.push(personFromMark(mark, best.face, now));
+    out.push({ personId: mark.id, face: best.face });
+  }
+  return out;
+}
+
+/** When someone was last changed by hand. */
+const changedAt = (p: PersonEntry) => p.updatedAt ?? p.createdAt;
+const touched = (p: PersonEntry) => Boolean(p.name) || p.hidden || Boolean(p.updatedAt);
+const sameName = (name: string | null) => name?.trim().toLocaleLowerCase() ?? "";
+
+/** Moves every face of one person to another id; that person is made from them when missing. */
+async function moveFaces(from: PersonEntry, into: string) {
+  const db = libraryDb();
+  await db.faces.where("personId").equals(from.id).modify({ personId: into });
+  if (!(await db.people.get(into))) await db.people.add({ ...from, id: into });
+  await db.people.delete(from.id);
+  await recount(into);
+}
+
+/**
+ * Puts names that came from another device on the faces already found here.
+ * Groups nobody named here take the name of the faces in them. A name given
+ * on this device stays, unless the other device changed the same person later.
+ * Returns whether there was anything to do.
+ */
+export async function applyPeopleMarks(): Promise<boolean> {
+  const db = libraryDb();
+  if (!(await getMeta<boolean>(META.peopleMarksNew))) return false;
+  await db.transaction("rw", [db.faces, db.people, db.meta], async () => {
+    const now = Date.now();
+    const known = (await getMeta<PeopleMarks>(META.peopleMarks)) ?? { people: [] };
+
+    // Put together on another device: the same here.
+    for (const m of known.merged ?? []) {
+      const person = await db.people.get(m.id);
+      if (person && m.into !== m.id && m.at >= changedAt(person)) await moveFaces(person, m.into);
+    }
+
+    // The same name given on two devices before they knew of each other: one person, under one id.
+    for (const mark of known.people) {
+      const name = sameName(mark.name);
+      if (!name || (await db.people.get(mark.id))) continue;
+      const here = await db.people.filter((p) => sameName(p.name) === name).toArray();
+      const [twin] = here;
+      // The stored list has this device's own people too.
+      const there = known.people.filter((p) => sameName(p.name) === name && p.id !== twin?.id);
+      if (!twin || here.length > 1 || there.length > 1) continue;
+      // Both devices pick the same id: the smaller one.
+      if (mark.id < twin.id) {
+        await moveFaces(twin, mark.id);
+        await rememberMerged(twin.id, mark.id, Math.max(now, changedAt(twin)));
+      } else {
+        await rememberMerged(mark.id, twin.id, Math.max(now, mark.updatedAt));
+      }
+    }
+
+    const marks = await knownMarks();
+    for (const mark of marks) {
+      const person = await db.people.get(mark.id);
+      if (person && mark.updatedAt > changedAt(person))
+        await db.people.update(mark.id, {
+          name: mark.name,
+          hidden: mark.hidden,
+          updatedAt: mark.updatedAt,
+        });
+    }
+
+    // Which faces here are those named there, and how often in each group nobody named.
+    const people = new Map((await db.people.toArray()).map((p) => [p.id, p]));
+    const photos = [...new Set(marks.flatMap((m) => m.faces.map((f) => f.fileId)))];
+    const facesIn = new Map<string, FaceEntry[]>();
+    for (const f of await db.faces.where("fileId").anyOf(photos).toArray())
+      facesIn.set(f.fileId, [...(facesIn.get(f.fileId) ?? []), f]);
+    const goesTo = new Map<string, { face: FaceEntry; mark: PersonMark; overlap: number }>();
+    for (const mark of marks) {
+      for (const { fileId, box } of mark.faces) {
+        for (const face of facesIn.get(fileId) ?? []) {
+          const overlap = sameFace(box, face.box);
+          const owner = people.get(face.personId);
+          if (!overlap || face.fixed || (owner && touched(owner))) continue;
+          if (overlap > (goesTo.get(face.id)?.overlap ?? 0)) goesTo.set(face.id, { face, mark, overlap });
+        }
+      }
+    }
+    const votes = new Map<string, Map<string, number>>();
+    for (const { face, mark } of goesTo.values()) {
+      const group = votes.get(face.personId) ?? new Map<string, number>();
+      group.set(mark.id, (group.get(mark.id) ?? 0) + 1);
+      votes.set(face.personId, group);
+    }
+
+    const byId = new Map(marks.map((m) => [m.id, m]));
+    const changed = new Set<string>();
+    const give = async (face: FaceEntry, mark: PersonMark) => {
+      if (!(await db.people.get(mark.id))) await db.people.add(personFromMark(mark, face, now));
+      await db.faces.update(face.id, { personId: mark.id });
+      changed.add(face.personId).add(mark.id);
+    };
+    for (const { face, mark } of goesTo.values()) await give(face, mark);
+    // The rest of such a group looks like the same person: it follows, one face in each photo.
+    for (const [groupId, group] of votes) {
+      const [winner] = [...group].sort((a, b) => b[1] - a[1]);
+      const mark = winner && byId.get(winner[0]);
+      if (!mark) continue;
+      const taken = new Set(
+        (await db.faces.where("personId").equals(mark.id).toArray()).map((f) => f.fileId),
+      );
+      for (const face of await db.faces.where("personId").equals(groupId).toArray()) {
+        if (face.fixed || taken.has(face.fileId)) continue;
+        taken.add(face.fileId);
+        await give(face, mark);
+      }
+    }
+    for (const id of changed) await recount(id);
+    await setMeta(META.peopleMarksNew, false);
+  });
+  return true;
+}
+
+/** Photos with faces named on another device and not found here yet: looked at first, so names show up soon. */
+export async function photosToNameFirst(): Promise<string[]> {
+  const people = new Set(await libraryDb().people.toCollection().primaryKeys());
+  return (await knownMarks())
+    .filter((m) => !people.has(m.id))
+    .flatMap((m) => m.faces.slice(0, 5).map((f) => f.fileId));
+}
+
+/** Names given before names were shared: one backup takes them to the other devices. */
+export async function shareNamesOnce(): Promise<void> {
+  if (await getMeta<boolean>(META.peopleShared)) return;
+  if ((await libraryDb().people.filter(touched).count()) > 0) await markDirty();
+  await setMeta(META.peopleShared, true);
+}
+
 /** Puts the faces of one photo with people (changing `people` in place: new people, averages). */
 function assign<F extends { id: string; box: [number, number, number, number]; embedding: Float32Array }>(
   faces: readonly F[],
@@ -79,10 +286,7 @@ function assign<F extends { id: string; box: [number, number, number, number]; e
     const match = closest(face.embedding, people, thresholdFor(face.box[2]), taken);
     let person = match?.person;
     if (person) {
-      if (face.box[2] >= CLEAR_WIDTH) {
-        person.centroid = addToMean(person.centroid, person.faces, face.embedding);
-      }
-      person.faces += 1;
+      addFace(person, face);
     } else {
       person = {
         id: newId(),
@@ -181,11 +385,13 @@ function bestFace(faces: readonly FaceEntry[]): FaceEntry {
 }
 
 export async function renamePerson(personId: string, name: string): Promise<void> {
-  await libraryDb().people.update(personId, { name: name.trim() || null });
+  await libraryDb().people.update(personId, { name: name.trim() || null, updatedAt: Date.now() });
+  await markDirty();
 }
 
 export async function setPersonHidden(personId: string, hidden: boolean): Promise<void> {
-  await libraryDb().people.update(personId, { hidden });
+  await libraryDb().people.update(personId, { hidden, updatedAt: Date.now() });
+  await markDirty();
 }
 
 /** What a merge changed, to undo it. */
@@ -199,31 +405,45 @@ export interface MergeUndo {
 export async function mergePeople(into: string, from: string): Promise<MergeUndo | null> {
   if (into === from) return null;
   const db = libraryDb();
-  return db.transaction("rw", [db.faces, db.people], async () => {
+  const undo = await db.transaction("rw", [db.faces, db.people, db.meta], async () => {
     const [a, b] = await Promise.all([db.people.get(into), db.people.get(from)]);
     if (!a || !b) return null;
     const moved = await db.faces.where("personId").equals(from).primaryKeys();
     await db.faces.where("personId").equals(from).modify({ personId: into });
+    const now = Date.now();
     await db.people.update(into, {
+      updatedAt: now,
       centroid: mergeMeans(a.centroid, a.faces, b.centroid, b.faces),
       faces: a.faces + b.faces,
       name: a.name ?? b.name,
       hidden: a.hidden && b.hidden,
     });
     await db.people.delete(from);
+    if (touched(b)) await rememberMerged(from, into, now);
     return { into: a, from: b, faceIds: moved };
   });
+  await markDirty();
+  return undo;
 }
 
 /** Takes a merge back: both people as they were. */
 export async function undoMerge(undo: MergeUndo): Promise<void> {
   const db = libraryDb();
   await db.transaction("rw", [db.faces, db.people], async () => {
-    await db.people.bulkPut([undo.into, undo.from]);
+    // Newer than the merge, so other devices take it back too.
+    const now = Date.now() + 1;
+    await db.people.bulkPut([undo.into, undo.from].map((p) => (touched(p) ? { ...p, updatedAt: now } : p)));
     await db.faces.where("id").anyOf(undo.faceIds).modify({ personId: undo.from.id });
     await recount(undo.into.id);
     await recount(undo.from.id);
   });
+  await markDirty();
+}
+
+/** A named or hidden person's faces were changed by hand: other devices take the new list. */
+async function touch(personId: string) {
+  const person = await libraryDb().people.get(personId);
+  if (person && touched(person)) await libraryDb().people.update(personId, { updatedAt: Date.now() });
 }
 
 /** "Not this person" for one face: it becomes someone of its own. */
@@ -242,9 +462,11 @@ export async function removeFace(faceId: string): Promise<void> {
       createdAt: Date.now(),
     };
     await db.people.add(person);
-    await db.faces.update(face.id, { personId: person.id });
+    await db.faces.update(face.id, { personId: person.id, fixed: true });
     await recount(face.personId);
+    await touch(face.personId);
   });
+  await markDirty();
 }
 
 /** "Not this person": the photos' faces of this person become someone new (each their own). */
@@ -267,20 +489,27 @@ export async function removeFromPerson(personId: string, fileIds: readonly strin
         createdAt: now,
       };
       await db.people.add(person);
-      await db.faces.update(face.id, { personId: person.id });
+      await db.faces.update(face.id, { personId: person.id, fixed: true });
     }
     await recount(personId);
+    await touch(personId);
   });
+  await markDirty();
 }
 
-/** Removes every face and person on this device; photos are looked at again from the start. */
+/**
+ * Removes every face and person on this device, also from its next backup; photos are
+ * looked at again from the start. Other devices keep theirs.
+ */
 export async function forgetPeople(): Promise<void> {
   const db = libraryDb();
-  await db.transaction("rw", [db.faces, db.people, db.faceScans], async () => {
+  await db.transaction("rw", [db.faces, db.people, db.faceScans, db.meta], async () => {
+    await db.meta.bulkDelete([META.peopleMarks, META.peopleMarksNew]);
     await db.faces.clear();
     await db.people.clear();
     await db.faceScans.clear();
   });
+  await markDirty();
 }
 
 export interface PersonSummary {

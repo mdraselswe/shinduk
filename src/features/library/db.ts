@@ -26,7 +26,7 @@ export class LibraryDb extends Dexie {
   meta!: EntityTable<{ key: string; value: unknown }, "key">;
   thumbs!: EntityTable<{ fileId: string; blob: Blob; at: number }, "fileId">;
   shares!: EntityTable<ShareEntry, "id">;
-  /** People (src/features/people): kept on this device only, never in the index backup. */
+  /** People (src/features/people): faces stay on this device; names go in the index backup (people-marks.ts). */
   faces!: EntityTable<FaceEntry, "id">;
   people!: EntityTable<PersonEntry, "id">;
   faceScans!: EntityTable<FaceScan, "fileId">;
@@ -110,6 +110,12 @@ export const META = {
   deletedFiles: "deletedFiles",
   /** Albums deleted here or on another device ({ id, at }), so no backup brings them back. */
   deletedAlbums: "deletedAlbums",
+  /** Names of people from every device, with where their faces are (PeopleMarks). */
+  peopleMarks: "peopleMarks",
+  /** Names came in from another device and are not on this device's faces yet. */
+  peopleMarksNew: "peopleMarksNew",
+  /** This device's names were put in a backup once (names given before they were shared). */
+  peopleShared: "peopleShared",
 } as const;
 
 export async function getMeta<T>(key: string): Promise<T | undefined> {

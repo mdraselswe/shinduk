@@ -5,6 +5,7 @@ import { libraryDb, logActivity, markDirty, META, getMeta, setMeta } from "./db"
 import { kindOf, mimeOf } from "./kinds";
 import { newerFileChanges, planAlbumMerge } from "./merge";
 import { baseName, joinPath, parentPath, uniqueName } from "./paths";
+import { readPeopleMarks, savePeopleMarks, sharesPeople } from "./people-marks";
 import type { AlbumsSnapshot, AlbumTombstone, FileEntry, IndexSnapshot, Source, VaultKeys } from "./types";
 
 export const LIBRARY_TITLE = "Shinduk Library";
@@ -116,6 +117,7 @@ export async function buildSnapshot(): Promise<IndexSnapshot> {
     items: await db.albumItems.toArray(),
     ...(deletedAlbums.length ? { deleted: deletedAlbums } : {}),
   };
+  const people = sharesPeople() ? await readPeopleMarks() : { people: [] };
   return {
     format: "shinduk-index",
     version: 1,
@@ -128,6 +130,7 @@ export async function buildSnapshot(): Promise<IndexSnapshot> {
     deviceId: await deviceId(),
     ...(deleted.length ? { deleted } : {}),
     ...(albums.albums.length || deletedAlbums.length ? { albums } : {}),
+    ...(people.people.length || people.merged?.length ? { people } : {}),
   };
 }
 
@@ -279,7 +282,7 @@ export async function mergeSnapshot(
 ): Promise<number> {
   const db = libraryDb();
   const gone = snapshot.deleted ?? [];
-  const tables = [db.files, db.sources, db.meta, db.thumbs, db.albums, db.albumItems];
+  const tables = [db.files, db.sources, db.meta, db.thumbs, db.albums, db.albumItems, db.people, db.faces];
   const changed = await db.transaction("rw", tables, async () => {
     const deleted = new Set([...((await getMeta<string[]>(META.deletedFiles)) ?? []), ...gone]);
     const have = new Set(await db.files.toCollection().primaryKeys());
@@ -299,12 +302,13 @@ export async function mergeSnapshot(
     }
     if (newSources.length) await db.sources.bulkPut(newSources);
     const albums = await mergeAlbums(snapshot.albums, deleted);
+    const people = await savePeopleMarks(snapshot.people);
     if (gone.length) await rememberDeleted(gone);
     if (snapshot.vault && !(await getMeta<VaultKeys>(META.vaultKeys)))
       await setMeta(META.vaultKeys, snapshot.vault);
     if (snapshot.inviteCode && !(await getMeta<string>(META.inviteCode)))
       await setMeta(META.inviteCode, snapshot.inviteCode);
-    const any = fresh.length + drop.length + newSources.length + albums + updated > 0;
+    const any = fresh.length + drop.length + newSources.length + albums + people + updated > 0;
     return { added: fresh.length, any };
   });
   // This device's next backup then carries the union, so every device ends up with the same list.
@@ -392,7 +396,8 @@ async function mergeAlbums(incoming: AlbumsSnapshot | undefined, deletedFiles: R
 
 export async function importSnapshot(snapshot: IndexSnapshot): Promise<void> {
   const db = libraryDb();
-  await db.transaction("rw", [db.files, db.sources, db.meta, db.albums, db.albumItems], async () => {
+  const tables = [db.files, db.sources, db.meta, db.albums, db.albumItems, db.people, db.faces];
+  await db.transaction("rw", tables, async () => {
     await db.sources.bulkPut(snapshot.sources.map((s) => ({ ...s, lastScanAt: null })));
     await db.files.bulkPut(snapshot.files);
     if (snapshot.albums) {
@@ -400,6 +405,7 @@ export async function importSnapshot(snapshot: IndexSnapshot): Promise<void> {
       await db.albumItems.bulkPut(snapshot.albums.items);
       if (snapshot.albums.deleted) await setMeta(META.deletedAlbums, snapshot.albums.deleted);
     }
+    await savePeopleMarks(snapshot.people);
     if (snapshot.vault) await setMeta(META.vaultKeys, snapshot.vault);
     if (snapshot.inviteCode) await setMeta(META.inviteCode, snapshot.inviteCode);
   });

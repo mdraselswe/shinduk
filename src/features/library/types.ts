@@ -144,6 +144,30 @@ export interface IndexSnapshot {
   deleted?: string[];
   /** Custom albums (older backups have none; older app versions ignore it). */
   albums?: AlbumsSnapshot;
+  /** People's names (older backups have none; left out while People is off). Never face descriptors. */
+  people?: PeopleMarks;
+}
+
+/** Where a named person's face is: a photo and a place in it. Not what the face looks like. */
+export interface FaceMark {
+  fileId: string;
+  box: [number, number, number, number];
+}
+
+/** Someone named or hidden by hand, as devices tell each other (ADR 0009). */
+export interface PersonMark {
+  id: string;
+  name: string | null;
+  hidden: boolean;
+  /** The last change by hand: the newer one wins. */
+  updatedAt: number;
+  faces: FaceMark[];
+}
+
+export interface PeopleMarks {
+  people: PersonMark[];
+  /** People put together with another one ("Same person"): id, the one they became, when. */
+  merged?: { id: string; into: string; at: number }[];
 }
 
 /** A custom album: a list of files, nothing more (ADR 0010). Removing it never touches the files. */
@@ -211,6 +235,8 @@ export interface FaceEntry {
   embedding: Float32Array;
   /** Not made any more (it came out black on iPhones): the face is shown from the thumbnail. */
   crop?: Blob;
+  /** Taken out of a person by hand on this device: another device's names leave it alone. */
+  fixed?: boolean;
   at: number;
 }
 
@@ -224,6 +250,8 @@ export interface PersonEntry {
   coverFaceId: string;
   hidden: boolean;
   createdAt: number;
+  /** The last change by hand (name, hide, merge, faces taken out); unset when never touched. */
+  updatedAt?: number;
 }
 
 /** A photo already looked at for faces (with the model version that looked). */

@@ -2,9 +2,18 @@
 
 import { features } from "@/config";
 import { thumbnailBlob } from "@/features/files";
-import { getMeta, libraryDb, META, setMeta } from "@/features/library";
+import { getMeta, libraryDb, META, setMeta, type FileEntry } from "@/features/library";
 import type { FacesRequest, FacesResponse, FoundFace } from "./faces.worker";
-import { FACE_MODEL_VERSION, GROUPING_VERSION, peopleEnabled, regroupFaces, saveFaces } from "./people-store";
+import {
+  applyPeopleMarks,
+  FACE_MODEL_VERSION,
+  GROUPING_VERSION,
+  peopleEnabled,
+  photosToNameFirst,
+  regroupFaces,
+  saveFaces,
+  shareNamesOnce,
+} from "./people-store";
 
 /**
  * Looks through photo thumbnails for faces, newest photos first, a few at a
@@ -108,19 +117,20 @@ function mayRun(busy: () => boolean): boolean {
   );
 }
 
-/** The next photos to look at: not looked at yet with this model (nor skipped), newest first. */
+/** The next photos to look at: not looked at yet with this model (nor skipped). Those named on another device first, then the newest. */
 async function nextPhotos(limit: number, skip: ReadonlySet<string>) {
   const db = libraryDb();
   const seen = new Set<string>();
   await db.faceScans.each((s) => {
     if (s.version === FACE_MODEL_VERSION) seen.add(s.fileId);
   });
-  return db.files
-    .orderBy("date")
-    .reverse()
-    .filter((f) => f.kind === "photo" && !f.vault && !f.trashedAt && !seen.has(f.id) && !skip.has(f.id))
-    .limit(limit)
-    .toArray();
+  const wanted = (f: FileEntry) =>
+    f.kind === "photo" && !f.vault && !f.trashedAt && !seen.has(f.id) && !skip.has(f.id);
+  const first = (await db.files.bulkGet([...new Set(await photosToNameFirst())])).filter(
+    (f) => f !== undefined && wanted(f),
+  );
+  if (first.length) return first.filter((f) => f !== undefined).slice(0, limit);
+  return db.files.orderBy("date").reverse().filter(wanted).limit(limit).toArray();
 }
 
 /**
@@ -149,6 +159,9 @@ export function startPeopleIndexer(busy: () => boolean): () => void {
         await sleep(5000);
         continue;
       }
+      // Names from other devices first, then new photos.
+      await shareNamesOnce().catch(() => undefined);
+      await applyPeopleMarks().catch((error: unknown) => console.warn("People's names:", error));
       const photos = await nextPhotos(BATCH, skip).catch(() => []);
       if (photos.length === 0) {
         set({ running: false });

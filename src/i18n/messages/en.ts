@@ -747,7 +747,8 @@ export const en = {
   "people.emptyBody":
     "Shinduk looks for faces in your photos on this device. Faces that are small in the picture, like people far away in a group photo, can't be told apart yet.",
   "people.off": "People is off",
-  "people.offBody": "Turn it on to group your photos by the people in them. It all happens on this device.",
+  "people.offBody":
+    "Turn it on to group your photos by the people in them. Faces are found on this device; names go to your other devices.",
   "people.turnOn": "Turn on People",
   "people.name": "Name",
   "people.nameLabel": "Person's name",
@@ -773,13 +774,13 @@ export const en = {
   "people.gone": "This person isn't here any more.",
   "settings.people": "People",
   "settings.peopleNote":
-    "Faces are found and grouped on this device only: no face, name or picture is sent anywhere. The first time, about 10 MB of face models download from Shinduk. Each device does this on its own; vault photos are never looked at.",
+    "Each device finds faces by itself, and what a face looks like never leaves it. The names you give, who you hide, and where those faces are in your photos go to your other devices through your private Telegram library. The first time, about 10 MB of face models download from Shinduk. Vault photos are never looked at.",
   "settings.peopleOn": "Find people in photos",
   "settings.peopleOnHint": "Looks through photo thumbnails while Shinduk is open and not uploading.",
   "settings.peopleForget": "Forget all faces",
-  "settings.peopleForgetSub": "Removes faces and names from this device. Photos are not touched.",
+  "settings.peopleForgetSub": "Removes faces and names from this device. Your other devices keep theirs.",
   "settings.peopleForgetBody":
-    "Every face and name on this device is removed, and photos are looked through again from the start. Your photos are not touched.",
+    "Every face and name on this device is removed, and photos are looked through again from the start. Names kept on your other devices can come back from there. Your photos are not touched.",
   "settings.peopleForgot": "Faces forgotten",
   "share.zipNote": "The {count} files go in one ZIP.",
   "storage.title": "Storage",

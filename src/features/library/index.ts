@@ -6,6 +6,7 @@ export * from "./kinds";
 export * from "./library-service";
 export * from "./merge";
 export * from "./paths";
+export * from "./people-marks";
 export { useLive } from "./use-live";
 export type * from "./types";
 export { sourceLabel } from "./source-label";

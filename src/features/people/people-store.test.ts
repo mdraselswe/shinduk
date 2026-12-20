@@ -1,12 +1,25 @@
 // @vitest-environment node
 import "fake-indexeddb/auto";
 import { describe, expect, it } from "vitest";
-import { libraryDb, type FileEntry } from "@/features/library";
+import {
+  getMeta,
+  libraryDb,
+  mergeSnapshot,
+  META,
+  readPeopleMarks,
+  setMeta,
+  type FileEntry,
+  type IndexSnapshot,
+  type PeopleMarks,
+  type PersonMark,
+} from "@/features/library";
 import type { FoundFace } from "./faces.worker";
 import {
+  applyPeopleMarks,
   forgetPeople,
   listPeople,
   mergePeople,
+  photosToNameFirst,
   regroupFaces,
   removeFace,
   removeFromPerson,
@@ -209,5 +222,140 @@ describe("people", () => {
     expect(after?.name).toBe("Rasel");
     expect(after?.faces).toBe(2);
     expect((await db.faces.get(stray.id))?.personId).not.toBe(rasel.person.id);
+  });
+});
+
+describe("names from another device", () => {
+  const people = (marks: PeopleMarks): IndexSnapshot => ({
+    format: "shinduk-index",
+    version: 1,
+    exportedAt: 1,
+    libraryChatId: 1,
+    sources: [],
+    files: [],
+    vault: null,
+    people: marks,
+  });
+  /** A device with faces of person 1 in p1–p3 and person 2 in p4–p5. */
+  async function device() {
+    const db = library();
+    await db.files.bulkPut(["p1", "p2", "p3", "p4", "p5"].map((id) => photo(id)));
+    for (const id of ["p1", "p2", "p3"]) await saveFaces(id, [face(1)]);
+    for (const id of ["p4", "p5"]) await saveFaces(id, [face(2)]);
+    return db;
+  }
+  const who = async (fileId: string) => {
+    const [found] = await libraryDb().faces.where("fileId").equals(fileId).toArray();
+    return found ? ((await libraryDb().people.get(found.personId)) ?? null) : null;
+  };
+  const mark = (patch: Partial<PersonMark> = {}): PersonMark => ({
+    id: "a-ira",
+    name: "Ira",
+    hidden: false,
+    updatedAt: 1000,
+    faces: [{ fileId: "p1", box: [0.21, 0.2, 0.3, 0.3] }],
+    ...patch,
+  });
+  const receive = async (marks: PeopleMarks) => {
+    await mergeSnapshot(people(marks));
+    await applyPeopleMarks();
+  };
+
+  it("sends names and places, never descriptors", async () => {
+    await device();
+    await renamePerson((await who("p1"))?.id ?? "", "Ira");
+    const marks = await readPeopleMarks();
+    expect(marks.people).toHaveLength(1);
+    expect(marks.people[0]).toMatchObject({ name: "Ira", hidden: false });
+    expect(marks.people[0]?.faces.map((f) => f.fileId).sort()).toEqual(["p1", "p2", "p3"]);
+    expect(JSON.stringify(marks)).not.toMatch(/embedding|centroid/);
+    expect(await getMeta(META.dirtySince)).toBeTruthy();
+  });
+
+  it("names the whole group a named face is in, and nobody else", async () => {
+    await device();
+    await receive({ people: [mark()] });
+    for (const id of ["p1", "p2", "p3"]) expect(await who(id)).toMatchObject({ id: "a-ira", name: "Ira" });
+    expect((await who("p4"))?.name).toBeNull();
+    expect(await who("p1")).toMatchObject({ faces: 3 });
+  });
+
+  it("names faces found after the names came, and looks at their photos first", async () => {
+    const db = library();
+    await db.files.bulkPut([photo("p1"), photo("p2")]);
+    await receive({ people: [mark()] });
+    expect(await photosToNameFirst()).toEqual(["p1"]);
+    await saveFaces("p1", [face(1)]);
+    await saveFaces("p2", [face(1)]);
+    expect(await who("p2")).toMatchObject({ id: "a-ira", name: "Ira" });
+    expect(await photosToNameFirst()).toEqual([]);
+  });
+
+  it("takes the newer name, not the older one", async () => {
+    await device();
+    await receive({ people: [mark()] });
+    await receive({ people: [mark({ name: "Ira R", updatedAt: 2000 })] });
+    expect((await who("p1"))?.name).toBe("Ira R");
+    await receive({ people: [mark({ name: "Old", updatedAt: 1500 })] });
+    expect((await who("p1"))?.name).toBe("Ira R");
+  });
+
+  it("keeps a different name given here", async () => {
+    await device();
+    await renamePerson((await who("p1"))?.id ?? "", "Mum");
+    await receive({ people: [mark()] });
+    expect((await who("p1"))?.name).toBe("Mum");
+  });
+
+  it("makes one person of the same name given on both devices, with the same id on both", async () => {
+    await device();
+    await renamePerson((await who("p1"))?.id ?? "", "ira ");
+    const here = (await who("p1"))?.id ?? "";
+    const there = "zzz";
+    await receive({ people: [mark({ id: there })] });
+    expect((await who("p1"))?.id).toBe(here);
+    const sent = await readPeopleMarks();
+    expect(sent.people.map((p) => p.id)).toEqual([here]);
+
+    // The other device gets that and moves to the same id.
+    const db = await device();
+    const own = await who("p1");
+    if (!own) throw new Error("no person");
+    await db.people.put({ ...own, id: there, name: "Ira", updatedAt: 1000 });
+    await db.people.delete(own.id);
+    await db.faces.where("personId").equals(own.id).modify({ personId: there });
+    await receive(sent);
+    expect((await who("p1"))?.id).toBe(here);
+    expect((await readPeopleMarks()).people.map((p) => p.id)).toEqual([here]);
+  });
+
+  it("passes on that two people are the same", async () => {
+    await device();
+    const other = mark({ id: "b", name: "Ira 2", faces: [{ fileId: "p4", box: [0.2, 0.2, 0.3, 0.3] }] });
+    await receive({ people: [mark(), other] });
+    expect((await who("p4"))?.id).toBe("b");
+    await receive({ people: [], merged: [{ id: "b", into: "a-ira", at: 3000 }] });
+    expect((await who("p4"))?.id).toBe("a-ira");
+    expect((await readPeopleMarks()).people.map((p) => p.id)).toEqual(["a-ira"]);
+  });
+
+  it("leaves a face alone that was taken out by hand here", async () => {
+    const db = await device();
+    await receive({ people: [mark()] });
+    const [found] = await db.faces.where("fileId").equals("p1").toArray();
+    await removeFace(found?.id ?? "");
+    await receive({ people: [mark({ name: "Ira R", updatedAt: Date.now() + 5000 })] });
+    expect((await who("p1"))?.name).toBeNull();
+    expect((await who("p2"))?.name).toBe("Ira R");
+  });
+
+  it("asks for no backup when nothing is new, and drops names when faces are forgotten", async () => {
+    await device();
+    await receive({ people: [mark()] });
+    await setMeta(META.dirtySince, null);
+    await receive({ people: [mark()] });
+    expect(await getMeta(META.dirtySince)).toBeNull();
+    await forgetPeople();
+    expect(await readPeopleMarks()).toEqual({ people: [] });
   });
 });
