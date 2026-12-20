@@ -54,6 +54,8 @@ test("a changed file lists its earlier version and puts it back as a copy", asyn
   }, DB_NAME);
 
   await page.goto(url("/app/files"));
+  // The Files screen opens on its folders and what was added lately: find it by name.
+  await page.getByRole("textbox", { name: m["files.searchPlaceholder"] }).fill(name);
   const row = page.getByRole("listitem").filter({ hasText: name }).first();
   await row.getByRole("button", { name: new RegExp(`^${m["common.more"]}`) }).click();
   await page
