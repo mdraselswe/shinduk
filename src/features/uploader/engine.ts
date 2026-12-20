@@ -645,7 +645,7 @@ class UploadEngine {
           favorite: false,
           trashedAt: null,
         });
-        if (samePath) await db.files.update(samePath.id, { trashedAt: now, changedAt: now });
+        if (samePath) await db.files.update(samePath.id, replaced(samePath, id, now));
         await db.queue.update(item.id, {
           state: "skipped",
           skipReason: "duplicate",
@@ -809,7 +809,7 @@ class UploadEngine {
         if (!mended) await db.files.add(entry);
         if (samePath && !mended) {
           const at = Date.now();
-          await db.files.update(samePath.id, { trashedAt: at, changedAt: at });
+          await db.files.update(samePath.id, replaced(samePath, id, at));
         }
         // Vault files keep no readable thumbnail on the device.
         if (info.thumb && !vault) await db.thumbs.put({ fileId: id, blob: info.thumb, at: Date.now() });
@@ -965,6 +965,13 @@ class UploadEngine {
     this.wakeLock = null;
   }
 }
+
+/**
+ * The copy a changed file replaces: hidden, and kept as an earlier version of
+ * the new one (ADR 0013). The vault has none: it keeps only what is in it now.
+ */
+const replaced = (old: FileEntry, by: string, at: number): Partial<FileEntry> =>
+  old.vault ? { trashedAt: at, changedAt: at } : { trashedAt: at, changedAt: at, replacedBy: by };
 
 const copyOf = ({ size, hash, quick, parts, uploadedAt }: FileEntry): NewCopy => ({
   size,

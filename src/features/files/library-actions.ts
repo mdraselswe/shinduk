@@ -2,6 +2,7 @@
 
 import { libraryDb, logActivity, markDirty, rememberDeleted } from "@/features/library";
 import { telegram } from "@/infrastructure/telegram";
+import { withEarlierVersions } from "./versions";
 
 /** Changes to the library made from the browser: favourites, trash, restore, delete for good. */
 
@@ -37,12 +38,13 @@ const partKey = (chatId: number, messageId: number) => `${String(chatId)}:${Stri
 /**
  * Removes files from the index and their messages from Telegram. A message
  * that another (kept) entry still points to, a deduplicated copy, stays.
+ * A file's earlier versions go with it.
  */
 export async function deleteForever(ids: readonly string[]): Promise<{ deleted: number; kept: number }> {
   const db = libraryDb();
   const doomed = await db.files
     .where("id")
-    .anyOf([...ids])
+    .anyOf(await withEarlierVersions(ids))
     .toArray();
   const doomedIds = new Set(doomed.map((f) => f.id));
   const inUse = new Set<string>();

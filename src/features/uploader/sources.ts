@@ -13,6 +13,8 @@ import { quickFingerprint } from "./hashing";
 import { forgetFolder, reviveFolder } from "@/infrastructure/native";
 import { mapLimit, yieldToMain } from "@/lib/concurrency";
 import { heldFile, holdFile, KEEP_COPY_LIMIT } from "./picked";
+import { finishTakeout, startTakeout, takeoutWaiting } from "./takeout";
+import type { TakeoutFile } from "./takeout-plan";
 
 /**
  * Backup sources: PC folders (File System Access handles, remembered in
@@ -209,7 +211,7 @@ async function takenWith(
 
 export async function addFolderSource(
   handle: FileSystemDirectoryHandle,
-  options: { autoSync: boolean; mediaOnly?: boolean },
+  options: { autoSync: boolean; mediaOnly?: boolean; label?: string },
 ): Promise<Source> {
   const db = libraryDb();
   const known = await sourceOf(handle);
@@ -230,7 +232,7 @@ export async function addFolderSource(
   const source: Source = {
     id: crypto.randomUUID().slice(0, 12),
     kind: "folder",
-    label: handle.name,
+    label: options.label ?? handle.name,
     topicId: null,
     createdAt: Date.now(),
     lastScanAt: null,
@@ -470,6 +472,8 @@ async function scan(
   };
   const seenPending = new Set<string>();
   let complete = true;
+  // A Takeout folder is listed whole first: which photos are album copies is known only then.
+  const albumCopies = source.takeout ? await planTakeoutScan(sourceId, dir, leftOut) : null;
   let batch: QueueItem[] = [];
   const flush = async () => {
     if (batch.length) await db.queue.bulkPut(batch);
@@ -493,7 +497,7 @@ async function scan(
       await refreshWaiting(waiting, handle, result);
       continue;
     }
-    if (source.mediaOnly && !isMediaFile(path)) {
+    if ((source.mediaOnly && !isMediaFile(path)) || albumCopies?.has(path)) {
       result.excluded += 1;
       continue;
     }
@@ -547,6 +551,38 @@ async function scan(
   options.onProgress?.({ ...result });
   if (result.queued) await logActivity({ kind: "scan", text: `scan:${source.label}`, count: result.queued });
   return result;
+}
+
+async function planTakeoutScan(
+  sourceId: string,
+  dir: FileSystemDirectoryHandle,
+  leftOut: (path: string, isDir: boolean) => boolean,
+): Promise<Set<string>> {
+  const files: TakeoutFile[] = [];
+  const none = () => undefined;
+  for await (const { path, handle } of walk(dir, "", leftOut, none, none)) {
+    if (!isMediaFile(path) && !path.toLowerCase().endsWith(".json")) continue;
+    const file = await handle.getFile().catch(() => null);
+    if (file) files.push({ path, size: file.size });
+  }
+  return new Set((await startTakeout(sourceId, files)).skip);
+}
+
+/** Dates, stars and albums from Google's JSON files, for Takeout files uploaded by now. */
+export async function finishTakeouts(): Promise<number> {
+  let changed = 0;
+  for (const source of await libraryDb().sources.toArray()) {
+    if (!source.takeout || source.removedAt || !(await takeoutWaiting(source.id))) continue;
+    changed += await finishTakeout(source.id, (path) => fileFromSource(source.id, path));
+  }
+  return changed;
+}
+
+/** Adds a Takeout folder as a source that keeps no watch (an import happens once). */
+export async function addTakeoutSource(handle: FileSystemDirectoryHandle): Promise<Source> {
+  const source = await addFolderSource(handle, { autoSync: false, mediaOnly: true });
+  await libraryDb().sources.update(source.id, { takeout: true });
+  return { ...source, takeout: true };
 }
 
 function stillChanging(file: File): boolean {

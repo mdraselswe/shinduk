@@ -48,7 +48,11 @@ class Files(private val context: Context) {
     private val filling = ConcurrentHashMap<Uri, Long>()
     private val emptying = ConcurrentHashMap<Uri, Long>()
 
-    fun document(tree: Uri, doc: String): Uri = DocumentsContract.buildDocumentUriUsingTree(tree, doc)
+    fun document(tree: Uri, doc: String): Uri = if (Storage.isPath(tree)) {
+        Uri.fromFile(Storage.file(context, tree, doc))
+    } else {
+        DocumentsContract.buildDocumentUriUsingTree(tree, doc)
+    }
 
     /** Remembers the access to a folder just chosen, also after a restart of the phone. */
     fun keep(tree: Uri): JSONObject {
@@ -76,7 +80,7 @@ class Files(private val context: Context) {
     }
 
     private fun describe(tree: Uri): JSONObject {
-        val doc = DocumentsContract.getTreeDocumentId(tree)
+        val doc = if (Storage.isPath(tree)) tree.path.orEmpty() else DocumentsContract.getTreeDocumentId(tree)
         val name = stat(document(tree, doc))?.getString("name") ?: doc.substringAfterLast('/')
         return JSONObject().put("tree", tree.toString()).put("doc", doc).put("name", name)
     }
@@ -102,6 +106,7 @@ class Files(private val context: Context) {
 
     /** Deletes a file for good, unless it is no longer the one the page looked at. */
     fun delete(tree: Uri, doc: String, size: Long, modified: Long) {
+        if (Storage.isPath(tree)) return deletePath(tree, doc, size, modified)
         val uri = document(tree, doc)
         val now = stat(uri) ?: throw FileNotFoundException(doc)
         // What a restore that was cut off left behind goes with the next one.
@@ -111,6 +116,16 @@ class Files(private val context: Context) {
         }
         synchronized(open) { open.remove(uri)?.close() }
         DocumentsContract.deleteDocument(resolver, uri)
+    }
+
+    private fun deletePath(tree: Uri, doc: String, size: Long, modified: Long) {
+        change(tree, delete = true)
+        val file = Storage.file(context, tree, doc)
+        if (!file.isFile || file.length() != size || file.lastModified() != modified) {
+            throw FileNotFoundException("Changed meanwhile: $doc")
+        }
+        synchronized(open) { open.remove(Uri.fromFile(file))?.close() }
+        Storage.delete(context, file)
     }
 
     fun makeFolder(tree: Uri, parent: String, name: String): JSONObject {
@@ -144,15 +159,21 @@ class Files(private val context: Context) {
     }
 
     fun forget(tree: Uri) {
+        if (Storage.isPath(tree)) return Storage.forget(context, tree)
         if (kept(tree)) resolver.releasePersistableUriPermission(tree, Intent.FLAG_GRANT_READ_URI_PERMISSION)
     }
 
     private fun kept(tree: Uri) = resolver.persistedUriPermissions.any { it.uri == tree && it.isReadPermission }
 
-    fun allowed(tree: Uri) = kept(tree) || may(tree, delete = false)
+    fun allowed(tree: Uri) = if (Storage.isPath(tree)) {
+        Storage.allowed(context) && tree.toString() in Settings.paths(context)
+    } else {
+        kept(tree) || may(tree, delete = false)
+    }
 
     fun list(tree: Uri, doc: String): JSONArray {
         if (!allowed(tree)) throw SecurityException("No access")
+        if (Storage.isPath(tree)) return Storage.list(context, tree, doc)
         val children = DocumentsContract.buildChildDocumentsUriUsingTree(tree, doc)
         val out = JSONArray()
         val cursor = resolver.query(children, COLUMNS, null, null, null) ?: throw FileNotFoundException(doc)
@@ -164,7 +185,13 @@ class Files(private val context: Context) {
         return out
     }
 
-    fun stat(uri: Uri): JSONObject? = try {
+    fun stat(uri: Uri): JSONObject? = if (uri.scheme == "file") {
+        Storage.stat(java.io.File(uri.path ?: ""))
+    } else {
+        statDocument(uri)
+    }
+
+    private fun statDocument(uri: Uri): JSONObject? = try {
         resolver.query(uri, COLUMNS, null, null, null)?.use {
             if (it.moveToFirst()) {
                 row(it.getString(0), it.getString(1), it.getString(2), it.getLong(3), it.getLong(4))

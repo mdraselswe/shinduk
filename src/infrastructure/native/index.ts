@@ -8,4 +8,14 @@ export { androidShell, type AndroidMediaInfo, type AndroidShell } from "./androi
 export { AndroidFile, forgetFolder, inMemory, reviveFolder } from "./android-files";
 export { prepareAndroid } from "./android-browser";
 export { askToChange, canChangeFolders, doneRestoring, pickFolderToFill } from "./changes";
+export { askFinger, enrolFinger, fingerSupported, hideInRecents, type FingerWords } from "./finger";
+export { watchShown } from "./shown";
+export {
+  allowPhoneStorage,
+  keepPhoneFolder,
+  phoneFolders,
+  phoneStorage,
+  withoutNested,
+  type PhoneFolder,
+} from "./phone-storage";
 export { desktopShell, type DesktopShell, type ShellStatus } from "./desktop";

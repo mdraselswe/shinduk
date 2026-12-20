@@ -12,6 +12,7 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import java.io.File
 import java.security.MessageDigest
 import kotlin.time.Duration.Companion.seconds
 
@@ -54,10 +55,12 @@ object Look {
     }
 
     private fun folders(context: Context) =
-        context.contentResolver.persistedUriPermissions.filter { it.isReadPermission }.map { it.uri }.sorted()
+        (context.contentResolver.persistedUriPermissions.filter { it.isReadPermission }.map { it.uri } +
+            if (Storage.allowed(context)) Storage.kept(context) else emptyList()).sorted()
 
     private suspend fun tree(context: Context, tree: Uri, digest: MessageDigest): Int {
         digest.update("\n$tree".toByteArray())
+        if (Storage.isPath(tree)) return path(File(tree.path ?: return 0), digest)
         var files = 0
         val waiting = ArrayDeque(listOf(DocumentsContract.getTreeDocumentId(tree)))
         while (waiting.isNotEmpty()) {
@@ -76,6 +79,25 @@ object Look {
                 }
             }
             // Android promises no order.
+            rows.sort()
+            for (row in rows) digest.update("\n$row".toByteArray())
+            files += rows.size
+        }
+        return files
+    }
+
+    /** A folder ticked for the whole-phone backup, read by its place. */
+    private suspend fun path(folder: File, digest: MessageDigest): Int {
+        if (!folder.isDirectory) throw IllegalStateException("A folder is gone")
+        var files = 0
+        val waiting = ArrayDeque(listOf(folder))
+        while (waiting.isNotEmpty()) {
+            currentCoroutineContext().ensureActive()
+            val rows = ArrayList<String>()
+            for (child in waiting.removeFirst().listFiles().orEmpty()) {
+                if (child.name.startsWith(".")) continue
+                if (child.isDirectory) waiting.add(child) else rows.add("${child.path}\t${child.length()}\t${child.lastModified()}")
+            }
             rows.sort()
             for (row in rows) digest.update("\n$row".toByteArray())
             files += rows.size

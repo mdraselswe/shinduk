@@ -29,7 +29,7 @@ CAMERA = "/sdcard/DCIM/Camera"
 LONG_RUN = int(os.environ.get("LONG_RUN_SECONDS", "720"))
 
 notes = []
-plan = {"seconds": 3, "chargingOnly": False, "changes": False}
+plan = {"seconds": 3, "chargingOnly": False, "changes": False, "storage": False}
 results = []
 
 
@@ -329,6 +329,38 @@ def changes():
     assert "photo.jpg" in shell(f"ls {CAMERA}"), "another file went too"
 
 
+@step("The whole phone: All files access, a ticked folder, read again when it changes")
+def storage():
+    time.sleep(20)
+    shell(f"am force-stop {PACKAGE}")
+    pictures = "/sdcard/Pictures/Whole"
+    shell(f"mkdir -p {pictures}")
+    first = put("whole1.bin", 900_000, into=pictures)
+    # What the switch in Settings does.
+    shell(f"appops set --uid {PACKAGE} MANAGE_EXTERNAL_STORAGE allow")
+    plan["storage"] = True
+    since = time.time()
+    try:
+        shell(f"am start -W -n {PACKAGE}/com.shojashapta.shinduk.MainActivity")
+        said_ = wait_for(lambda: noted("phone", since) or noted("error", since), 120, "the page to tick a folder")[0]
+    finally:
+        plan["storage"] = False
+    assert said_["what"] == "phone", said_
+    assert said_["storage"]["allowed"], f"no All files access: {said_}"
+    assert "pictures" in said_["keys"], said_
+    assert said_["outside"] == "NotAllowedError", f"read outside the ticked folder: {said_}"
+    got = wait_for(lambda: noted("file", since, path="Whole/whole1.bin"), 60, "the file to be read")[0]
+    assert got["read"] == first and got["hash"], got
+    # Closed again: a new file in the ticked folder starts a backup by itself.
+    time.sleep(15)
+    close_app()
+    since = time.time()
+    second = put("whole2.bin", 500_000, into=pictures)
+    got = wait_for(lambda: noted("file", since, path="Whole/whole2.bin"), 420, "the new file to be seen")[0]
+    assert got["read"] == second
+    return f"seen after {got['at'] - since:.0f} s"
+
+
 @step("Not allowed to run unrestricted: still backs up")
 def restricted():
     time.sleep(20)
@@ -397,7 +429,7 @@ def main():
     print("WebView:", shell("dumpsys webviewupdate | grep -i 'current webview package'", check=False))
     only = next((a.removeprefix("--only=") for a in sys.argv if a.startswith("--only=")), None)
     apks = [a for a in sys.argv[1:] if a.endswith(".apk")]
-    steps = {"closed": closed, "quiet": quiet, "doze": doze, "network": network, "charging": charging, "changes": changes, "restricted": restricted, "restart": restart}
+    steps = {"closed": closed, "quiet": quiet, "doze": doze, "network": network, "charging": charging, "changes": changes, "storage": storage, "restricted": restricted, "restart": restart}
     if len(apks) > 1:
         steps["release"] = functools.partial(release, apks[1])
     choose()

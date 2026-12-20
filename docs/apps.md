@@ -41,6 +41,8 @@ A WebView around the live site, in Kotlin. It is installed by hand from the down
 | `Page.kt`         | The one WebView, shared by the window and the background work                         |
 | `Bridge.kt`       | What the page may ask of the phone; describes the messages                            |
 | `Files.kt`        | Chosen folders: listing, reading, hashes, thumbnails; deleting and adding after a yes |
+| `Storage.kt`      | The whole phone: All files access, the usual folders, ticked folders read by place    |
+| `Finger.kt`       | The phone's finger or face window, for the app lock                                   |
 | `Saves.kt`        | Saving to Downloads/Shinduk and sharing                                               |
 | `Schedule.kt`     | When to look: new photos, every so often, after a restart, when the internet is back  |
 | `Look.kt`         | Has anything in the folders changed? If not, the page stays closed                    |
@@ -49,9 +51,11 @@ A WebView around the live site, in Kotlin. It is installed by hand from the down
 
 The page's side is `src/infrastructure/native/android*.ts`. It gives the phone's folders the shape of the browser's own, so the upload engine is the same one. The app offers its bridge only to the Shinduk site, and reads only the folders the person chose. It keeps no right to change them: "Free up space" asks in a window of the app, and Android's folder window then gives the right to write while the app's window lives. Files put back have a name ending in `.shinduk.part` until they are whole.
 
-A page newer than the app must not ask for what the app doesn't have: `canChangeFolders` in `src/infrastructure/native/changes.ts` looks at its version.
+A page newer than the app must not ask for what the app doesn't have: `canChangeFolders` in `src/infrastructure/native/changes.ts` looks at its version, and so do the app lock (`finger.ts`, version 4) and the whole-phone backup (`phone-storage.ts`, version 4).
 
-There is no Android SDK to install: GitHub builds it. `android/test/background.py` runs it on an emulator with a small page in place of the web app, and checks that work goes on with the app closed, the screen off, no network, only while charging and after a restart, and that files are changed only after a yes. Phone makers add battery savers of their own that an emulator doesn't have; the card on the Backup screen asks for leave to run in the background.
+"Back up the whole phone" (ADR 0013) asks for Android's "All files access" once, then for the folders to tick. A ticked folder is a `file:` address; the app reads only inside it. Outside the Play Store this permission is the person's own choice; the store allows it only for file managers.
+
+There is no Android SDK to install: GitHub builds it. `android/test/background.py` runs it on an emulator with a small page in place of the web app, and checks that work goes on with the app closed, the screen off, no network, only while charging and after a restart, that files are changed only after a yes, and that a folder ticked for the whole-phone backup is read, and nothing outside it. Phone makers add battery savers of their own that an emulator doesn't have; the card on the Backup screen asks for leave to run in the background.
 
 ### Signing
 

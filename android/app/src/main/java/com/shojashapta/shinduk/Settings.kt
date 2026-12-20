@@ -22,6 +22,11 @@ object Settings {
         return true
     }
 
+    /** Is there an app lock? Known before the page opens. */
+    fun hidden(context: Context) = prefs(context).getBoolean("hidden", false)
+
+    fun setHidden(context: Context, on: Boolean) = prefs(context).edit { putBoolean("hidden", on) }
+
     /** What the folders looked like (Look.kt) when everything in them was last backed up; null if something waits. */
     fun backedUp(context: Context): String? = prefs(context).run {
         val age = System.currentTimeMillis() - getLong("backedUpAt", 0)
@@ -42,7 +47,17 @@ object Settings {
     private const val DAY_MS = 24 * 60 * 60 * 1000L
 
     /** Is there any folder to back up? Without one nothing has to start by itself. */
-    fun hasFolders(context: Context) = context.contentResolver.persistedUriPermissions.any { it.isReadPermission }
+    fun hasFolders(context: Context) =
+        context.contentResolver.persistedUriPermissions.any { it.isReadPermission } ||
+            (paths(context).isNotEmpty() && Storage.allowed(context))
+
+    /** Folders ticked for the whole-phone backup (Storage.kt), as file: addresses. */
+    fun paths(context: Context): Set<String> = prefs(context).getStringSet("paths", null).orEmpty()
+
+    fun addPath(context: Context, path: String) = prefs(context).edit { putStringSet("paths", paths(context) + path) }
+
+    fun removePath(context: Context, path: String) =
+        prefs(context).edit { putStringSet("paths", paths(context) - path) }
 
     /** May Shinduk start a long backup by itself, without a window? */
     fun unrestricted(context: Context): Boolean =

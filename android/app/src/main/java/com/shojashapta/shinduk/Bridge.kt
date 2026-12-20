@@ -99,6 +99,14 @@ class Bridge(private val context: Context, private val page: Page, private val s
         }
         "synced" -> page.onSynced(if (args.has("waiting")) args.getInt("waiting") else null)
         "unrestrict" -> page.activity?.askUnrestricted() ?: false
+        "biometry" -> Finger.works(context)
+        "askFinger" ->
+            page.activity?.let { Finger.ask(it, args.getString("title"), args.getString("cancel")) } ?: false
+        "hide" -> page.hide(args.getBoolean("on"))
+        "storage" -> JSONObject().put("allowed", Storage.allowed(context)).put("settings", Storage.bySettings)
+        "allowStorage" -> page.activity?.askStorage() ?: Storage.allowed(context)
+        "phoneFolders" -> io { Storage.suggested(context) }
+        "keepPhoneFolder" -> io { Storage.keep(context, tree(args)) }
         "pickFolder" -> {
             val change = args.optBoolean("change")
             page.activity?.pickFolder()?.let { io { if (change) files.fill(it) else files.keep(it) } }
@@ -106,7 +114,7 @@ class Bridge(private val context: Context, private val page: Page, private val s
         "allowChanges" -> {
             val tree = tree(args)
             val delete = args.getBoolean("delete")
-            val name = if (delete) io { files.nameOf(tree) } else null
+            val name = if (!delete) null else if (Storage.isPath(tree)) tree.lastPathSegment else io { files.nameOf(tree) }
             val yes = page.activity?.askToChange(tree, name) ?: false
             if (yes) files.allowChanges(tree, delete)
             yes

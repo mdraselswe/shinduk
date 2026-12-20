@@ -6,6 +6,8 @@ import {
   FileUp,
   FolderPlus,
   FolderUp,
+  ImageDown,
+  MessagesSquare,
   Images,
   MonitorUp,
   Smartphone,
@@ -16,7 +18,7 @@ import {
   type LucideIcon,
   Trash2,
 } from "lucide-react";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useEffectEvent, useRef, useState, type ChangeEvent, type DragEvent } from "react";
 import { toast } from "sonner";
 import { ConfirmDialog, useConfirm } from "@/components/app/confirm-dialog";
@@ -27,8 +29,10 @@ import { Screen } from "@/components/app/screen";
 import { Button } from "@/components/ui/button";
 import { site } from "@/config";
 import { formatBytes, useLive, type QueueItem, type Source } from "@/features/library";
-import { useT } from "@/i18n/client";
-import { androidShell, inApp } from "@/infrastructure/native";
+import { useLocale, useT } from "@/i18n/client";
+import { ROUTES } from "@/config/routes";
+import { localeHref } from "@/lib/locale-href";
+import { androidShell, inApp, phoneStorage } from "@/infrastructure/native";
 import { cn } from "@/lib/utils";
 import { uploadEngine } from "../engine";
 import { filesFromDrop, monthFolder, takeSharedFiles } from "../inbox";
@@ -53,6 +57,8 @@ import { useUploadEngine } from "../use-upload-engine";
 import { loadLibraryStats, loadQueueOverview, type QueueOverview } from "../overview";
 import { BackupStatus, BackupStatusSkeleton } from "./backup-status";
 import { DeviceApp } from "./device-app";
+import { PhoneBackupDialog } from "./phone-backup-dialog";
+import { TakeoutDialog } from "./takeout-dialog";
 import { FolderDialog } from "./folder-dialog";
 import { FreeSpaceDialog } from "./free-space-dialog";
 import { PhoneGuide } from "./phone-guide";
@@ -84,6 +90,8 @@ async function queueDevice(
 export function UploadScreen() {
   const t = useT();
   const params = useSearchParams();
+  const router = useRouter();
+  const locale = useLocale();
   const { data, loading } = useLive(
     "upload-queue",
     loadQueueOverview,
@@ -99,6 +107,16 @@ export function UploadScreen() {
   );
   const [dragging, setDragging] = useState(false);
   const [freeing, setFreeing] = useState<Source | null>(null);
+  const [takeout, setTakeout] = useState(false);
+  const [wholePhone, setWholePhone] = useState(false);
+  const [canWholePhone, setCanWholePhone] = useState(false);
+  useEffect(() => {
+    let live = true;
+    void phoneStorage().then((state) => live && setCanWholePhone(state !== null));
+    return () => {
+      live = false;
+    };
+  }, []);
   /** A folder with folders in it, while the person says which to take. */
   const [choosing, setChoosing] = useState<{
     handle: FileSystemDirectoryHandle;
@@ -307,6 +325,15 @@ export function UploadScreen() {
           >
             {folderApi ? (
               <>
+                {canWholePhone ? (
+                  <PickRow
+                    icon={Smartphone}
+                    tone={1}
+                    title={t("phone.row")}
+                    sub={t("phone.rowSub")}
+                    onClick={() => setWholePhone(true)}
+                  />
+                ) : null}
                 <PickRow
                   icon={platform === "android" ? Smartphone : MonitorUp}
                   tone={1}
@@ -326,6 +353,20 @@ export function UploadScreen() {
                   title={t("upload.addFolder")}
                   sub={t(inApp() ? "upload.addFolderSubApp" : "upload.addFolderSub")}
                   onClick={() => void addFolder()}
+                />
+                <PickRow
+                  icon={MessagesSquare}
+                  tone={4}
+                  title={t("chats.row")}
+                  sub={t("chats.rowSub")}
+                  onClick={() => router.push(localeHref(locale, ROUTES.chats))}
+                />
+                <PickRow
+                  icon={ImageDown}
+                  tone={5}
+                  title={t("takeout.row")}
+                  sub={t("takeout.rowSub")}
+                  onClick={() => setTakeout(true)}
                 />
               </>
             ) : null}
@@ -402,6 +443,8 @@ export function UploadScreen() {
         }}
       />
       <FreeSpaceDialog source={freeing} onClose={() => setFreeing(null)} />
+      <TakeoutDialog open={takeout} onOpenChange={setTakeout} />
+      <PhoneBackupDialog open={wholePhone} onOpenChange={setWholePhone} />
     </Screen>
   );
 }

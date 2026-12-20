@@ -169,6 +169,16 @@ export interface TelegramGateway {
   deleteMessages(chatId: number, messageIds: number[]): Promise<void>;
   pin(chatId: number, messageId: number): Promise<void>;
   getDocuments(chatId: number, messageIds: number[]): Promise<(TgDocument | null)[]>;
+  /**
+   * Copies messages with their files into another chat, without sending the
+   * bytes again. Throws "forwards-restricted" for a chat that forbids it.
+   */
+  copyMessages(params: {
+    fromChatId: number;
+    messageIds: number[];
+    toChatId: number;
+    topicId: number | null;
+  }): Promise<(TgDocument | null)[]>;
   /** Newest first. `offsetId` = last message id of the previous page (0 for the first page). */
   searchDocuments(params: {
     chatId: number;

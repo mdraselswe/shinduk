@@ -43,6 +43,11 @@ export interface FileEntry {
   vault: boolean;
   uploadedAt: number;
   trashedAt: number | null;
+  /**
+   * Set on an earlier version of a file: the id of the one that replaced it.
+   * Such a copy stays hidden (`trashedAt` is when it was replaced); see ADR 0013.
+   */
+  replacedBy?: string;
   favorite: boolean;
   /** Photo/video width and height, when known. */
   width?: number;
@@ -65,6 +70,8 @@ export interface Source {
   excludes: string[];
   /** Back up only photos and videos from this folder (the "whole PC" backup). */
   mediaOnly?: boolean;
+  /** A Google Takeout folder: albums and dates come from Google's JSON files (src/features/uploader/takeout.ts). */
+  takeout?: boolean;
   /**
    * Folders inside this one that the person left out, by their path in it. "."
    * stands for the files that are in no folder, "Trips/." for those right inside Trips. Kept apart from `excludes`, where

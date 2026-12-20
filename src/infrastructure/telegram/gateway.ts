@@ -1,7 +1,7 @@
 // Must run before mtcute loads: adds "base64url" to the browser Buffer polyfill.
 import "./buffer-base64url";
 import type * as Mt from "@mtcute/web";
-import type { Message, Peer, RawDocument, TelegramClient, User } from "@mtcute/web";
+import type { Message, Peer, Photo, RawDocument, TelegramClient, User } from "@mtcute/web";
 import type {
   MediaFilter,
   SentCode,
@@ -119,7 +119,7 @@ export function createGateway(options: GatewayOptions): TelegramGateway {
     return msg ? remember(msg) : null;
   };
 
-  const documentOf = async (chatId: number, messageId: number): Promise<RawDocument> => {
+  const documentOf = async (chatId: number, messageId: number): Promise<RawDocument | Photo> => {
     const msg = await getMessage(chatId, messageId);
     const media = msg ? asDocument(msg) : null;
     if (!media) throw new Error(`Message ${String(messageId)} has no file`);
@@ -446,6 +446,26 @@ export function createGateway(options: GatewayOptions): TelegramGateway {
       await tg.pinMessage({ chatId, message: messageId, notify: false }).catch(() => undefined);
     },
 
+    async copyMessages({ fromChatId, messageIds, toChatId, topicId }) {
+      const tg = await client();
+      const { tl } = await mt();
+      try {
+        const sent = await tg.forwardMessagesById({
+          fromChatId,
+          messages: messageIds,
+          toChatId,
+          ...(topicId ? { toThreadId: topicId } : {}),
+          // A copy of our own, not a forward: no "Forwarded from", and its caption can be changed.
+          noAuthor: true,
+          silent: true,
+        });
+        return sent.map((m) => toDocument(remember(m), topicId));
+      } catch (error) {
+        if (tl.RpcError.is(error, "CHAT_FORWARDS_RESTRICTED")) throw new Error("forwards-restricted");
+        throw error;
+      }
+    },
+
     async getDocuments(chatId, messageIds) {
       const tg = await client();
       const out: (TgDocument | null)[] = [];
@@ -594,9 +614,11 @@ function toSentCode(
   };
 }
 
-function asDocument(msg: Message): RawDocument | null {
+/** A file, or a photo Telegram sent compressed (only in other chats: Shinduk sends files). */
+function asDocument(msg: Message): RawDocument | Photo | null {
   const media = msg.media;
   if (!media) return null;
+  if (media.type === "photo") return media;
   return "fileName" in media && "getThumbnail" in media ? (media as RawDocument) : null;
 }
 
@@ -608,8 +630,8 @@ function toDocument(msg: Message, topicId: number | null): TgDocument | null {
     messageId: msg.id,
     topicId,
     date: msg.date.getTime(),
-    fileName: media.fileName,
-    mime: media.mimeType,
+    fileName: "fileName" in media ? media.fileName : null,
+    mime: "mimeType" in media ? media.mimeType : "image/jpeg",
     size: media.fileSize ?? 0,
     caption: msg.text,
     hasThumb: media.thumbnails.length > 0,

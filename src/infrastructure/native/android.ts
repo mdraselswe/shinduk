@@ -52,6 +52,20 @@ interface Calls {
   synced: [{ waiting: number }, null];
   /** Asks the person to let Shinduk run in the background; answers whether it may. */
   unrestrict: [Record<string, never>, boolean];
+  /** Since version 4. Can the phone ask for a finger or face? */
+  biometry: [Record<string, never>, boolean];
+  /** Since version 4. Asks for it; false when the person chose `cancel`. */
+  askFinger: [{ title: string; cancel: string }, boolean];
+  /** Since version 4. No picture of Shinduk in the list of open apps. */
+  hide: [{ on: boolean }, null];
+  /** Since version 4. Has Shinduk "All files access"? `settings`: Android has a switch for it (11 and later). */
+  storage: [Record<string, never>, { allowed: boolean; settings: boolean }];
+  /** Since version 4. Asks for it; answers whether it is on now. */
+  allowStorage: [Record<string, never>, boolean];
+  /** Since version 4. The usual folders of a phone that are there. */
+  phoneFolders: [Record<string, never>, { key: string; tree: string; doc: string; name: string }[]];
+  /** Since version 4. Remembers a ticked folder, also after a restart. */
+  keepPhoneFolder: [{ tree: string }, AndroidPlace & { name: string }];
   /** `change`: to put files in, not to back up; the right to it isn't kept. */
   pickFolder: [{ change: boolean }, (AndroidPlace & { name: string }) | null];
   /** Asks the person whether files in a folder may be changed for now. */
@@ -75,8 +89,11 @@ interface Calls {
   share: [{ text: string; files: string[] }, null];
 }
 
-/** `sync`: look through the folders now and say `synced`. `changed`: files on the phone changed. */
-export type AndroidEvent = "sync" | "changed";
+/**
+ * `sync`: look through the folders now and say `synced`. `changed`: files on the
+ * phone changed. `away`, `back`: the app left the screen, or is on it again.
+ */
+export type AndroidEvent = "sync" | "changed" | "away" | "back";
 
 /** Four bytes in front of file bytes say which call they belong to. */
 const ID_BYTES = 4;

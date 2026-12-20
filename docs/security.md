@@ -25,4 +25,7 @@ What the starter does, and what each project adds.
 - **Share links:** encrypted in the browser with a fresh key that exists only in the link's `#fragment` (never sent to a server). The relay stores only encrypted pieces' Telegram file ids, an owner-secret hash and expiry; KV entries expire with the link.
 - **CSP:** per-page meta with script hashes; `connect-src` limited to this site, `*.web.telegram.org` and the relay; no third-party scripts, no analytics.
 - **Installed apps** open only the Shinduk site and give their bridge only to it. They read only folders the person chose, and change files there only after a yes that ends by itself; other links open in the normal browser.
+- **App lock** (ADR 0013): only a PBKDF2-wrapped check of the PIN is kept, on this device; wrong tries wait longer and longer and survive a reload; finger or face is the device's own check. It hides the app, it encrypts nothing; the vault does that. A forgotten PIN means signing in with Telegram again.
+- **Whole-phone backup** reads only the folders ticked in the Android app; a path outside them is refused by the app itself.
+- **Copies from Telegram chats** are made by hand only, by Telegram itself; nothing in the chat changes, and chats that forbid saving are respected.
 - **Local files are never deleted** automatically. "Free up space" re-hashes each file, looks whether its copy is still on Telegram, lists only exact backed-up copies, and needs the typed word DELETE. Restoring a folder never overwrites a file.

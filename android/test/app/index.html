@@ -39,6 +39,8 @@
 
   const hex = (bytes) => [...new Uint8Array(bytes)].map((b) => b.toString(16).padStart(2, "0")).join("");
   const folder = () => JSON.parse(localStorage.getItem("folder") ?? "null");
+  /** A folder ticked for the whole-phone backup, read by its place. */
+  const phone = () => JSON.parse(localStorage.getItem("phone") ?? "null");
 
   async function walk(tree, doc, prefix, out) {
     for (const entry of await call("list", { tree, doc })) {
@@ -50,7 +52,12 @@
 
   /** Reads every file twice: hashed by the phone, and in pieces as an upload would. */
   async function look(why) {
-    const { tree, doc } = folder();
+    let count = 0;
+    for (const place of [folder(), phone()]) if (place) count += await lookIn(place, why);
+    return count;
+  }
+
+  async function lookIn({ tree, doc }, why) {
     const files = await walk(tree, doc, "", []);
     for (const f of files) {
       const parts = [];
@@ -149,6 +156,21 @@
     await log("changed", { before, putBack, wrongSize, uri });
   }
 
+  /** Ticks Pictures for the whole-phone backup and reads it. */
+  async function wholePhone() {
+    const storage = await call("storage");
+    const folders = await call("phoneFolders");
+    const pictures = folders.find((f) => f.key === "pictures");
+    const kept = await call("keepPhoneFolder", { tree: pictures.tree });
+    localStorage.setItem("phone", JSON.stringify(kept));
+    const outside = await call("list", { tree: kept.tree, doc: "/storage/emulated/0/DCIM" }).then(
+      () => "listed",
+      (error) => error.message,
+    );
+    await log("phone", { storage, keys: folders.map((f) => f.key), outside });
+    await lookIn(kept, "phone");
+  }
+
   (async () => {
     await log("opened", { hello: await call("hello") });
     // The web app plays videos and opens offline with one.
@@ -170,6 +192,8 @@
       await log("saved", { uri: await call("saved", { save }) });
     } else if ((await (await fetch("/plan")).json()).changes) {
       await change();
+    } else if ((await (await fetch("/plan")).json()).storage && !phone()) {
+      await wholePhone();
     }
   })().catch((e) => log("error", { error: String(e) }));
 </script>

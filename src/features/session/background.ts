@@ -1,10 +1,10 @@
 "use client";
 
 import { startBackupCheck } from "@/features/backup-check";
-import { listenForRangeRequests, syncCaptions } from "@/features/files";
+import { dropOldVersions, listenForRangeRequests, syncCaptions } from "@/features/files";
 import { backupIndex, getMeta, libraryDb, META, syncFromOtherDevices } from "@/features/library";
 import { startPeopleIndexer } from "@/features/people";
-import { startFolderSync, syncFoldersNow, uploadEngine } from "@/features/uploader";
+import { finishTakeouts, startFolderSync, syncFoldersNow, uploadEngine } from "@/features/uploader";
 import { vaultCipher } from "@/features/vault";
 import { androidShell } from "@/infrastructure/native";
 import { isLeader } from "./session-store";
@@ -126,6 +126,29 @@ export function startBackground(): () => void {
   void syncCaptions();
   const captionTimer = setInterval(() => void syncCaptions(), 5 * 60_000);
   stops.push(() => clearInterval(captionTimer));
+
+  // Earlier versions of files past a year, or past the tenth of a file: a while after start, then daily.
+  const tidy = () => {
+    const { active } = uploadEngine.getSnapshot();
+    if (navigator.onLine && active.length === 0)
+      void dropOldVersions().catch((error: unknown) => console.warn("Old versions:", error));
+  };
+  const tidyFirst = setTimeout(tidy, 3 * 60_000);
+  const tidyTimer = setInterval(tidy, 24 * 60 * 60_000);
+  stops.push(() => {
+    clearTimeout(tidyFirst);
+    clearInterval(tidyTimer);
+  });
+
+  // Google Photos imports: dates, stars and albums for the files uploaded by now.
+  const takeout = () =>
+    void finishTakeouts().catch((error: unknown) => console.warn("Google Photos:", error));
+  const takeoutFirst = setTimeout(takeout, 20_000);
+  const takeoutTimer = setInterval(takeout, 3 * 60_000);
+  stops.push(() => {
+    clearTimeout(takeoutFirst);
+    clearInterval(takeoutTimer);
+  });
 
   // People: look through photo thumbnails for faces while nothing is uploading.
   stops.push(startPeopleIndexer(() => uploadEngine.getSnapshot().active.length > 0));

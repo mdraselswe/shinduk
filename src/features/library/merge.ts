@@ -19,7 +19,10 @@ import type {
 export function newerFileChanges(
   local: FileEntry,
   remote: FileEntry,
-): Pick<FileEntry, "path" | "name" | "originPath" | "trashedAt" | "favorite" | "changedAt"> | null {
+): Pick<
+  FileEntry,
+  "path" | "name" | "originPath" | "trashedAt" | "replacedBy" | "favorite" | "changedAt"
+> | null {
   const theirs = remote.changedAt ?? 0;
   if (theirs <= (local.changedAt ?? 0)) return null;
   // The vault's paths are encrypted with its key: both copies share it, but a vault file never moves.
@@ -29,6 +32,7 @@ export function newerFileChanges(
     name: remote.name,
     originPath: remote.originPath,
     trashedAt: remote.trashedAt,
+    replacedBy: remote.replacedBy,
     favorite: remote.favorite,
     changedAt: theirs,
   };

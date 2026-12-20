@@ -109,7 +109,8 @@ export async function requireLibraryChat(): Promise<number> {
 export async function ensureSourceTopic(source: Source): Promise<number> {
   if (source.topicId) return source.topicId;
   const chatId = await requireLibraryChat();
-  const icon = source.kind === "device" ? "📱" : source.kind === "vault" ? "🔐" : "💻";
+  const icon =
+    source.kind === "device" ? "📱" : source.kind === "vault" ? "🔐" : source.kind === "linked" ? "💬" : "💻";
   const topicId = await gw().createTopic(chatId, `${icon} ${source.label}`.slice(0, 128));
   await libraryDb().sources.update(source.id, { topicId });
   return topicId;

@@ -18,6 +18,8 @@ export const ROUTES = {
   /** Custom albums; `?id=` shows one album. */
   albums: "/app/albums",
   upload: "/app/upload",
+  /** Files in the person's other Telegram chats, to copy into the library. */
+  chats: "/app/chats",
   vault: "/app/vault",
   shares: "/app/shares",
   trash: "/app/trash",

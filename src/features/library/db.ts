@@ -66,6 +66,10 @@ export class LibraryDb extends Dexie {
         "id, state, sourceId, [sourceId+path], createdAt, [state+createdAt+id], [state+updatedAt], [sourceId+state], error",
     });
     this.version(6).stores({ changes: "id" });
+    this.version(7).stores({
+      files:
+        "id, sourceId, [sourceId+path], [sourceId+originPath], name, hash, quick, kind, date, size, uploadedAt, trashedAt, favorite, vault, replacedBy",
+    });
     this.use(noteFileChanges);
   }
 }
@@ -116,6 +120,8 @@ export const META = {
   vaultKeys: "vaultKeys",
   lastPhoneBackupAt: "lastPhoneBackupAt",
   inviteCode: "inviteCode",
+  /** The app lock of this device (src/features/app-lock). */
+  appLock: "appLock",
   premium: "premium",
   /** Renamed files whose Telegram captions still carry the old path. */
   captionEdits: "captionEdits",

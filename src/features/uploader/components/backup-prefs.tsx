@@ -1,46 +1,13 @@
 "use client";
 
-import { useEffect, useId, useState } from "react";
+import { useEffect, useState } from "react";
 import { toast } from "sonner";
-import { Label } from "@/components/ui/label";
-import { Switch } from "@/components/ui/switch";
+import { SwitchRow } from "@/components/app/switch-row";
 import { useMounted } from "@/hooks/use-mounted";
 import { useT } from "@/i18n/client";
 import { androidShell } from "@/infrastructure/native";
 import { uploadEngine } from "../engine";
 import { battery, connectionType, setUploadPrefs, useUploadPrefs } from "../upload-prefs";
-
-function Pref({
-  checked,
-  onChange,
-  label,
-  hint,
-}: {
-  checked: boolean;
-  onChange: (value: boolean) => void;
-  label: string;
-  hint: string;
-}) {
-  const id = useId();
-  return (
-    <div className="flex min-h-16 items-center gap-4 px-4 py-3 md:px-5">
-      <div className="grid min-w-0 flex-1 gap-0.5">
-        <Label htmlFor={id} className="text-[0.9375rem] font-medium md:text-sm">
-          {label}
-        </Label>
-        <p id={`${id}-hint`} className="text-[0.8125rem] text-pretty text-muted-foreground md:text-xs">
-          {hint}
-        </p>
-      </div>
-      <Switch
-        id={id}
-        checked={checked}
-        onCheckedChange={(v) => onChange(Boolean(v))}
-        aria-describedby={`${id}-hint`}
-      />
-    </div>
-  );
-}
 
 /** Settings → Backup: how uploads behave on this device. Rows for a ListGroup. */
 export function BackupPrefs() {
@@ -69,7 +36,7 @@ export function BackupPrefs() {
 
   return (
     <>
-      <Pref
+      <SwitchRow
         checked={prefs.wifiOnly}
         onChange={(wifiOnly) => {
           setUploadPrefs({ wifiOnly });
@@ -78,7 +45,7 @@ export function BackupPrefs() {
         label={t("backupPrefs.wifiOnly")}
         hint={knowsNetwork ? t("backupPrefs.wifiOnlyHint") : t("backupPrefs.wifiUnknown")}
       />
-      <Pref
+      <SwitchRow
         checked={prefs.chargingOnly}
         onChange={(chargingOnly) => {
           setUploadPrefs({ chargingOnly });
@@ -87,7 +54,7 @@ export function BackupPrefs() {
         label={t("backupPrefs.charging")}
         hint={t(knowsPower ? "backupPrefs.chargingHint" : "backupPrefs.chargingUnknown")}
       />
-      <Pref
+      <SwitchRow
         checked={prefs.batterySaver}
         onChange={(batterySaver) => {
           setUploadPrefs({ batterySaver });
@@ -98,7 +65,7 @@ export function BackupPrefs() {
       />
       {/* The Android app has its own notification, with how much is left. */}
       {mounted && androidShell() ? null : (
-        <Pref
+        <SwitchRow
           checked={prefs.notify}
           onChange={(notify) => void setNotify(notify)}
           label={t("backupPrefs.notify")}

@@ -8,6 +8,7 @@ import { ShareDialog, type ShareTarget } from "@/features/share";
 import { useFormatter, useT } from "@/i18n/client";
 import { missingOnTelegram, saveFile, saveZip, zipItems } from "../file-io";
 import { forgetMissing, moveToTrash, restoreFromTrash } from "../library-actions";
+import { EarlierVersions } from "./earlier-versions";
 import { displayNameOf, useDisplayName } from "./file-thumb";
 
 /**
@@ -112,21 +113,35 @@ export function useFileActions(): {
     dialogs: (
       <>
         <ShareDialog target={shareTarget} onClose={() => setShareTarget(null)} />
-        <InfoDialog entry={infoEntry} onClose={() => setInfoEntry(null)} />
+        <InfoDialog entry={infoEntry} onClose={() => setInfoEntry(null)} download={download} />
       </>
     ),
   };
 }
 
-function InfoDialog({ entry, onClose }: { entry: FileEntry | null; onClose: () => void }) {
+function InfoDialog({
+  entry,
+  onClose,
+  download,
+}: {
+  entry: FileEntry | null;
+  onClose: () => void;
+  download: (entries: readonly FileEntry[]) => void;
+}) {
   return (
     <Dialog open={entry !== null} onOpenChange={(open) => !open && onClose()}>
-      <DialogContent>{entry ? <InfoBody entry={entry} /> : null}</DialogContent>
+      <DialogContent>{entry ? <InfoBody entry={entry} download={download} /> : null}</DialogContent>
     </Dialog>
   );
 }
 
-function InfoBody({ entry }: { entry: FileEntry }) {
+function InfoBody({
+  entry,
+  download,
+}: {
+  entry: FileEntry;
+  download: (entries: readonly FileEntry[]) => void;
+}) {
   const t = useT();
   const fmt = useFormatter();
   const name = useDisplayName(entry);
@@ -168,6 +183,7 @@ function InfoBody({ entry }: { entry: FileEntry }) {
           {t("files.info.parts", { count: entry.parts.length })}
         </p>
       ) : null}
+      <EarlierVersions entry={entry} download={download} />
     </>
   );
 }

@@ -23,7 +23,8 @@ import { SelectionBar } from "./selection-bar";
 async function loadTrash(): Promise<FileEntry[]> {
   // Only files in the trash have a number here, so only they are in this index.
   const items = await libraryDb().files.where("trashedAt").above(0).toArray();
-  return items.sort((a, b) => (b.trashedAt ?? 0) - (a.trashedAt ?? 0));
+  // Earlier versions of files are listed with the file (its details), not here.
+  return items.filter((f) => !f.replacedBy).sort((a, b) => (b.trashedAt ?? 0) - (a.trashedAt ?? 0));
 }
 
 export function TrashScreen() {

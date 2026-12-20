@@ -261,6 +261,8 @@ export async function retrySession(): Promise<void> {
 
 export async function signOut(options: { eraseLocal: boolean }): Promise<void> {
   await telegram().logOut();
+  // Whoever signs in next proves it with Telegram's code; a forgotten PIN must not stay in the way.
+  await libraryDb().meta.delete(META.appLock);
   await closeLibraryDb({ delete: options.eraseLocal });
   for (const name of SESSION_DATABASES) {
     await new Promise<void>((resolve) => {

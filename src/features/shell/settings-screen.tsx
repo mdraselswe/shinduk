@@ -1,5 +1,6 @@
 "use client";
 
+import { AppLockSettings } from "@/features/app-lock";
 import { BackupCheck } from "@/features/backup-check";
 import { PeopleSettings } from "@/features/people";
 import { DatabaseBackup, Eraser, Loader2, LogOut, RefreshCw, ShieldCheck, Ticket } from "lucide-react";
@@ -164,6 +165,8 @@ export function SettingsScreen() {
             </div>
           ) : null}
         </ListGroup>
+
+        <AppLockSettings />
 
         <ListGroup title={t("settings.backup")}>
           <BackupPrefs />

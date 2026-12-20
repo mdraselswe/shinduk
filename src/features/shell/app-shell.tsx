@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, type ReactNode } from "react";
+import { LockScreen, startAppLock, useAppLock } from "@/features/app-lock";
 import { AppGate, startBackground, startQueueWatch, startSession, useSession } from "@/features/session";
 import { useRootFlag } from "@/hooks/use-root-flag";
 import { useT } from "@/i18n/client";
@@ -20,15 +21,21 @@ prepareAndroid();
 export function AppShell({ children }: { children: ReactNode }) {
   const t = useT();
   const state = useSession();
+  const lock = useAppLock();
   useEffect(() => startSession(), []);
   const ready = state.status === "ready";
   const leader = ready && state.leader;
   useEffect(() => (leader ? startBackground() : undefined), [leader]);
   useEffect(() => (ready ? startQueueWatch() : undefined), [ready]);
 
+  useEffect(() => (ready ? startAppLock() : undefined), [ready]);
+
   useRootFlag("app", ready);
 
   if (state.status !== "ready") return <AppGate state={state} />;
+  if (lock.status === "unknown") return <AppGate state={{ status: "booting" }} />;
+  // Nothing of the library is drawn before the first unlock; later the screens wait under the lock.
+  if (!lock.seen) return <LockScreen />;
   return (
     <div data-app="" className="glow flex min-h-dvh">
       <Sidebar name={[state.user.firstName, state.user.lastName].filter(Boolean).join(" ")} />
@@ -46,6 +53,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       <TabBar />
       <ShellStatus />
       <CommandPalette />
+      {lock.status === "locked" ? <LockScreen /> : null}
     </div>
   );
 }

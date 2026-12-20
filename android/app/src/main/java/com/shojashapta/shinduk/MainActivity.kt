@@ -14,6 +14,7 @@ import android.os.Process
 import android.provider.DocumentsContract
 import android.view.Gravity
 import android.view.View
+import android.view.WindowManager
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.webkit.WebView
@@ -56,6 +57,15 @@ class MainActivity : ComponentActivity() {
         chosen = null
     }
     private val notifications = registerForActivityResult(ActivityResultContracts.RequestPermission()) {}
+    private var storage: CompletableDeferred<Boolean>? = null
+    private val storageWindow = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        storage?.complete(Storage.allowed(this))
+        storage = null
+    }
+    private val storageAsk = registerForActivityResult(ActivityResultContracts.RequestPermission()) {
+        storage?.complete(it)
+        storage = null
+    }
 
     val chrome = object : WebChromeClient() {
         override fun onShowFileChooser(
@@ -80,6 +90,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
+        hideInRecents(Settings.hidden(this))
         waiting = TextView(this).apply {
             gravity = Gravity.CENTER
             textSize = 17f
@@ -124,13 +135,35 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onStart() {
+        super.onStart()
+        page?.onWindow(true)
+    }
+
+    override fun onStop() {
+        page?.onWindow(false)
+        super.onStop()
+    }
+
     override fun onDestroy() {
         folder?.complete(null)
         power?.complete(false)
         deleting?.complete(false)
+        storage?.complete(false)
         chosen?.onReceiveValue(null)
         page?.detach(this)
         super.onDestroy()
+    }
+
+    /** Before Android 13 this also keeps screenshots from being taken. */
+    fun hideInRecents(on: Boolean) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            setRecentsScreenshotEnabled(!on)
+        } else if (on) {
+            window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        } else {
+            window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        }
     }
 
     fun showWaiting() {
@@ -158,6 +191,8 @@ class MainActivity : ComponentActivity() {
      */
     suspend fun askToChange(tree: Uri, delete: String?): Boolean {
         if (delete != null && !confirmDelete(delete)) return false
+        // A folder ticked for the whole-phone backup: All files access is the right to write.
+        if (Storage.isPath(tree)) return Storage.allowed(this)
         val write = Intent.FLAG_GRANT_WRITE_URI_PERMISSION
         val allowed = checkUriPermission(tree, Process.myPid(), Process.myUid(), write)
         if (allowed == PackageManager.PERMISSION_GRANTED) return true
@@ -185,6 +220,28 @@ class MainActivity : ComponentActivity() {
             notifications.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
         return picked
+    }
+
+    /** The switch for "All files access" in Settings (Android 11 and later), or Android 10's window. */
+    suspend fun askStorage(): Boolean {
+        if (Storage.allowed(this)) return true
+        storage?.complete(false)
+        val result = CompletableDeferred<Boolean>()
+        storage = result
+        if (!Storage.bySettings) {
+            storageAsk.launch(Manifest.permission.READ_EXTERNAL_STORAGE)
+            return result.await()
+        }
+        val mine = Intent(
+            android.provider.Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+            Uri.parse("package:$packageName"),
+        )
+        try {
+            storageWindow.launch(mine)
+        } catch (_: ActivityNotFoundException) {
+            storageWindow.launch(Intent(android.provider.Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION))
+        }
+        return result.await()
     }
 
     /** Android's own window that asks to let Shinduk run in the background. */
