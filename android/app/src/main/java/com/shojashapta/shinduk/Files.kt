@@ -60,11 +60,12 @@ class Files(private val context: Context) {
     /**
      * Choosing a folder also gives the right to write, which Android would
      * leave with the app until the phone restarts. After this it ends with the
-     * window that asked.
+     * window that asked. Giving it up as a persistable permission isn't enough:
+     * Android goes on allowing it.
      */
     private fun letGoOfWriting(tree: Uri) {
         runCatching {
-            resolver.releasePersistableUriPermission(tree, Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+            context.revokeUriPermission(tree, Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
         }
     }
 
