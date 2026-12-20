@@ -578,8 +578,10 @@ describe("upload engine", () => {
 
   it("keeps going after one file fails", async () => {
     const db = await openLibrary();
-    sendDocument.mockRejectedValueOnce(new Error("FILE_PARTS_INVALID"));
-    sendDocument.mockImplementation(uploaded);
+    // By name: two files go out at once, and either may be first.
+    sendDocument.mockImplementation((sent) =>
+      sent.fileName === "bad.bin" ? Promise.reject(new Error("FILE_PARTS_INVALID")) : uploaded(),
+    );
     await db.queue.bulkPut([
       item("bad.bin", { attempts: 5 }),
       item("good.jpg", { createdAt: Date.now() + 1 }),
