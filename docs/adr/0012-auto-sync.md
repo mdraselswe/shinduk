@@ -12,7 +12,7 @@ Sync is one way, from the device to Shinduk. Nothing is downloaded to other devi
 
 **One engine.** The upload engine in `src/features/uploader` stays the only one. Native shells open the same web app and add only what a page can't have: starting with the device, staying alive in the background, and lasting folder access.
 
-**Uploads carry on half-way.** Files over 10 MB are sent by our own loop (`src/infrastructure/telegram/resumable-upload.ts`), which writes down how far it got (`QueueItem.resume`). The checkpoint is used only for the same content (SHA-256). Telegram keeps the parts of an unfinished file for "several minutes to several hours", so:
+**Uploads carry on half-way.** Files over 10 MB are sent by our own loop (`src/infrastructure/telegram/resumable-upload.ts`), which writes down how far it got (`QueueItem.resume`). The checkpoint is used only for the same content (SHA-256, or the fingerprint and date while the hash is still being made; ADR 0008). Telegram keeps the parts of an unfinished file for "several minutes to several hours", so:
 
 - a checkpoint older than 6 hours is not used;
 - when Telegram says parts are missing (`UploadExpiredError`), the file starts again in 256 MiB pieces. A finished piece is a message and never expires, so a file of any size gets through a poor connection in the end;
@@ -30,6 +30,8 @@ Vault files are encrypted afresh each time and always start again. They are pick
 - goes past a subfolder it may not open instead of stopping there.
 
 **Computers get an Electron app, Android phones a WebView app** ([docs/apps.md](../apps.md)). Both open the live site. Electron because Chromium's folder handles and workers behave there exactly as in the browser the engine was written for. The phone app hands its folders to the page in the shape of the browser's own (`src/infrastructure/native`), so nothing in the engine forks; hashing and thumbnails are done by the phone.
+
+**The phone opens the page only when there is something to do** (`Look.kt`). Android wakes the app every hour and after any change in shared storage, also outside the chosen folders. The app then lists the chosen folders itself (names, sizes, dates) and compares them with how they were at the last complete backup. The same: no page, no connection, no notification. "Complete" is what the page says with `synced` (`waiting: 0`); as soon as the page has files to send, the app forgets the last look, so a closed app never leaves them waiting. Once a day the page opens anyway, for failed files and anything a listing can't show.
 
 **iPhones have no app.** Installing one outside the App Store needs a paid Apple account or a new signature every week. They keep the web app, which backs up while it is open.
 
