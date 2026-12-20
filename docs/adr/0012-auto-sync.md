@@ -29,6 +29,12 @@ Vault files are encrypted afresh each time and always start again. They are pick
 - drops waiting files that are gone from the disk;
 - goes past a subfolder it may not open instead of stopping there.
 
+**Many folders are chosen at once.** Choosing a folder lists the folders in it, all ticked; what is unticked goes into `Source.skipFolders`. They stay one source with one topic, so a folder with 100 folders doesn't make 100 topics. A folder that is in a source already never becomes a second one, and a scan leaves out folders that are kept in sync on their own.
+
+**The backup is checked.** Once a week, or when asked, `src/features/backup-check` asks Telegram for every message, 100 at a time, without downloading anything. Only a clear "not there", twice, counts as missing. A missing file is sent again from this device if it is still here. It gets a new id and the old one counts as deleted, which is how other devices learn of it.
+
+**Changing files on the device is asked for each time.** The apps keep only the right to read a folder. Deleting backed-up files and putting a folder back each need a new yes, and that right ends by itself. Before anything is deleted the file is hashed again and its copy is looked up on Telegram. Putting files back never overwrites anything, and a file is checked before it counts as restored.
+
 **Computers get an Electron app, Android phones a WebView app** ([docs/apps.md](../apps.md)). Both open the live site. Electron because Chromium's folder handles and workers behave there exactly as in the browser the engine was written for. The phone app hands its folders to the page in the shape of the browser's own (`src/infrastructure/native`), so nothing in the engine forks; hashing and thumbnails are done by the phone.
 
 **The phone opens the page only when there is something to do** (`Look.kt`). Android wakes the app every hour and after any change in shared storage, also outside the chosen folders. The app then lists the chosen folders itself (names, sizes, dates) and compares them with how they were at the last complete backup. The same: no page, no connection, no notification. "Complete" is what the page says with `synced` (`waiting: 0`); as soon as the page has files to send, the app forgets the last look, so a closed app never leaves them waiting. Files that came in while a backup was running are looked for once more before it ends. Once a day the page opens anyway, for failed files and anything a listing can't show.

@@ -105,9 +105,10 @@ class Bridge(private val context: Context, private val page: Page, private val s
         }
         "allowChanges" -> {
             val tree = tree(args)
-            val delete = if (args.getBoolean("delete")) io { files.nameOf(tree) } else null
-            val yes = page.activity?.askToChange(tree, delete) ?: false
-            if (yes) files.allowChanges(tree)
+            val delete = args.getBoolean("delete")
+            val name = if (delete) io { files.nameOf(tree) } else null
+            val yes = page.activity?.askToChange(tree, name) ?: false
+            if (yes) files.allowChanges(tree, delete)
             yes
         }
         "delete" -> io {

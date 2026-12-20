@@ -11,6 +11,8 @@ A free, private backup for your PC and phone files, stored in **your own Telegra
 - **Phone backup**: pick photos and videos (sorted into `year/month`), or share files into the installed app from the share sheet.
 - **Organised library**: one private Telegram group "Shinduk Library" with a topic per source; the browser keeps an index (folders, dates, thumbnails) and backs it up to Telegram, so a new device restores it.
 - **Browse**: folder view with search, filters and sorting; a photo timeline by month; a viewer for photos (HEIC too), video (streamed), audio, PDF and text.
+- **Get it back**: a whole folder goes back where it was or into any folder, with everything in it, or as a ZIP. Doing it again carries on after a break.
+- **Checked**: once a week Shinduk looks whether every file is still on Telegram, and can send missing ones again.
 - **Share anywhere**: send files to any app (WhatsApp, Messenger…) through the system share sheet, or make an end-to-end encrypted link that expires (1/7/30 days, optional password and download limit).
 - **Vault**: files encrypted in the browser before upload, with a password and a recovery key.
 - **Safe by default**: duplicates are skipped by hash; nothing is ever deleted from your PC or phone unless you ask. Optional "free up space" asks you to type DELETE first.

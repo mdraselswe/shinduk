@@ -134,6 +134,8 @@
     // A backup may have opened the page without a window to ask in.
     while (!(await call("allowChanges", { tree, delete: true })))
       await new Promise((r) => setTimeout(r, 2000));
+    // The right to write is there now, so this one opens no window.
+    const putBack = await call("allowChanges", { tree, delete: false });
     const back = await call("makeFolder", { tree, doc, name: "Back" });
     const eid = await call("makeFolder", { tree, doc: back.doc, name: "Eid" });
     const given = await call("create", { tree, doc: eid.doc, name: "given-up.txt" });
@@ -144,7 +146,7 @@
     const uri = await call("saved", { save });
     const wrongSize = await refused(call("delete", { tree, doc: file, size: size + 1, modified }));
     await call("delete", { tree, doc: file, size, modified });
-    await log("changed", { before, wrongSize, uri });
+    await log("changed", { before, putBack, wrongSize, uri });
   }
 
   (async () => {

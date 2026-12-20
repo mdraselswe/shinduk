@@ -25,7 +25,7 @@ Without `SHINDUK_URL` it opens the live site. An installed app ignores that vari
 
 Rules worth knowing:
 
-- The page may read a folder only after the person chose it in the system's folder window; that lasts between starts. Deleting files ("Free up space") asks in a window of the app and is allowed for ten minutes, in that folder only.
+- The page may read a folder only after the person chose it in the system's folder window; that lasts between starts. Deleting files ("Free up space") asks in a window of the app and is allowed for ten minutes, in that folder only. Putting a folder back asks the same way and is allowed until it is done.
 - Closing the window keeps Shinduk in the tray. Quit is in the tray menu.
 - On a plugged-in computer, sleep waits while files are going up.
 - Windows and the Linux AppImage update themselves. macOS allows that only for signed apps, so there the tray offers the download page; the `.deb` is updated by hand too.
@@ -36,20 +36,22 @@ Rules worth knowing:
 
 A WebView around the live site, in Kotlin. It is installed by hand from the download card; it isn't in the Play Store. Android 10 or later.
 
-| File              | What it does                                                                         |
-| ----------------- | ------------------------------------------------------------------------------------ |
-| `Page.kt`         | The one WebView, shared by the window and the background work                        |
-| `Bridge.kt`       | What the page may ask of the phone; describes the messages                           |
-| `Files.kt`        | Listing and reading chosen folders, hashes, dates and thumbnails                     |
-| `Saves.kt`        | Saving to Downloads/Shinduk and sharing                                              |
-| `Schedule.kt`     | When to look: new photos, every so often, after a restart, when the internet is back |
-| `Look.kt`         | Has anything in the folders changed? If not, the page stays closed                   |
-| `Workers.kt`      | The background work itself, with its notification                                    |
-| `MainActivity.kt` | The window, the folder window, the permission questions                              |
+| File              | What it does                                                                          |
+| ----------------- | ------------------------------------------------------------------------------------- |
+| `Page.kt`         | The one WebView, shared by the window and the background work                         |
+| `Bridge.kt`       | What the page may ask of the phone; describes the messages                            |
+| `Files.kt`        | Chosen folders: listing, reading, hashes, thumbnails; deleting and adding after a yes |
+| `Saves.kt`        | Saving to Downloads/Shinduk and sharing                                               |
+| `Schedule.kt`     | When to look: new photos, every so often, after a restart, when the internet is back  |
+| `Look.kt`         | Has anything in the folders changed? If not, the page stays closed                    |
+| `Workers.kt`      | The background work itself, with its notification                                     |
+| `MainActivity.kt` | The window, the folder window, the permission questions                               |
 
-The page's side is `src/infrastructure/native/android*.ts`. It gives the phone's folders the shape of the browser's own, so the upload engine is the same one. The app offers its bridge only to the Shinduk site, and reads only the folders the person chose.
+The page's side is `src/infrastructure/native/android*.ts`. It gives the phone's folders the shape of the browser's own, so the upload engine is the same one. The app offers its bridge only to the Shinduk site, and reads only the folders the person chose. It keeps no right to change them: "Free up space" asks in a window of the app, and Android's folder window then gives the right to write while the app's window lives. Files put back have a name ending in `.shinduk.part` until they are whole.
 
-There is no Android SDK to install: GitHub builds it. `android/test/background.py` runs it on an emulator with a small page in place of the web app, and checks that work goes on with the app closed, the screen off, no network and after a restart. Phone makers add battery savers of their own that an emulator doesn't have; the card on the Backup screen asks for leave to run in the background.
+A page newer than the app must not ask for what the app doesn't have: `canChangeFolders` in `src/infrastructure/native/changes.ts` looks at its version.
+
+There is no Android SDK to install: GitHub builds it. `android/test/background.py` runs it on an emulator with a small page in place of the web app, and checks that work goes on with the app closed, the screen off, no network, only while charging and after a restart, and that files are changed only after a yes. Phone makers add battery savers of their own that an emulator doesn't have; the card on the Backup screen asks for leave to run in the background.
 
 ### Signing
 

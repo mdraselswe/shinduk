@@ -44,8 +44,9 @@ class Files(private val context: Context) {
         }
     }
 
-    /** Folders that may be changed, and until when. */
-    private val changing = ConcurrentHashMap<Uri, Long>()
+    /** Folders files may be put into, and those they may be deleted from; until when. */
+    private val filling = ConcurrentHashMap<Uri, Long>()
+    private val emptying = ConcurrentHashMap<Uri, Long>()
 
     fun document(tree: Uri, doc: String): Uri = DocumentsContract.buildDocumentUriUsingTree(tree, doc)
 
@@ -57,7 +58,7 @@ class Files(private val context: Context) {
 
     /** A folder just chosen to put files in: nothing of the access is kept. */
     fun fill(tree: Uri): JSONObject {
-        allowChanges(tree)
+        allowChanges(tree, delete = false)
         return describe(tree)
     }
 
@@ -69,22 +70,24 @@ class Files(private val context: Context) {
 
     fun nameOf(tree: Uri): String = describe(tree).getString("name")
 
-    fun allowChanges(tree: Uri) {
-        changing[tree] = SystemClock.elapsedRealtime() + CHANGE_MS
+    fun allowChanges(tree: Uri, delete: Boolean) {
+        (if (delete) emptying else filling)[tree] = SystemClock.elapsedRealtime() + CHANGE_MS
     }
 
-    private fun mayChange(tree: Uri) = (changing[tree] ?: 0) > SystemClock.elapsedRealtime()
+    private fun may(tree: Uri, delete: Boolean) =
+        ((if (delete) emptying else filling)[tree] ?: 0) > SystemClock.elapsedRealtime()
 
-    private fun change(tree: Uri) {
-        if (!mayChange(tree)) throw SecurityException("No leave to change this folder")
-        allowChanges(tree)
+    private fun change(tree: Uri, delete: Boolean) {
+        if (!may(tree, delete)) throw SecurityException("No leave to change this folder")
+        allowChanges(tree, delete)
     }
 
     /** Deletes a file for good, unless it is no longer the one the page looked at. */
     fun delete(tree: Uri, doc: String, size: Long, modified: Long) {
-        change(tree)
         val uri = document(tree, doc)
         val now = stat(uri) ?: throw FileNotFoundException(doc)
+        // What a restore that was cut off left behind goes with the next one.
+        change(tree, delete = !now.getString("name").endsWith(PART))
         if (now.getBoolean("dir") || now.getLong("size") != size || now.getLong("modified") != modified) {
             throw FileNotFoundException("Changed meanwhile: $doc")
         }
@@ -93,7 +96,7 @@ class Files(private val context: Context) {
     }
 
     fun makeFolder(tree: Uri, parent: String, name: String): JSONObject {
-        change(tree)
+        change(tree, delete = false)
         val made = DocumentsContract.createDocument(resolver, document(tree, parent), Document.MIME_TYPE_DIR, name)
         return made?.let { stat(it) } ?: throw FileNotFoundException(name)
     }
@@ -104,14 +107,14 @@ class Files(private val context: Context) {
      * empty file of that name.
      */
     fun create(tree: Uri, parent: String, name: String, replaces: String?): NewFile {
-        change(tree)
+        change(tree, delete = false)
         val part = DocumentsContract.createDocument(resolver, document(tree, parent), PART_TYPE, name + PART)
             ?: throw FileNotFoundException(name)
         val file = resolver.openFileDescriptor(part, "w") ?: throw FileNotFoundException(name)
         return NewFile(
             ParcelFileDescriptor.AutoCloseOutputStream(file),
             ready = {
-                change(tree)
+                change(tree, delete = false)
                 val empty = replaces?.let { document(tree, it) }
                 if (empty != null && stat(empty)?.getLong("size") == 0L) {
                     DocumentsContract.deleteDocument(resolver, empty)
@@ -128,7 +131,7 @@ class Files(private val context: Context) {
 
     private fun kept(tree: Uri) = resolver.persistedUriPermissions.any { it.uri == tree && it.isReadPermission }
 
-    fun allowed(tree: Uri) = kept(tree) || mayChange(tree)
+    fun allowed(tree: Uri) = kept(tree) || may(tree, delete = false)
 
     fun list(tree: Uri, doc: String): JSONArray {
         if (!allowed(tree)) throw SecurityException("No access")
