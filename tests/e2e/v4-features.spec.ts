@@ -36,7 +36,10 @@ test("a changed file lists its earlier version and puts it back as a copy", asyn
       const req = files.getAll();
       req.onsuccess = () => resolve(req.result as Record<string, unknown>[]);
     });
-    const current = all.find((f) => f.kind === "document" && !f.trashedAt && !f.vault);
+    const current = all.find(
+      // One at the top of the folders, so the Files screen shows it at once.
+      (f) => f.kind === "document" && !f.trashedAt && !f.vault && !String(f.path).includes("/"),
+    );
     if (!current) throw new Error("no document");
     const at = Date.now() - 86_400_000;
     files.put({
