@@ -11,7 +11,7 @@ Shinduk stores a person's files in their own Telegram account. Anything that hol
 - **The Telegram client runs in the browser.** We use [mtcute](https://mtcute.dev) (`@mtcute/web`, MTProto over WebSocket, IndexedDB storage, WASM crypto). The session is created and kept in the browser's IndexedDB; it is never sent to any server we run.
 - **Static export only:** `site.render = "static"`, `renderLocked = true`, `host = "other"`. The app has no server code; `out/` is uploaded to the owner's Apache/LiteSpeed host. `scripts/generate-assets.ts` writes an `.htaccess` (security headers, MIME types for `.wasm`, cache rules) next to `_headers`.
 - **One vendor door:** mtcute is imported only in `src/infrastructure/telegram/`. Features talk to a small `TelegramGateway` interface, so tests use a fake and a future switch (worker, TDLib) touches one folder.
-- **Content-Security-Policy:** static pages can't use nonces, so `scripts/postbuild.ts` hashes every inline script in each HTML file and writes a per-page `<meta http-equiv="Content-Security-Policy">` (`script-src 'self' 'sha256-…' 'wasm-unsafe-eval'`, `connect-src` limited to Telegram's web endpoints and the relay).
+- **Content-Security-Policy:** static pages can't use nonces, so `scripts/csp.ts` hashes every inline script in each HTML file and writes a per-page `<meta http-equiv="Content-Security-Policy">` (`script-src 'self' 'sha256-…' 'wasm-unsafe-eval'`, `connect-src` limited to Telegram's web endpoints and the relay).
 - **Share links and invites** need a tiny server; that is a separate Cloudflare Worker (`relay/`, free plan) that only ever sees encrypted bytes (ADR 0008).
 
 ## Consequences
