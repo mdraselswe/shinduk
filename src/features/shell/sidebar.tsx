@@ -77,13 +77,14 @@ function SideLink({ item, on }: { item: NavItem; on: boolean }) {
   const t = useT();
   const locale = useLocale();
   const Icon = item.icon;
+  // No colour transition: the face appears at once, so a name fading from dark to white would blink on it.
   return (
     <Link
       href={localeHref(locale, item.href)}
       aria-current={on ? "page" : undefined}
       title={t(item.label)}
       className={cn(
-        "group/nav flex h-11 items-center gap-3 rounded-xl px-3.5 text-sm font-medium transition-[background-color,color] duration-(--motion-fast) outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-sidebar max-lg:justify-center",
+        "group/nav flex h-11 items-center gap-3 rounded-xl px-3.5 text-sm font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-sidebar max-lg:justify-center",
         on ? "face" : "text-muted-foreground hover:bg-sidebar-accent hover:text-foreground",
       )}
     >

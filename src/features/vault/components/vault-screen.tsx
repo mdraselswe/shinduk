@@ -26,6 +26,7 @@ import {
   type FormEvent,
 } from "react";
 import { toast } from "sonner";
+import { useConfirm } from "@/components/app/confirm-dialog";
 import { EmptyState } from "@/components/app/empty-state";
 import { Screen } from "@/components/app/screen";
 import { ActionMenu, type Action } from "@/components/ui/action-menu";
@@ -401,6 +402,7 @@ function VaultFiles() {
   const [moreOpen, setMoreOpen] = useState(false);
   const [changing, setChanging] = useState(false);
   const [rotated, setRotated] = useState<string | null>(null);
+  const confirm = useConfirm();
   const input = useRef<HTMLInputElement>(null);
   const actions = useFileActions();
   const items = [...data].sort((a, b) => b.uploadedAt - a.uploadedAt);
@@ -519,7 +521,14 @@ function VaultFiles() {
             key: "recovery",
             label: t("vault.newRecovery"),
             icon: RefreshCw,
-            onSelect: () => void newRecoveryKey().then(setRotated),
+            onSelect: () =>
+              confirm.ask({
+                title: t("vault.newRecoveryTitle"),
+                body: t("vault.newRecoveryBody"),
+                confirmLabel: t("vault.newRecoveryYes"),
+                destructive: true,
+                onConfirm: () => newRecoveryKey().then(setRotated),
+              }),
           },
         ]}
       />
@@ -536,6 +545,7 @@ function VaultFiles() {
         onDownload={(entry) => actions.download([entry])}
       />
       {actions.dialogs}
+      {confirm.dialog}
       <ChangePasswordDialog open={changing} onOpenChange={setChanging} />
       <Dialog open={rotated !== null} onOpenChange={(o) => !o && setRotated(null)}>
         <DialogContent>

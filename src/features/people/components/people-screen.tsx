@@ -1,11 +1,22 @@
 "use client";
 
-import { EyeOff, Loader2, MoreHorizontal, Pencil, UserRoundX, UsersRound, X } from "lucide-react";
+import {
+  Download,
+  EyeOff,
+  Loader2,
+  MoreHorizontal,
+  Pencil,
+  Share2,
+  UserRoundX,
+  UsersRound,
+  X,
+} from "lucide-react";
 import type { Route } from "next";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useRef, useState } from "react";
 import { toast } from "sonner";
+import { useConfirm } from "@/components/app/confirm-dialog";
 import { EmptyState } from "@/components/app/empty-state";
 import { Screen } from "@/components/app/screen";
 import { ActionMenu, type Action, type MenuAnchor } from "@/components/ui/action-menu";
@@ -228,6 +239,7 @@ function PersonView({ id }: { id: string }) {
   const [menuAt, setMenuAt] = useState<MenuAnchor | null>(null);
   const moreRef = useRef<HTMLButtonElement>(null);
   const actions = useFileActions();
+  const confirm = useConfirm();
   const entryActions = useEntryActions(actions);
   const files = me?.files ?? [];
   const months = groupByMonth(files, site.i18n.timeZone);
@@ -245,6 +257,7 @@ function PersonView({ id }: { id: string }) {
   }
 
   const { person } = me;
+  const name = person.name ?? t("people.unnamedTitle");
   const similar = lookAlikes(person, shown.data);
   const more: Action[] = [
     { key: "name", label: t("people.name"), icon: Pencil, onSelect: () => setNaming(true) },
@@ -255,36 +268,74 @@ function PersonView({ id }: { id: string }) {
       label: person.hidden ? t("people.unhide") : t("people.hide"),
       icon: EyeOff,
       divide: true,
-      onSelect: () =>
-        void setPersonHidden(person.id, !person.hidden).then(() => {
-          if (!person.hidden) {
+      onSelect: () => {
+        if (person.hidden) return void setPersonHidden(person.id, false);
+        confirm.ask({
+          title: t("people.hideTitle", { name }),
+          body: t("people.hideBody"),
+          confirmLabel: t("people.hideYes"),
+          onConfirm: async () => {
+            await setPersonHidden(person.id, true);
             toast.success(t("people.hiddenToast"));
             back();
-          }
-        }),
+          },
+        });
+      },
     },
   ];
   const bulk: Action[] = [
+    {
+      key: "share",
+      label: t("files.share"),
+      icon: Share2,
+      onSelect: () => actions.share(selection.entries),
+    },
+    {
+      key: "download",
+      label: t("files.download"),
+      icon: Download,
+      onSelect: () => actions.download(selection.entries),
+    },
     {
       key: "not",
       label: t("people.notThem"),
       icon: UserRoundX,
       onSelect: () => {
         const ids = selection.entries.map((f) => f.id);
-        selection.clear();
-        void removeFromPerson(person.id, ids).then(() => toast.success(t("people.removed")));
+        confirm.ask({
+          title: t("people.notThemTitle", { count: ids.length, name }),
+          body: t("people.notThemBody"),
+          confirmLabel: t("people.notThemYes"),
+          destructive: true,
+          onConfirm: async () => {
+            await removeFromPerson(person.id, ids);
+            selection.clear();
+            toast.success(t("people.removed"));
+          },
+        });
       },
     },
   ];
 
   return (
     <Screen
-      title={person.name ?? t("people.unnamedTitle")}
+      title={name}
       sub={t("people.photos", { count: files.length })}
       onBack={back}
       flush
       actions={
         <>
+          {files.length ? (
+            <Button
+              variant="outline"
+              size="icon"
+              onClick={() => actions.share(files, person.name ?? t("people.title"))}
+              aria-label={t("people.share")}
+              title={t("people.share")}
+            >
+              <Share2 aria-hidden="true" className="size-5" />
+            </Button>
+          ) : null}
           <Button
             variant="outline"
             size="icon"
@@ -357,11 +408,12 @@ function PersonView({ id }: { id: string }) {
         onDownload={(entry) => actions.download([entry])}
       />
       {actions.dialogs}
+      {confirm.dialog}
       <ActionMenu
         open={menuAt !== null}
         anchor={menuAt}
         onClose={() => setMenuAt(null)}
-        title={person.name ?? t("people.unnamedTitle")}
+        title={name}
         actions={more}
       />
       <NameDialog
@@ -374,7 +426,7 @@ function PersonView({ id }: { id: string }) {
         open={fixing}
         onOpenChange={setFixing}
         me={me}
-        title={t("people.fixFacesTitle", { name: person.name ?? t("people.unnamedTitle") })}
+        title={t("people.fixFacesTitle", { name })}
       />
       <MergeDialog
         open={merging}

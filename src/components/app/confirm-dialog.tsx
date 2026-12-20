@@ -10,6 +10,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { useT } from "@/i18n/client";
 
 /**
  * A yes/no question before something that can't be undone. `onConfirm` may be
@@ -72,4 +73,29 @@ export function ConfirmDialog({
       </DialogContent>
     </Dialog>
   );
+}
+
+interface Question {
+  title: string;
+  body: string;
+  confirmLabel: string;
+  destructive?: boolean;
+  onConfirm: () => void | Promise<void>;
+}
+
+/** ConfirmDialog for a button or menu item: `ask({…})` when it is pressed, and render `dialog` once. */
+export function useConfirm(): { ask: (question: Question) => void; dialog: ReactNode } {
+  const t = useT();
+  const [question, setQuestion] = useState<Question | null>(null);
+  const [open, setOpen] = useState(false);
+  return {
+    ask: (next) => {
+      setQuestion(next);
+      setOpen(true);
+    },
+    // The question stays while the dialog closes, so its words don't vanish first.
+    dialog: question ? (
+      <ConfirmDialog {...question} open={open} onOpenChange={setOpen} cancelLabel={t("common.cancel")} />
+    ) : null,
+  };
 }

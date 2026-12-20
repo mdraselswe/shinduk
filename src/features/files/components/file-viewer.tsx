@@ -2,6 +2,7 @@
 
 import { ChevronLeft, ChevronRight, Download, X, ZoomIn, ZoomOut, type LucideIcon } from "lucide-react";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { useConfirm } from "@/components/app/confirm-dialog";
 import { ProgressRing } from "@/components/app/progress-ring";
 import type { Action } from "@/components/ui/action-menu";
 import { Button } from "@/components/ui/button";
@@ -336,6 +337,7 @@ function useGone(entry: FileEntry, failed: boolean): boolean {
 function Preview(props: { entry: FileEntry; name: string; onDownload: () => void }) {
   const { name, onDownload } = props;
   const t = useT();
+  const confirm = useConfirm();
   // The first version of this file: marking it a favourite must not load the picture again.
   const [entry] = useState(props.entry);
   const [force, setForce] = useState(false);
@@ -416,6 +418,7 @@ function Preview(props: { entry: FileEntry; name: string; onDownload: () => void
   }
   return (
     <div className="grid max-w-sm justify-items-center gap-4 px-6 text-center">
+      {confirm.dialog}
       <Icon aria-hidden="true" className="size-14 text-scrim-foreground/60" />
       <p className="text-sm text-pretty text-scrim-foreground/80">
         {gone
@@ -430,7 +433,18 @@ function Preview(props: { entry: FileEntry; name: string; onDownload: () => void
         {gone ? (
           <Button
             variant="destructive"
-            onClick={() => void forgetMissing([entry.id]).then(() => toast.success(t("files.forgotMissing")))}
+            onClick={() =>
+              confirm.ask({
+                title: t("files.forgetMissingTitle"),
+                body: t("files.forgetMissingBody", { name }),
+                confirmLabel: t("files.forgetMissing"),
+                destructive: true,
+                onConfirm: async () => {
+                  await forgetMissing([entry.id]);
+                  toast.success(t("files.forgotMissing"));
+                },
+              })
+            }
           >
             {t("files.forgetMissing")}
           </Button>

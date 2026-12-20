@@ -60,6 +60,14 @@ test("an album is made from selected files, emptied with undo and deleted", asyn
   await expect(photo).toHaveCount(1);
   expect(await axe(page)).toEqual([]);
 
+  // The whole album can be shared as a link, named after it.
+  await page.getByRole("button", { name: m["albums.share"] }).click();
+  const sharing = page.getByRole("dialog", { name: m["share.title"].replace("{name}", "Cox's Bazar") });
+  await expect(sharing.getByRole("heading", { name: m["share.linkTitle"] })).toBeVisible();
+  expect(await axe(page)).toEqual([]);
+  await page.keyboard.press("Escape");
+  await expect(sharing).toBeHidden();
+
   // Take it out, then put it back from the toast.
   if (isMobile) {
     // A phone selects with a hold, then removes from the selection bar.

@@ -19,7 +19,7 @@ import {
 import { useSearchParams } from "next/navigation";
 import { useEffect, useEffectEvent, useRef, useState, type ChangeEvent, type DragEvent } from "react";
 import { toast } from "sonner";
-import { ConfirmDialog } from "@/components/app/confirm-dialog";
+import { ConfirmDialog, useConfirm } from "@/components/app/confirm-dialog";
 import { ProgressRing } from "@/components/app/progress-ring";
 import { IconTile, toneAt, type Tone } from "@/components/app/icon-tile";
 import { ListGroup } from "@/components/app/list-group";
@@ -426,6 +426,7 @@ function QueueSection({
   onRepick: () => void;
 }) {
   const t = useT();
+  const confirm = useConfirm();
   const engine = useUploadEngine();
   const active = new Map(engine.active.map((a) => [a.id, a]));
   const [clearing, setClearing] = useState(false);
@@ -552,7 +553,15 @@ function QueueSection({
                       size="icon"
                       className="text-muted-foreground"
                       aria-label={`${t("upload.cancel")}: ${q.name}`}
-                      onClick={() => void uploadEngine.cancel(q.id)}
+                      onClick={() =>
+                        confirm.ask({
+                          title: t("upload.cancelTitle", { name: q.name }),
+                          body: t("upload.cancelBody"),
+                          confirmLabel: t("upload.cancelYes"),
+                          destructive: true,
+                          onConfirm: () => uploadEngine.cancel(q.id),
+                        })
+                      }
                     >
                       <X aria-hidden="true" />
                     </Button>
@@ -563,6 +572,7 @@ function QueueSection({
           </ul>
         )}
       </ListGroup>
+      {confirm.dialog}
     </>
   );
 }

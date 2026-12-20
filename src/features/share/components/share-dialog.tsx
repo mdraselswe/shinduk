@@ -11,14 +11,21 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { canShareFiles, fileAsFile, SHARE_FILES_LIMIT, shareFiles } from "@/features/files";
 import { formatBytes, type FileEntry, type ShareEntry } from "@/features/library";
+import { useMedia } from "@/hooks/use-media";
 import { useFormatter, useT } from "@/i18n/client";
+import { cn } from "@/lib/utils";
 import { createShare, relayUrl, shareBot, type ShareProgress } from "../create-share";
 import { DOWNLOAD_LIMITS, EXPIRY_DAYS, type ExpiryDays } from "../link";
 
 export interface ShareTarget {
   entries: FileEntry[];
   names: string[];
+  /** The album or person these files are. */
+  group?: string;
 }
+
+/** Making the link copies everything through this tab, so a big one takes a while. */
+const LARGE = 300 * 1024 ** 2;
 
 /** Share one or more files: send the files to an app, or make a private link (several files: one ZIP). */
 export function ShareDialog({ target, onClose }: { target: ShareTarget | null; onClose: () => void }) {
@@ -60,10 +67,14 @@ function ShareBody({ target }: { target: ShareTarget }) {
   const t = useT();
   const fmt = useFormatter();
   const single = target.entries.length === 1 ? target.entries[0] : undefined;
-  const title = single
-    ? t("share.title", { name: target.names[0] ?? "" })
-    : t("share.titleMany", { count: target.entries.length });
+  const title = target.group
+    ? t("share.title", { name: target.group })
+    : single
+      ? t("share.title", { name: target.names[0] ?? "" })
+      : t("share.titleMany", { count: target.entries.length });
   const totalSize = target.entries.reduce((n, e) => n + e.size, 0);
+  // Sending files to an app is a phone thing; on a computer the link is the way.
+  const touch = useMedia("(pointer: coarse)");
   const [sending, setSending] = useState(false);
   const [days, setDays] = useState<ExpiryDays>(7);
   const [limit, setLimit] = useState<number | null>(null);
@@ -86,7 +97,9 @@ function ShareBody({ target }: { target: ShareTarget }) {
     }
   };
 
-  const zipName = `${t("files.zipName")} ${new Date().toISOString().slice(0, 10)}.zip`;
+  const zipName = target.group
+    ? `${target.group.replace(/[\\/:*?"<>|]/g, "-")}.zip`
+    : `${t("files.zipName")} ${new Date().toISOString().slice(0, 10)}.zip`;
   const makeLink = async () => {
     setProgress({ phase: "encrypting", done: 0, total: 1 });
     try {
@@ -116,29 +129,34 @@ function ShareBody({ target }: { target: ShareTarget }) {
     <>
       <DialogHeader>
         <DialogTitle className="break-words">{title}</DialogTitle>
-        <DialogDescription>{formatBytes(totalSize)}</DialogDescription>
+        <DialogDescription>
+          {target.group ? `${t("files.items", { count: target.entries.length })}, ` : ""}
+          {formatBytes(totalSize)}
+        </DialogDescription>
       </DialogHeader>
 
-      <button
-        type="button"
-        onClick={() => void send()}
-        disabled={sending}
-        className="flex items-center gap-3.5 rounded-xl border px-4 py-3 text-left transition-colors duration-(--motion-fast) outline-none hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring active:bg-muted disabled:opacity-60"
-      >
-        {sending ? (
-          <Loader2 aria-hidden="true" className="size-5 shrink-0 animate-spin text-muted-foreground" />
-        ) : (
-          <Send aria-hidden="true" className="size-5 shrink-0 text-muted-foreground" />
-        )}
-        <span className="grid gap-0.5">
-          <span className="text-[0.9375rem] font-medium md:text-sm">
-            {sending ? t("files.preparing", { count: target.entries.length }) : t("files.sendTo")}
+      {touch ? (
+        <button
+          type="button"
+          onClick={() => void send()}
+          disabled={sending}
+          className="flex items-center gap-3.5 rounded-xl border px-4 py-3 text-left transition-colors duration-(--motion-fast) outline-none hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring active:bg-muted disabled:opacity-60"
+        >
+          {sending ? (
+            <Loader2 aria-hidden="true" className="size-5 shrink-0 animate-spin text-muted-foreground" />
+          ) : (
+            <Send aria-hidden="true" className="size-5 shrink-0 text-muted-foreground" />
+          )}
+          <span className="grid gap-0.5">
+            <span className="text-[0.9375rem] font-medium md:text-sm">
+              {sending ? t("files.preparing", { count: target.entries.length }) : t("files.sendTo")}
+            </span>
+            <span className="text-[0.8125rem] text-pretty text-muted-foreground">{t("share.sendBody")}</span>
           </span>
-          <span className="text-[0.8125rem] text-pretty text-muted-foreground">{t("share.sendBody")}</span>
-        </span>
-      </button>
+        </button>
+      ) : null}
 
-      <section className="grid gap-5 border-t pt-5">
+      <section className={cn("grid gap-5", touch && "border-t pt-5")}>
         <div className="grid gap-1">
           <h3 className="text-base font-semibold md:text-[0.9375rem]">{t("share.linkTitle")}</h3>
           <p className="text-sm text-pretty text-muted-foreground">
@@ -228,6 +246,7 @@ function ShareBody({ target }: { target: ShareTarget }) {
             {target.entries.some((e) => e.vault) ? (
               <p className="text-xs text-muted-foreground">{t("share.vaultNote")}</p>
             ) : null}
+            {totalSize > LARGE ? <p className="text-xs text-muted-foreground">{t("share.large")}</p> : null}
             <Button size="lg" onClick={() => void makeLink()}>
               <Link2 aria-hidden="true" />
               {t("share.create")}

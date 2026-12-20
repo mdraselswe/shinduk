@@ -3,7 +3,7 @@
 import { Copy, Ellipsis, KeyRound, Loader2, Pencil, Send, Ticket, Trash2, UserRound } from "lucide-react";
 import { useEffect, useState, type FormEvent } from "react";
 import { toast } from "sonner";
-import { ConfirmDialog } from "@/components/app/confirm-dialog";
+import { ConfirmDialog, useConfirm } from "@/components/app/confirm-dialog";
 import { ListGroup } from "@/components/app/list-group";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -113,6 +113,7 @@ function OwnerKeyForm() {
 
 function InviteManager({ ownerKey }: { ownerKey: string }) {
   const t = useT();
+  const confirm = useConfirm();
   const ago = useRelativeTime();
   const [load, setLoad] = useState<Load>({ state: "loading" });
   const [count, setCount] = useState<(typeof COUNTS)[number]>("1");
@@ -427,11 +428,20 @@ function InviteManager({ ownerKey }: { ownerKey: string }) {
         variant="ghost"
         size="sm"
         className="justify-self-start text-muted-foreground"
-        onClick={clearOwnerKey}
+        onClick={() =>
+          confirm.ask({
+            title: t("invites.keyForgetTitle"),
+            body: t("invites.keyForgetBody"),
+            confirmLabel: t("invites.keyForgetYes"),
+            destructive: true,
+            onConfirm: clearOwnerKey,
+          })
+        }
       >
         <KeyRound aria-hidden="true" />
         {t("invites.keyForget")}
       </Button>
+      {confirm.dialog}
 
       <ActionMenu
         open={menuOpen}

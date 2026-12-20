@@ -6,7 +6,7 @@ import type { Route } from "next";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
-import { ConfirmDialog } from "@/components/app/confirm-dialog";
+import { ConfirmDialog, useConfirm } from "@/components/app/confirm-dialog";
 import { ListGroup, ListRow } from "@/components/app/list-group";
 import { Screen } from "@/components/app/screen";
 import { Button } from "@/components/ui/button";
@@ -73,6 +73,7 @@ export function SettingsScreen() {
   );
   const [busy, setBusy] = useState<"backup" | "rebuild" | null>(null);
   const [signingOut, setSigningOut] = useState(false);
+  const confirm = useConfirm();
   const [erase, setErase] = useState(false);
   const [storage, setStorage] = useState<{ usage: number; persisted: boolean } | null>(null);
 
@@ -186,7 +187,14 @@ export function SettingsScreen() {
             tone={2}
             title={t("settings.rebuild")}
             sub={t("settings.rebuildBody")}
-            onClick={() => void run("rebuild")}
+            onClick={() =>
+              confirm.ask({
+                title: t("settings.rebuildTitle"),
+                body: t("settings.rebuildConfirm"),
+                confirmLabel: t("settings.rebuildYes"),
+                onConfirm: () => void run("rebuild"),
+              })
+            }
             disabled={busy !== null}
             trailing={busy === "rebuild" ? spinner : null}
           />
@@ -214,9 +222,16 @@ export function SettingsScreen() {
             title={t("settings.clearThumbs")}
             sub={t("settings.clearThumbsSub")}
             onClick={() =>
-              void clearThumbnailCache()
-                .then(readStorage)
-                .then(() => toast.success(t("settings.cleared")))
+              confirm.ask({
+                title: t("settings.clearThumbsTitle"),
+                body: t("settings.clearThumbsBody"),
+                confirmLabel: t("settings.clearThumbsYes"),
+                onConfirm: async () => {
+                  await clearThumbnailCache();
+                  await readStorage();
+                  toast.success(t("settings.cleared"));
+                },
+              })
             }
           />
         </ListGroup>
@@ -235,6 +250,7 @@ export function SettingsScreen() {
         </p>
       </div>
 
+      {confirm.dialog}
       <ConfirmDialog
         open={signingOut}
         onOpenChange={setSigningOut}

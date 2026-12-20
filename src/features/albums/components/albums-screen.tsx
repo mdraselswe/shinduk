@@ -252,6 +252,17 @@ function AlbumView({ id }: { id: string }) {
       flush
       actions={
         <>
+          {files.length ? (
+            <Button
+              variant="outline"
+              size="icon"
+              onClick={() => actions.share(files, album.name)}
+              aria-label={t("albums.share")}
+              title={t("albums.share")}
+            >
+              <Share2 aria-hidden="true" className="size-5" />
+            </Button>
+          ) : null}
           <Button
             variant="outline"
             size="icon"

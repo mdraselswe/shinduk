@@ -18,7 +18,8 @@ export function useFileActions(): {
   download: (entries: readonly FileEntry[]) => void;
   /** One ZIP with these files; `paths` are their names inside it (folders kept). */
   downloadZip: (entries: readonly FileEntry[], zipName: string, paths?: readonly string[]) => Promise<void>;
-  share: (entries: readonly FileEntry[]) => void;
+  /** `group`: the album or person these files are; it names the link and its ZIP. */
+  share: (entries: readonly FileEntry[], group?: string) => void;
   info: (entry: FileEntry) => void;
   trash: (entries: readonly FileEntry[]) => void;
   dialogs: ReactNode;
@@ -87,9 +88,9 @@ export function useFileActions(): {
     })();
   };
 
-  const share = (entries: readonly FileEntry[]) => {
+  const share = (entries: readonly FileEntry[], group?: string) => {
     void Promise.all(entries.map(displayNameOf)).then((names) =>
-      setShareTarget({ entries: [...entries], names }),
+      setShareTarget({ entries: [...entries], names, ...(group ? { group } : {}) }),
     );
   };
 

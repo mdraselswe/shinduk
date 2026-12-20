@@ -54,6 +54,19 @@ const OPENED: Record<string, [string, (page: Page, mobile: boolean) => Promise<v
       else await page.keyboard.press("Control+k");
     },
   ],
+  albumshare: [
+    "/app/albums/?id=a0",
+    async (page) => {
+      await page.getByRole("button", { name: "Share this album" }).click();
+    },
+  ],
+  hideperson: [
+    "/app/people/?id=p0",
+    async (page) => {
+      await page.getByRole("button", { name: en["common.more"], exact: true }).first().click();
+      await page.getByText("Hide this person").click();
+    },
+  ],
   viewer: [
     "/app/photos/",
     async (page) => {

@@ -193,4 +193,52 @@ test.describe("library", () => {
     await expect(photo).toBeVisible();
     expect(await page.evaluate(() => (window as unknown as { seen: number }).seen)).toBe(0);
   });
+
+  test("a menu name is white from the first frame, without a dark blink", async ({ page, isMobile }) => {
+    test.skip(isMobile, "the sidebar is for desktops");
+    await page.emulateMedia({ reducedMotion: "no-preference", colorScheme: "light" });
+    await page.goto(url("/app"));
+    const link = page
+      .getByRole("navigation", { name: m["app.nav"] })
+      .getByRole("link", { name: m["app.albums"] });
+    await link.evaluate((el) => {
+      const w = window as unknown as { colours: string[] };
+      w.colours = [];
+      const look = () => {
+        if (el.getAttribute("aria-current")) w.colours.push(getComputedStyle(el).color);
+        requestAnimationFrame(look);
+      };
+      look();
+    });
+    await link.click();
+    await expect(link).toHaveAttribute("aria-current", "page");
+    await page.waitForFunction(() => (window as unknown as { colours: string[] }).colours.length > 15);
+    const colours = await page.evaluate(() => (window as unknown as { colours: string[] }).colours);
+    expect(new Set(colours).size).toBe(1);
+  });
+
+  test("sending to an app is offered on a phone only", async ({ page, isMobile }) => {
+    await page.goto(url("/app/photos"));
+    await page
+      .getByRole("button", { name: new RegExp(`^${m["files.open"]}`) })
+      .first()
+      .click();
+    await page
+      .getByRole("dialog")
+      .getByRole("button", { name: m["files.share"], exact: true })
+      .first()
+      .click();
+    await expect(page.getByRole("heading", { name: m["share.linkTitle"] })).toBeVisible();
+    await expect(page.getByRole("button", { name: m["files.sendTo"] })).toHaveCount(isMobile ? 1 : 0);
+  });
+
+  test("clearing previews asks first", async ({ page }) => {
+    await page.goto(url("/app/settings"));
+    await page.getByRole("button", { name: m["settings.clearThumbs"] }).click();
+    const dialog = page.getByRole("dialog", { name: m["settings.clearThumbsTitle"] });
+    expect(await axe(page)).toEqual([]);
+    await dialog.getByRole("button", { name: m["settings.clearThumbsYes"] }).click();
+    await expect(page.getByText(m["settings.cleared"])).toBeVisible();
+    await expect(dialog).toBeHidden();
+  });
 });

@@ -97,6 +97,12 @@ test("faces in photos are grouped into people, who can be named", async ({ page,
   await dialog.getByRole("button", { name: m["common.save"] }).click();
   await expect(page.getByRole("heading", { level: 1, name: "Sample" })).toBeVisible();
 
+  await page.getByRole("button", { name: m["people.share"] }).click();
+  const sharing = page.getByRole("dialog", { name: m["share.title"].replace("{name}", "Sample") });
+  await expect(sharing).toContainText("ZIP");
+  await page.keyboard.press("Escape");
+  await expect(sharing).toBeHidden();
+
   // The Photos screen shows them in its People row.
   await page.goto(url("/app/photos"));
   await expect(
