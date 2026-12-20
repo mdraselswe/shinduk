@@ -93,7 +93,7 @@ export function SettingsScreen() {
     setBusy(kind);
     try {
       if (kind === "backup") {
-        await backupIndex();
+        await backupIndex({ whole: true });
         toast.success(t("settings.backupDone"));
       } else {
         toast.success(t("settings.rebuilt", { count: await rebuildLibrary() }));

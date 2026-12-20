@@ -1,4 +1,5 @@
 import Dexie, { type EntityTable, type Table } from "dexie";
+import { noteFileChanges, type FileChange } from "./file-changes";
 import type {
   ActivityEntry,
   AlbumEntry,
@@ -33,6 +34,8 @@ export class LibraryDb extends Dexie {
   /** Custom albums (src/features/albums): part of the index backup. */
   albums!: EntityTable<AlbumEntry, "id">;
   albumItems!: Table<AlbumItem, [string, string]>;
+  /** Files changed since the last whole index backup; written by noteFileChanges only. */
+  changes!: EntityTable<FileChange, "id">;
 
   constructor(name: string) {
     super(name);
@@ -62,6 +65,8 @@ export class LibraryDb extends Dexie {
       queue:
         "id, state, sourceId, [sourceId+path], createdAt, [state+createdAt+id], [state+updatedAt], [sourceId+state], error",
     });
+    this.version(6).stores({ changes: "id" });
+    this.use(noteFileChanges);
   }
 }
 
@@ -102,6 +107,12 @@ export const META = {
   lastBackupAt: "lastBackupAt",
   lastBackupMessageId: "lastBackupMessageId",
   dirtySince: "dirtySince",
+  /** The last change: one made while a backup is on its way needs another backup. */
+  dirtyAt: "dirtyAt",
+  /** The last whole index backup of this device (IndexBase). */
+  indexBase: "indexBase",
+  /** Messages with the changes sent after it, newest first. */
+  changesHistory: "changesHistory",
   vaultKeys: "vaultKeys",
   lastPhoneBackupAt: "lastPhoneBackupAt",
   inviteCode: "inviteCode",
@@ -154,5 +165,7 @@ export async function logActivity(entry: Omit<ActivityEntry, "id" | "at">): Prom
 /** Marks the index as changed so the backup scheduler uploads a new snapshot. */
 export async function markDirty(): Promise<void> {
   const since = await getMeta<number>(META.dirtySince);
-  if (!since) await setMeta(META.dirtySince, Date.now());
+  const now = Date.now();
+  if (!since) await setMeta(META.dirtySince, now);
+  await setMeta(META.dirtyAt, now);
 }

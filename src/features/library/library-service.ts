@@ -1,6 +1,7 @@
 import { telegram, type TelegramGateway } from "@/infrastructure/telegram";
 import { parseCaption } from "./caption";
 import { effectiveDate } from "./dates";
+import { applyChanges, changesAreEnough, type IndexBase } from "./file-changes";
 import { libraryDb, logActivity, markDirty, META, getMeta, setMeta } from "./db";
 import { kindOf, mimeOf } from "./kinds";
 import {
@@ -30,7 +31,11 @@ export const SYSTEM_TOPIC = "⚙️ System";
 export const VAULT_TOPIC = "🔐 Vault";
 export const PHONE_TOPIC = "📱 Phone";
 const INDEX_TAG = "#shinduk-index";
+/** Other words than the whole backup's: Telegram's search must not mix them up. */
+const CHANGES_TAG = "#shinduk-changes";
 const KEEP_BACKUPS = 3;
+/** The one before the newest stays, for a device that is just reading it. */
+const KEEP_CHANGES = 2;
 /** Other devices' backups merged while a new device opens; the rest come in the background. */
 const RESTORE_MERGES = 4;
 
@@ -149,7 +154,8 @@ async function sharesToSend(): Promise<ShareEntry[]> {
   return out;
 }
 
-export async function buildSnapshot(): Promise<IndexSnapshot> {
+/** The index as it is now: whole, or with only the given files. */
+export async function buildSnapshot(only?: { base: number; ids: readonly string[] }): Promise<IndexSnapshot> {
   const db = libraryDb();
   const inviteCode = await getMeta<string>(META.inviteCode);
   const deleted = (await getMeta<string[]>(META.deletedFiles)) ?? [];
@@ -161,13 +167,15 @@ export async function buildSnapshot(): Promise<IndexSnapshot> {
   };
   const people = sharesPeople() ? await readPeopleMarks() : { people: [] };
   const shares = await sharesToSend();
+  const found = only ? await db.files.bulkGet([...only.ids]) : await db.files.toArray();
   return {
     format: "shinduk-index",
     version: 1,
     exportedAt: Date.now(),
     libraryChatId: await requireLibraryChat(),
     sources: await db.sources.toArray(),
-    files: await db.files.toArray(),
+    files: found.filter((f) => f !== undefined),
+    ...(only ? { changes: { base: only.base, gone: only.ids.filter((_, i) => !found[i]) } } : {}),
     vault: (await getMeta<VaultKeys>(META.vaultKeys)) ?? null,
     ...(inviteCode ? { inviteCode } : {}),
     deviceId: await deviceId(),
@@ -197,19 +205,76 @@ export async function rememberDeleted(ids: readonly string[]): Promise<void> {
 
 const MAX_TOMBSTONES = 20_000;
 
-/** Uploads the index to the System topic, pins it and removes older backups. */
-export async function backupIndex(): Promise<void> {
+/**
+ * Uploads the index to the System topic. Mostly that is only what changed
+ * since the last whole backup, so one new photo doesn't send everything again;
+ * now and then, after many changes, or when asked (`whole`), it is everything,
+ * pinned. Older ones are removed.
+ */
+export async function backupIndex(options: { whole?: boolean } = {}): Promise<void> {
+  const db = libraryDb();
   const chatId = await requireLibraryChat();
   const topicId = await getMeta<number>(META.systemTopicId);
   if (!topicId) return;
-  const snapshot = await buildSnapshot();
+  const startedAt = Date.now();
+  // Read before the files: what changes after this stays listed for the next backup.
+  const changed = await db.changes.toArray();
+  const base = await getMeta<IndexBase>(META.indexBase);
+  if (!options.whole && changesAreEnough(base, changed, await db.files.count())) {
+    await sendChanges(
+      chatId,
+      topicId,
+      base,
+      changed.map((c) => c.id),
+    );
+  } else {
+    await sendWhole(chatId, topicId);
+    await db.transaction("rw", db.changes, async () => {
+      const now = await db.changes.bulkGet(changed.map((c) => c.id));
+      const sent = changed.filter((c, i) => now[i]?.mark === c.mark);
+      await db.changes.bulkDelete(sent.map((c) => c.id));
+    });
+  }
+  const last = (await getMeta<number>(META.dirtyAt)) ?? 0;
+  await setMeta(META.dirtySince, last > startedAt ? last : null);
+}
+
+const stampOf = (snapshot: IndexSnapshot) =>
+  `${new Date(snapshot.exportedAt).toISOString().replace(/[:.]/g, "-")}-d${snapshot.deviceId ?? "x"}`;
+
+async function sendChanges(chatId: number, topicId: number, base: IndexBase, ids: string[]): Promise<void> {
+  const snapshot = await buildSnapshot({ base: base.messageId, ids });
   const blob = await gzip(JSON.stringify(snapshot));
-  const stamp = new Date(snapshot.exportedAt).toISOString().replace(/[:.]/g, "-");
   const doc = await gw().sendDocument({
     chatId,
     topicId,
     file: blob,
-    fileName: `shinduk-index-${stamp}-d${snapshot.deviceId ?? "x"}.json.gz`,
+    fileName: `shinduk-changes-${stampOf(snapshot)}.json.gz`,
+    fileSize: blob.size,
+    mime: "application/gzip",
+    caption: `⚙️ Shinduk latest changes · ${String(ids.length)} files\n${CHANGES_TAG}\nKeep this message: it belongs to the pinned backup.`,
+  });
+  const next = [doc.messageId, ...((await getMeta<number[]>(META.changesHistory)) ?? [])];
+  await setMeta(META.changesHistory, next.slice(0, KEEP_CHANGES));
+  await setMeta(META.lastBackupAt, snapshot.exportedAt);
+  await removeMessages(chatId, next.slice(KEEP_CHANGES));
+}
+
+async function removeMessages(chatId: number, messageIds: number[]): Promise<void> {
+  if (messageIds.length)
+    await gw()
+      .deleteMessages(chatId, messageIds)
+      .catch(() => undefined);
+}
+
+async function sendWhole(chatId: number, topicId: number): Promise<void> {
+  const snapshot = await buildSnapshot();
+  const blob = await gzip(JSON.stringify(snapshot));
+  const doc = await gw().sendDocument({
+    chatId,
+    topicId,
+    file: blob,
+    fileName: `shinduk-index-${stampOf(snapshot)}.json.gz`,
     fileSize: blob.size,
     mime: "application/gzip",
     caption: `⚙️ Shinduk index backup · ${String(snapshot.files.length)} files\n${INDEX_TAG}\nKeep this message: Shinduk restores your folders from it.`,
@@ -218,15 +283,14 @@ export async function backupIndex(): Promise<void> {
 
   const history = (await getMeta<number[]>("backupHistory")) ?? [];
   const next = [doc.messageId, ...history];
-  const stale = next.slice(KEEP_BACKUPS);
+  // This one has all earlier changes in it.
+  const stale = [...next.slice(KEEP_BACKUPS), ...((await getMeta<number[]>(META.changesHistory)) ?? [])];
   await setMeta("backupHistory", next.slice(0, KEEP_BACKUPS));
-  if (stale.length)
-    await gw()
-      .deleteMessages(chatId, stale)
-      .catch(() => undefined);
+  await setMeta(META.changesHistory, []);
+  await setMeta(META.indexBase, { messageId: doc.messageId, at: snapshot.exportedAt } satisfies IndexBase);
   await setMeta(META.lastBackupAt, snapshot.exportedAt);
   await setMeta(META.lastBackupMessageId, doc.messageId);
-  await setMeta(META.dirtySince, null);
+  await removeMessages(chatId, stale);
 }
 
 async function restoreIndex(
@@ -236,15 +300,15 @@ async function restoreIndex(
 ): Promise<LibraryInfo["restored"]> {
   const backups = await latestBackups(chatId, systemTopicId);
   for (const [i, backup] of backups.entries()) {
-    const snapshot = await downloadSnapshot(chatId, backup.messageId);
-    if (!snapshot) continue;
-    await importSnapshot(snapshot);
+    const newest = await downloadBackup(chatId, backup);
+    if (!newest) continue;
+    await importSnapshot(newest.snapshot);
     // A few more devices' latest backups add what this one lacks; any others follow in the background.
-    const merged = [backup.messageId];
+    const merged = [...newest.messageIds];
     for (const other of backups.slice(i + 1, i + 1 + RESTORE_MERGES)) {
-      const more = await downloadSnapshot(chatId, other.messageId);
-      if (more) await mergeSnapshot(more, { markChanged: false });
-      merged.push(other.messageId);
+      const more = await downloadBackup(chatId, other);
+      if (more) await mergeSnapshot(more.snapshot, { markChanged: false });
+      merged.push(...(more?.messageIds ?? [other.messageId]));
     }
     await setMeta(META.mergedBackups, merged);
     await logActivity({ kind: "signin", text: "library.restored", count: await libraryDb().files.count() });
@@ -259,6 +323,24 @@ interface BackupRef {
   date: number;
   /** null for backups written before devices were told apart. */
   device: string | null;
+  /** The message with what that device changed after this backup. */
+  changes?: number;
+}
+
+/** Each device's newest changes in the System topic: device to message. */
+async function latestChanges(chatId: number, systemTopicId: number): Promise<Map<string, number>> {
+  const { items } = await gw().searchDocuments({
+    chatId,
+    topicId: systemTopicId,
+    query: CHANGES_TAG,
+    limit: 30,
+  });
+  const newest = new Map<string, number>();
+  for (const doc of items) {
+    const device = /^shinduk-changes-.+-d([a-z0-9]+)\.json\.gz$/.exec(doc.fileName ?? "")?.[1];
+    if (device && doc.messageId > (newest.get(device) ?? 0)) newest.set(device, doc.messageId);
+  }
+  return newest;
 }
 
 /** The newest index backup of each device in the System topic (and every older, unnamed one), newest first. */
@@ -279,7 +361,27 @@ export async function latestBackups(chatId: number, systemTopicId: number): Prom
     const seen = newest.get(key);
     if (!seen || doc.date > seen.date) newest.set(key, { messageId: doc.messageId, date: doc.date, device });
   }
-  return [...newest.values()].sort((a, b) => b.date - a.date);
+  const changes = await latestChanges(chatId, systemTopicId);
+  return [...newest.values()]
+    .map((backup) => {
+      const later = backup.device ? changes.get(backup.device) : undefined;
+      // Message numbers only go up: an older one was made before this whole backup and is in it.
+      return later && later > backup.messageId ? { ...backup, changes: later } : backup;
+    })
+    .sort((a, b) => b.date - a.date);
+}
+
+/** A device's whole backup together with what it changed since, and the messages that came from. */
+async function downloadBackup(
+  chatId: number,
+  backup: BackupRef,
+): Promise<{ snapshot: IndexSnapshot; messageIds: number[] } | null> {
+  const whole = await downloadSnapshot(chatId, backup.messageId);
+  if (!whole) return null;
+  const later = backup.changes ? await downloadSnapshot(chatId, backup.changes) : null;
+  return later && backup.changes
+    ? { snapshot: applyChanges(whole, later), messageIds: [backup.messageId, backup.changes] }
+    : { snapshot: whole, messageIds: [backup.messageId] };
 }
 
 async function downloadSnapshot(chatId: number, messageId: number): Promise<IndexSnapshot | null> {
@@ -305,11 +407,23 @@ export async function syncFromOtherDevices(): Promise<number> {
   const own = new Set((await getMeta<number[]>("backupHistory")) ?? []);
   const merged = new Set((await getMeta<number[]>(META.mergedBackups)) ?? []);
   let added = 0;
+  // Put last, so the ones still there are never the ones forgotten.
+  const seen = (messageId: number) => {
+    merged.delete(messageId);
+    merged.add(messageId);
+  };
   for (const backup of await latestBackups(chatId, systemTopicId)) {
-    if (backup.device === me || own.has(backup.messageId) || merged.has(backup.messageId)) continue;
-    const snapshot = await downloadSnapshot(chatId, backup.messageId);
-    if (snapshot && snapshot.deviceId !== me) added += await mergeSnapshot(snapshot);
-    merged.add(backup.messageId);
+    if (backup.device === me || own.has(backup.messageId)) continue;
+    const known = merged.has(backup.messageId);
+    const got = known ? null : await downloadBackup(chatId, backup);
+    if (got && got.snapshot.deviceId !== me) added += await mergeSnapshot(got.snapshot);
+    seen(backup.messageId);
+    got?.messageIds.forEach(seen);
+    if (!known || !backup.changes) continue;
+    // The whole backup is here already: only what that device changed since.
+    const later = merged.has(backup.changes) ? null : await downloadSnapshot(chatId, backup.changes);
+    if (later) added += await mergeSnapshot(later);
+    if (later || merged.has(backup.changes)) seen(backup.changes);
   }
   await setMeta(META.mergedBackups, [...merged].slice(-60));
   return added;
