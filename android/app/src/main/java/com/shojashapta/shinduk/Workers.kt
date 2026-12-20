@@ -52,19 +52,15 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
             false
         }
         Log.i(TAG, "Backup starts, unlimited: $unlimited")
-        // Seen before the page looks: a file that comes in meanwhile counts as new the next time.
-        val look = Look.at(applicationContext)
         val done = withContext(Dispatchers.Main) {
             val page = Page.get(applicationContext)
             page.workers += 1
             try {
-                val ended = if (unlimited) {
-                    page.sync { setForeground(foreground(it)) }
+                if (unlimited) {
+                    backUp(page) { setForeground(foreground(it)) }
                 } else {
-                    withTimeoutOrNull(BRIEF) { page.sync { } } ?: false
+                    withTimeoutOrNull(BRIEF) { backUp(page) { } } ?: false
                 }
-                if (ended && page.waiting == 0 && look != null) Settings.setBackedUp(applicationContext, look)
-                ended
             } finally {
                 page.workers -= 1
                 page.closeIfUnused()
@@ -72,6 +68,23 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
         }
         Log.i(TAG, "Backup ends, finished: $done")
         return if (done) Result.success() else Result.retry()
+    }
+
+    /**
+     * Has the page back up until nothing new came in meanwhile: a wish for a
+     * backup made while one is running is not kept by WorkManager.
+     */
+    private suspend fun backUp(page: Page, show: suspend (String) -> Unit): Boolean {
+        while (true) {
+            val asked = Schedule.asked.get()
+            // Seen before the page looks: a file that comes in after this counts as new.
+            val look = Look.at(applicationContext)
+            if (!page.sync(show)) return false
+            if (look == null) return true
+            if (Schedule.asked.get() != asked && Look.at(applicationContext) != look) continue
+            if (page.waiting == 0) Settings.setBackedUp(applicationContext, look)
+            return true
+        }
     }
 
     private suspend fun nothingNew(): Boolean {
