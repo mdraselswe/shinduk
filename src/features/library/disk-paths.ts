@@ -41,15 +41,12 @@ export async function placeDiskFile(
   if (replacing)
     return replacing.originPath ? { path: replacing.path, originPath: replacing.originPath } : { path };
   const db = libraryDb();
+  // Nearly always its place is free: one lookup, not a walk through the whole folder for each new file.
+  const there = await db.files.where("[sourceId+path]").equals([sourceId, path]).toArray();
+  if (there.every((f) => f.trashedAt)) return { path };
   const dir = parentPath(path);
   const taken = new Set<string>();
-  await db.files
-    .where("sourceId")
-    .equals(sourceId)
-    .each((f) => {
-      if (!f.trashedAt && parentPath(f.path) === dir) taken.add(baseName(f.path));
-    });
-  const name = uniqueName(baseName(path), taken);
-  const placed = joinPath(dir, name);
-  return placed === path ? { path } : { path: placed, originPath: path };
+  for (const f of await db.files.where("sourceId").equals(sourceId).toArray())
+    if (!f.trashedAt && parentPath(f.path) === dir) taken.add(baseName(f.path));
+  return { path: joinPath(dir, uniqueName(baseName(path), taken)), originPath: path };
 }

@@ -38,12 +38,15 @@ export async function findFreeable(
   const db = libraryDb();
   const row = await db.handles.get(sourceId);
   if (!row) return [];
-  const entries: FileEntry[] = await db.files
-    .where("sourceId")
-    .equals(sourceId)
-    .filter((f) => !f.trashedAt && !f.vault && f.parts.length > 0 && Boolean(f.hash))
-    .toArray();
-  const candidates = entries.filter((f) => olderThan === null || f.date < olderThan);
+  const entries: FileEntry[] = await db.files.where("sourceId").equals(sourceId).toArray();
+  const candidates = entries.filter(
+    (f) =>
+      !f.trashedAt &&
+      !f.vault &&
+      f.parts.length > 0 &&
+      Boolean(f.hash) &&
+      (olderThan === null || f.date < olderThan),
+  );
   const out: FreeableFile[] = [];
   let checked = 0;
   for (const entry of candidates) {

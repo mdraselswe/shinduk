@@ -67,7 +67,8 @@ export function startQueueWatch(): () => void {
       .queue.where("state")
       .anyOf("queued", "reading", "uploading")
       .filter((q) => (q.retryAt ?? 0) <= Date.now())
-      .count()
+      // One is enough to know, without counting the rest.
+      .first()
       .then((waiting) => {
         if (waiting) kick();
       })

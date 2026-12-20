@@ -6,11 +6,12 @@ import type { ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { ButtonLink } from "@/components/ui/button-link";
 import { Skeleton } from "@/components/ui/skeleton";
-import { libraryDb, useLive, type Source } from "@/features/library";
+import { useLive, type Source } from "@/features/library";
 import { useRelativeTime } from "@/hooks/use-relative-time";
 import { useFormatter, useT } from "@/i18n/client";
 import { cn } from "@/lib/utils";
 import { HOLD_TEXT, resumeText, uploadEngine, type QueueHold } from "../engine";
+import { countWaitingForAccess } from "../overview";
 import { folderPermission } from "../sources";
 import { useUploadEngine } from "../use-upload-engine";
 
@@ -84,12 +85,7 @@ export function BackupStatus({
       for (const s of sources) {
         if (s.kind !== "folder") continue;
         const p = await folderPermission(s.id).catch(() => "missing" as const);
-        const waiting = await libraryDb()
-          .queue.where("sourceId")
-          .equals(s.id)
-          .filter((q) => q.state === "queued" && q.error === "permission")
-          .count()
-          .catch(() => 0);
+        const waiting = await countWaitingForAccess(s.id).catch(() => 0);
         if (p === "prompt" || p === "denied" || waiting > 0) missing.add(s.label);
       }
       return { missing, now: Date.now() };

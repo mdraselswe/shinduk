@@ -8,6 +8,7 @@ export {
 } from "./engine";
 export { compileExcludes, DEFAULT_EXCLUDES, parseExcludeText } from "./exclude";
 export { maxPartSize, PART_LIMIT_FREE, PART_LIMIT_PREMIUM } from "./parts";
+export { countQueue, WAITING_STATES } from "./overview";
 export * from "./sources";
 export { startFolderSync, syncFoldersNow } from "./folder-sync";
 export { useUploadEngine } from "./use-upload-engine";

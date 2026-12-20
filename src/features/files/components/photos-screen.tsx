@@ -12,7 +12,14 @@ import { Segmented } from "@/components/ui/segmented";
 import { Skeleton } from "@/components/ui/skeleton";
 import { site } from "@/config";
 import { ROUTES } from "@/config/routes";
-import { groupByMonth, libraryDb, useLive, type FileEntry, type MonthGroup } from "@/features/library";
+import {
+  groupByMonth,
+  libraryDb,
+  rowsWith,
+  useLive,
+  type FileEntry,
+  type MonthGroup,
+} from "@/features/library";
 import { useNow } from "@/hooks/use-relative-time";
 import { useFormatter, useLocale, useT } from "@/i18n/client";
 import { localeHref } from "@/lib/locale-href";
@@ -37,11 +44,8 @@ const MATCHES: Record<Shown, (f: FileEntry) => boolean> = {
 };
 
 async function loadMedia(): Promise<FileEntry[]> {
-  return libraryDb()
-    .files.where("kind")
-    .anyOf("photo", "video")
-    .filter((f) => !f.trashedAt && !f.vault)
-    .toArray();
+  const media = await rowsWith(libraryDb().files, "kind", ["photo", "video"]);
+  return media.filter((f) => !f.trashedAt && !f.vault);
 }
 
 /** `people`: the People row (src/features/people), passed in by the page. */

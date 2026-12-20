@@ -299,20 +299,13 @@ async function scan(
   const excludes = compileExcludes(source.excludes);
 
   const known = new Map<string, { size: number; modifiedAt: number }>();
-  await db.files
-    .where("sourceId")
-    .equals(sourceId)
-    .each((f) => {
-      // A file moved in Shinduk is still at its old place on the disk (ADR 0010).
-      if (!f.trashedAt) known.set(diskPathOf(f), { size: f.size, modifiedAt: f.modifiedAt });
-    });
+  for (const f of await db.files.where("sourceId").equals(sourceId).toArray()) {
+    // A file moved in Shinduk is still at its old place on the disk (ADR 0010).
+    if (!f.trashedAt) known.set(diskPathOf(f), { size: f.size, modifiedAt: f.modifiedAt });
+  }
   const pending = new Map<string, QueueItem>();
-  await db.queue
-    .where("sourceId")
-    .equals(sourceId)
-    .each((q) => {
-      if (q.state !== "done" && q.state !== "skipped") pending.set(q.path, q);
-    });
+  for (const q of await db.queue.where("sourceId").equals(sourceId).toArray())
+    if (q.state !== "done" && q.state !== "skipped") pending.set(q.path, q);
 
   const result: ScanResult = {
     seen: 0,

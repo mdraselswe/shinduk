@@ -14,7 +14,8 @@ export interface LiveOptions {
    * For heavy queries (whole-table counts and sums): instead of re-running on
    * every write, re-run at most once per `throttleMs` after a write to one of
    * these tables, in this tab or another. Keeps the UI smooth while hundreds
-   * of uploads update the queue.
+   * of uploads update the queue. A query that gets slow in a big library waits
+   * longer (restAfter), so it never keeps the device busy all the time.
    */
   tables?: readonly string[];
   throttleMs?: number;
@@ -83,6 +84,9 @@ export function touches(parts: Record<string, unknown>, tables: readonly string[
   );
 }
 
+/** The pause before a query runs again: at least `throttleMs`, and four times what it took. Pure, for tests. */
+export const restAfter = (throttleMs: number, tookMs: number): number => Math.max(throttleMs, tookMs * 4);
+
 function throttledLive<T>(
   tables: readonly string[],
   throttleMs: number,
@@ -94,6 +98,7 @@ function throttledLive<T>(
   let again = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let lastRun = 0;
+  let rest = throttleMs;
 
   const execute = async () => {
     if (stopped) return;
@@ -110,6 +115,7 @@ function throttledLive<T>(
       if (!stopped) sink.error();
     } finally {
       running = false;
+      rest = restAfter(throttleMs, Date.now() - lastRun);
       if (again) {
         again = false;
         schedule();
@@ -118,7 +124,7 @@ function throttledLive<T>(
   };
   const schedule = () => {
     if (stopped || timer) return;
-    const wait = Math.max(0, lastRun + throttleMs - Date.now());
+    const wait = Math.max(0, lastRun + rest - Date.now());
     timer = setTimeout(() => {
       timer = undefined;
       void execute();

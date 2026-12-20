@@ -196,6 +196,25 @@ describe("upload engine", () => {
     expect((await states())["busy.jpg"]).toBe("uploading");
   });
 
+  it("knows a phone photo picked again, whatever the case of its name", async () => {
+    const db = await openLibrary();
+    sendDocument.mockImplementation(uploaded);
+    readMediaInfo.mockResolvedValue({ takenAt: 1_700_000_000_000, width: 4032, height: 3024 });
+    await db.queue.put(item("IMG_1.JPG"));
+    uploadEngine.kick();
+    await vi.waitFor(async () => expect(await states()).toEqual({ "IMG_1.JPG": "done" }));
+
+    // The phone hands over a fresh copy: other bytes, the same picture.
+    const copy = new File(["converted again"], "img_1.jpg", { lastModified: 2 });
+    await db.queue.put(item("img_1.jpg", { blob: copy, size: copy.size }));
+    uploadEngine.kick();
+    await vi.waitFor(async () => expect((await states())["img_1.jpg"]).toBe("skipped"));
+    expect(sendDocument).toHaveBeenCalledTimes(1);
+    expect(await db.files.count()).toBe(1);
+    readMediaInfo.mockReset();
+    readMediaInfo.mockResolvedValue({});
+  });
+
   it("asks for a phone file again when the app closed before it was uploaded", async () => {
     const db = await openLibrary();
     // A big pick lived in memory only; after a restart there is no file to read.

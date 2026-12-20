@@ -1,4 +1,5 @@
-import { libraryDb } from "@/features/library";
+import { libraryDb, rowsWith } from "@/features/library";
+import { countQueue, WAITING_STATES } from "@/features/uploader";
 
 export interface QueueSummary {
   total: number;
@@ -19,18 +20,14 @@ export const NO_UPLOADS: QueueSummary = {
   bytesLeft: 0,
 };
 
-/** The upload queue in five numbers. */
+/** The upload queue in five numbers. Only files still to send are read; finished ones are counted. */
 export async function summariseQueue(): Promise<QueueSummary> {
-  const s = { ...NO_UPLOADS };
-  await libraryDb().queue.each((q) => {
-    s.total += 1;
-    if (q.state === "done" || q.state === "skipped") s.finished += 1;
-    else if (q.state === "failed") s.failed += 1;
-    else {
-      s.pending += 1;
-      if (q.error === "permission") s.blocked += 1;
-      s.bytesLeft += Math.max(0, q.size - q.uploaded);
-    }
-  });
-  return s;
+  const { finished, failed } = await countQueue();
+  const s = { ...NO_UPLOADS, finished, failed };
+  for (const q of await rowsWith(libraryDb().queue, "state", WAITING_STATES)) {
+    s.pending += 1;
+    if (q.error === "permission") s.blocked += 1;
+    s.bytesLeft += Math.max(0, q.size - q.uploaded);
+  }
+  return { ...s, total: s.pending + finished + failed };
 }

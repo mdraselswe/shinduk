@@ -392,10 +392,7 @@ function VaultFiles() {
   const t = useT();
   const { data, loading } = useLive(
     "vault-files",
-    () =>
-      libraryDb()
-        .files.filter((f) => f.vault && !f.trashedAt)
-        .toArray(),
+    async () => (await libraryDb().files.toArray()).filter((f) => f.vault && !f.trashedAt),
     [],
   );
   const [view, setView] = useViewMode();

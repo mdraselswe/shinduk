@@ -2,7 +2,7 @@
 import "fake-indexeddb/auto";
 import { describe, expect, it, vi } from "vitest";
 import { libraryDb, type QueueItem, type QueueState } from "@/features/library";
-import { loadQueueOverview, QUEUE_SHOWN } from "./overview";
+import { countUnfinished, countWaitingForAccess, loadQueueOverview, QUEUE_SHOWN } from "./overview";
 
 vi.mock("@/infrastructure/telegram", () => ({
   telegram: () => ({}),
@@ -59,5 +59,32 @@ describe("loadQueueOverview", () => {
       counts: { waiting: 0, failed: 0, finished: 0 },
       lost: 0,
     });
+  });
+});
+
+describe("a long queue", () => {
+  it("shows the latest waiting files and counts them all", async () => {
+    user += 1;
+    const db = libraryDb(user);
+    await db.queue.bulkPut(Array.from({ length: 500 }, (_, i) => item(i, "queued")));
+    const overview = await loadQueueOverview();
+    expect(overview.counts.waiting).toBe(500);
+    expect(overview.queue).toHaveLength(QUEUE_SHOWN);
+    expect(overview.queue[0]?.id).toBe("q499");
+  });
+
+  it("counts a source's own files still to send, and those waiting for access", async () => {
+    user += 1;
+    const db = libraryDb(user);
+    await db.queue.bulkPut([
+      item(1, "queued", { error: "permission" }),
+      item(2, "queued"),
+      item(3, "failed", { error: "permission" }),
+      item(4, "done"),
+      item(5, "skipped"),
+      item(6, "queued", { sourceId: "docs", error: "permission" }),
+    ]);
+    expect(await countUnfinished("phone")).toBe(3);
+    expect(await countWaitingForAccess("phone")).toBe(1);
   });
 });

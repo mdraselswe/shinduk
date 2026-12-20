@@ -44,7 +44,7 @@ import {
   type Source,
   sourceLabel,
 } from "@/features/library";
-import { BackupStatus, BackupStatusSkeleton, type BackupHealth } from "@/features/uploader";
+import { BackupStatus, BackupStatusSkeleton, countQueue, type BackupHealth } from "@/features/uploader";
 import { useNow, useRelativeTime } from "@/hooks/use-relative-time";
 import { useLocale, useT } from "@/i18n/client";
 import { localeHref } from "@/lib/locale-href";
@@ -94,11 +94,7 @@ async function loadOverview(): Promise<Overview> {
       .limit(ACTIVITY)
       .toArray(),
   ]);
-  const health: BackupHealth = { waiting: 0, failed: 0, lastFinishedAt: null };
-  await db.queue.each((q) => {
-    if (q.state === "failed") health.failed += 1;
-    else if (q.state !== "done" && q.state !== "skipped") health.waiting += 1;
-  });
+  const { waiting, failed } = await countQueue();
   const recent = files
     .filter((f) => !f.trashedAt && !f.vault)
     .sort((a, b) => b.uploadedAt - a.uploadedAt)
@@ -108,7 +104,7 @@ async function loadOverview(): Promise<Overview> {
     sources: sources.sort((a, b) => a.createdAt - b.createdAt),
     recent,
     activity,
-    health: { ...health, lastFinishedAt: recent[0]?.uploadedAt ?? null },
+    health: { waiting, failed, lastFinishedAt: recent[0]?.uploadedAt ?? null },
     indexAt: indexAt ?? null,
     lastPhone: lastPhone ?? null,
   };

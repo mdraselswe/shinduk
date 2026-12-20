@@ -34,6 +34,7 @@ import { useT } from "@/i18n/client";
 import { androidShell, inApp } from "@/infrastructure/native";
 import { uploadEngine } from "../engine";
 import { parseExcludeText } from "../exclude";
+import { countUnfinished, countWaitingForAccess } from "../overview";
 import {
   folderPermission,
   reconnectFolder,
@@ -72,27 +73,15 @@ export function SourceCard({
   const name = sourceLabel(source, t);
   const { data: waitingForAccess } = useLive(
     `access-${source.id}`,
-    () =>
-      libraryDb()
-        .queue.where("sourceId")
-        .equals(source.id)
-        .filter((q) => q.state === "queued" && q.error === "permission")
-        .count(),
+    () => countWaitingForAccess(source.id),
     0,
     { tables: ["queue"], throttleMs: 1500 },
   );
 
-  const { data: left } = useLive(
-    `left-${source.id}`,
-    () =>
-      libraryDb()
-        .queue.where("sourceId")
-        .equals(source.id)
-        .filter((q) => q.state !== "done" && q.state !== "skipped")
-        .count(),
-    0,
-    { tables: ["queue"], throttleMs: 1500 },
-  );
+  const { data: left } = useLive(`left-${source.id}`, () => countUnfinished(source.id), 0, {
+    tables: ["queue"],
+    throttleMs: 1500,
+  });
 
   useEffect(() => {
     if (!folder) return;

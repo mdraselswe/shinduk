@@ -102,10 +102,10 @@ export function ViewToggle({ view, onChange }: { view: ViewMode; onChange: (v: V
 async function loadAll(): Promise<{ files: FileEntry[]; sources: Source[] }> {
   const db = libraryDb();
   const [files, sources] = await Promise.all([
-    db.files.filter((f) => !f.trashedAt && !f.vault).toArray(),
+    db.files.toArray(),
     db.sources.filter((s) => s.kind !== "vault").toArray(),
   ]);
-  return { files, sources };
+  return { files: files.filter((f) => !f.trashedAt && !f.vault), sources };
 }
 
 /** Every source as a folder, counted in one pass. */

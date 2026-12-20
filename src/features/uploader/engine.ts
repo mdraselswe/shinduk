@@ -33,6 +33,7 @@ import { encryptBlob, encryptedSize } from "@/lib/crypto";
 import { quickFingerprint } from "./hashing";
 import { hashOffThread } from "./media-worker-client";
 import { readMediaInfo } from "./media-info";
+import { nextQueued } from "./next-item";
 import { maxPartSize, partFileName, planParts, SAFE_PIECE } from "./parts";
 import { heldFile, numberedPath, releaseFile } from "./picked";
 import {
@@ -100,8 +101,6 @@ const FLOOD_CALM_MS = 10 * 60_000;
  * waits are slept through by the file that got them.
  */
 export const LONG_FLOOD_SECONDS = 600;
-/** Photos and small files go first, so progress moves quickly; big videos follow. */
-export const SMALL_FIRST_BYTES = 20 * 1024 * 1024;
 
 /**
  * When Telegram's hold ends, for the screen: a time, with the date when it is
@@ -127,22 +126,6 @@ export function retryDelay(attempts: number): number {
 /** How often the place reached in a big upload is written down. */
 const CHECKPOINT_EVERY_MS = 3000;
 
-/** The next item to upload: the oldest small one, else the oldest. Pure, for tests. */
-export function pickNext<T extends Pick<QueueItem, "size" | "createdAt">>(
-  queued: readonly T[],
-): T | undefined {
-  let best: T | undefined;
-  for (const item of queued) {
-    if (!best) {
-      best = item;
-      continue;
-    }
-    const small = item.size <= SMALL_FIRST_BYTES;
-    const bestSmall = best.size <= SMALL_FIRST_BYTES;
-    if (small !== bestSmall ? small : item.createdAt < best.createdAt) best = item;
-  }
-  return best;
-}
 /**
  * An iPhone hands the page a freshly converted copy each time a photo or video is
  * picked, so the bytes (and the hash) differ while it is the same picture. Same
@@ -451,10 +434,9 @@ class UploadEngine {
           .anyOf("reading", "uploading")
           .filter((q) => !this.controllers.has(q.id) && now - q.updatedAt > STALE_MS)
           .modify({ state: "queued" });
-        const item = pickNext(
-          (await db.queue.where("state").equals("queued").toArray()).filter(
-            (q) => !this.blocked.has(q.sourceId) && (q.retryAt ?? 0) <= now,
-          ),
+        const item = await nextQueued(
+          db.queue,
+          (q) => !this.blocked.has(q.sourceId) && (q.retryAt ?? 0) <= now,
         );
         if (item) await db.queue.update(item.id, { state: "reading", updatedAt: Date.now() });
         return item;
@@ -622,11 +604,11 @@ class UploadEngine {
       // Picked again on a phone: a new copy of something already backed up.
       if (source.kind === "device") {
         const facts = { ...info, name: item.name, kind };
-        const again = await db.files
-          .where("sourceId")
-          .equals(item.sourceId)
-          .filter((f) => !f.trashedAt && !f.vault && sameMedia(facts, f))
-          .first();
+        // The same picture has the same name (sameMedia), so only those are compared.
+        const named = await db.files.where("name").equalsIgnoreCase(item.name).toArray();
+        const again = named.find(
+          (f) => f.sourceId === item.sourceId && !f.trashedAt && !f.vault && sameMedia(facts, f),
+        );
         if (again) {
           await db.queue.update(item.id, {
             state: "skipped",

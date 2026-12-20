@@ -21,9 +21,8 @@ import { useViewMode, ViewToggle } from "./files-screen";
 import { SelectionBar } from "./selection-bar";
 
 async function loadTrash(): Promise<FileEntry[]> {
-  const items = await libraryDb()
-    .files.filter((f) => f.trashedAt !== null)
-    .toArray();
+  // Only files in the trash have a number here, so only they are in this index.
+  const items = await libraryDb().files.where("trashedAt").above(0).toArray();
   return items.sort((a, b) => (b.trashedAt ?? 0) - (a.trashedAt ?? 0));
 }
 
