@@ -474,16 +474,29 @@ export const en = {
   "takeout.body":
     "Google gives you a copy of all your photos through Google Takeout. Shinduk reads that copy; it never signs in to Google.",
   "takeout.step1": "Open takeout.google.com, choose only Google Photos and export it as .zip files.",
-  "takeout.step2":
-    "Download the files and unpack them (on Windows and Mac: double-click each .zip). Keep them in one folder.",
-  "takeout.step3": "Choose that folder here. Photos already in Shinduk aren't uploaded again.",
+  "takeout.step2": "Download the .zip files. You don't need to unpack them.",
+  "takeout.step3":
+    "Choose them here. Shinduk unpacks them into a folder you pick, then uploads. Photos already in Shinduk aren't uploaded again.",
   "takeout.note":
     "Albums become Shinduk albums, and each photo keeps the date and the star it had in Google Photos. Nothing is changed or deleted in Google Photos.",
-  "takeout.choose": "Choose the Takeout folder",
+  "takeout.choose": "Already unpacked? Choose the folder",
   "takeout.reading": "Reading the folder…",
   "takeout.queued": "{count} {count|photo or video|photos and videos} will be uploaded",
   "takeout.nothing":
     "No photos or videos found that aren't in Shinduk already. Is it the unpacked Takeout folder?",
+  "takeout.chooseZips": "Choose the .zip files",
+  "takeout.zipsChosen": "{count} {count|.zip file|.zip files} chosen",
+  "takeout.space":
+    'Next, choose where to unpack them, for example Pictures. A folder called "Google Photos (Takeout)" is made there. It needs about as much free space as the .zip files; once the upload is done you may delete the .zip files yourself.',
+  "takeout.unpackHere": "Choose where to unpack",
+  "takeout.unpacking": "Unpacking part {part} of {parts}…",
+  "takeout.unpackingLabel": "Unpacking the Google Takeout files",
+  "takeout.keepOpen":
+    "Keep this window open. If it stops, choose the same files and folder again: it carries on where it was.",
+  "takeout.stop": "Stop",
+  "takeout.stopped": "Stopped. Choose the same files and folder again to carry on.",
+  "takeout.full": "The disk is full. Free some space, then choose the same files again to carry on.",
+  "takeout.badZip": "One of the files isn't a complete .zip. Download it again from Google Takeout.",
   "chats.row": "From your Telegram chats",
   "chats.rowSub":
     "Look through the photos and files in your chats and copy the ones you want. Nothing is sent again.",

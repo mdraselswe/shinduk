@@ -86,8 +86,18 @@ test("Google Photos and Telegram chats are offered on the upload screen", async 
   await page.getByRole("button", { name: new RegExp(m["takeout.row"]) }).click();
   const dialog = page.getByRole("dialog", { name: m["takeout.title"] });
   await expect(dialog.getByRole("button", { name: m["takeout.choose"] })).toBeVisible();
+  await expect(dialog.getByRole("button", { name: m["takeout.chooseZips"] })).toBeVisible();
   expect(await axe(page)).toEqual([]);
-  await dialog.getByRole("button", { name: m["common.cancel"] }).click();
+  // The .zip parts go straight in; the next step asks where to unpack them.
+  await dialog.locator('input[type="file"]').setInputFiles([
+    { name: "takeout-001.zip", mimeType: "application/zip", buffer: Buffer.from("PK") },
+    { name: "takeout-002.zip", mimeType: "application/zip", buffer: Buffer.from("PK") },
+  ]);
+  await expect(dialog.getByText(/^2\D/)).toBeVisible();
+  await expect(dialog.getByRole("button", { name: m["takeout.unpackHere"] })).toBeVisible();
+  expect(await axe(page)).toEqual([]);
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
 
   await page.getByRole("button", { name: new RegExp(m["chats.row"]) }).click();
   await expect(page).toHaveURL(/\/app\/chats\/?$/);

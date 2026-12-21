@@ -464,14 +464,28 @@ export const bn = {
   "takeout.body":
     "Google Takeout দিয়ে Google আপনাকে সব ছবির একটি কপি দেয়। Shinduk সেই কপি পড়ে; Google-এ কখনো সাইন ইন করে না।",
   "takeout.step1": "takeout.google.com খুলুন, শুধু Google Photos বেছে .zip ফাইল হিসেবে এক্সপোর্ট করুন।",
-  "takeout.step2": "ফাইলগুলো ডাউনলোড করে খুলুন (Windows ও Mac-এ প্রতিটি .zip-এ ডাবল-ক্লিক)। সব একটি ফোল্ডারে রাখুন।",
-  "takeout.step3": "এখানে সেই ফোল্ডারটি বেছে নিন। যে ছবি আগেই Shinduk-এ আছে, তা আবার আপলোড হবে না।",
+  "takeout.step2": "ফাইলগুলো ডাউনলোড করুন। খোলার দরকার নেই।",
+  "takeout.step3":
+    "এখানে সেগুলো বেছে নিন। Shinduk আপনার বাছা একটা ফোল্ডারে খুলে আপলোড করবে। যে ছবি আগেই Shinduk-এ আছে, তা আবার আপলোড হবে না।",
   "takeout.note":
     "অ্যালবামগুলো Shinduk-এর অ্যালবাম হবে, আর প্রতিটি ছবি Google Photos-এর তারিখ ও তারা চিহ্ন রাখবে। Google Photos-এ কিছুই বদলায় বা মোছে না।",
-  "takeout.choose": "Takeout ফোল্ডার বেছে নিন",
+  "takeout.choose": "আগেই খুলে রেখেছেন? ফোল্ডারটি বেছে নিন",
   "takeout.reading": "ফোল্ডার পড়া হচ্ছে…",
   "takeout.queued": "{count}টি ছবি ও ভিডিও আপলোড হবে",
   "takeout.nothing": "Shinduk-এ নেই এমন কোনো ছবি বা ভিডিও পাওয়া যায়নি। এটা কি খোলা Takeout ফোল্ডার?",
+  "takeout.chooseZips": ".zip ফাইলগুলো বেছে নিন",
+  "takeout.zipsChosen": "{count}টি .zip ফাইল বাছা হয়েছে",
+  "takeout.space":
+    'এরপর কোথায় খুলবেন বেছে নিন, যেমন Pictures। সেখানে "Google Photos (Takeout)" নামে একটা ফোল্ডার হবে। .zip ফাইলগুলোর সমান খালি জায়গা লাগবে; আপলোড শেষ হলে চাইলে .zip ফাইলগুলো নিজে মুছে দিতে পারেন।',
+  "takeout.unpackHere": "কোথায় খুলবেন বেছে নিন",
+  "takeout.unpacking": "{parts}টির মধ্যে {part} নম্বর অংশ খোলা হচ্ছে…",
+  "takeout.unpackingLabel": "Google Takeout ফাইল খোলা হচ্ছে",
+  "takeout.keepOpen":
+    "এই জানালা খোলা রাখুন। থেমে গেলে একই ফাইল আর ফোল্ডার আবার বাছুন: যেখানে ছিল সেখান থেকে চলবে।",
+  "takeout.stop": "থামান",
+  "takeout.stopped": "থেমেছে। চালিয়ে যেতে একই ফাইল আর ফোল্ডার আবার বাছুন।",
+  "takeout.full": "ডিস্কে জায়গা নেই। কিছু জায়গা খালি করে একই ফাইল আবার বাছুন, যেখানে ছিল সেখান থেকে চলবে।",
+  "takeout.badZip": "একটা ফাইল পুরো .zip নয়। Google Takeout থেকে আবার ডাউনলোড করুন।",
   "chats.row": "আপনার Telegram চ্যাট থেকে",
   "chats.rowSub": "চ্যাটের ছবি ও ফাইল দেখে যেগুলো চান কপি করুন। কিছুই আবার পাঠাতে হয় না।",
   "chats.title": "Telegram চ্যাট",
