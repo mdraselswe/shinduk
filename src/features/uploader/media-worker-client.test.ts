@@ -2,6 +2,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   HASH_SILENCE_MS,
+  PHOTOS_PER_WORKER,
   THUMB_LIMIT_MS,
   hashOffThread,
   imageInfoOffThread,
@@ -17,6 +18,29 @@ class SilentWorker {
   }
   addEventListener() {}
   postMessage() {}
+  terminate() {
+    this.terminated = true;
+  }
+}
+
+/** A worker that answers when told to, to see when it is closed. */
+class SlowWorker {
+  static all: SlowWorker[] = [];
+  terminated = false;
+  jobs: number[] = [];
+  private listen: (event: { data: unknown }) => void = () => undefined;
+  constructor() {
+    SlowWorker.all.push(this);
+  }
+  addEventListener(type: string, fn: (event: { data: unknown }) => void) {
+    if (type === "message") this.listen = fn;
+  }
+  postMessage(message: { id: number }) {
+    this.jobs.push(message.id);
+  }
+  answer() {
+    for (const id of this.jobs.splice(0)) this.listen({ data: { id, type: "result", value: { width: id } } });
+  }
   terminate() {
     this.terminated = true;
   }
@@ -50,6 +74,21 @@ describe("media worker", () => {
     await first;
     await hashOffThread(new Blob(["b"]));
     expect(SilentWorker.made).toBe(1);
+  });
+
+  it("is replaced after some photos, and closes once its last job is done", async () => {
+    vi.stubGlobal("Worker", SlowWorker);
+    SlowWorker.all = [];
+    const jobs = Array.from({ length: PHOTOS_PER_WORKER + 1 }, () => imageInfoOffThread(new Blob(["p"])));
+    const [first, second] = SlowWorker.all;
+    expect(SlowWorker.all).toHaveLength(2);
+    expect(first?.terminated).toBe(false);
+    first?.answer();
+    expect(first?.terminated).toBe(true);
+    expect(second?.terminated).toBe(false);
+    second?.answer();
+    expect(second?.terminated).toBe(false);
+    expect((await Promise.all(jobs)).every((info) => info.width)).toBe(true);
   });
 
   it("gives up on a thumbnail that never comes", async () => {

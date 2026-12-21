@@ -9,6 +9,10 @@ import type { MediaRequest, MediaResponse } from "./media.worker";
  * A worker can also die without a word (a phone runs out of memory on a big
  * photo): a job that hears nothing for its time limit stops the worker for the
  * rest of the session, and every waiting job runs on the page instead.
+ *
+ * A worker keeps every photo it was given, and the canvases it drew, until its
+ * own memory is cleaned up, which with so little work of its own hardly ever
+ * happens: a night of uploads left hundreds of megabytes held. So it is replaced now and then.
  */
 
 /**
@@ -18,46 +22,79 @@ import type { MediaRequest, MediaResponse } from "./media.worker";
 export const HASH_SILENCE_MS = 50_000;
 export const THUMB_LIMIT_MS = 20_000;
 
+/** A worker that was given this many photos, or this many bytes of them, makes room for a new one. */
+export const PHOTOS_PER_WORKER = 40;
+export const BYTES_PER_WORKER = 100 * 1024 * 1024;
+
 type Pending = {
   resolve: (value: unknown) => void;
   reject: (error: Error) => void;
   onProgress?: (done: number) => void;
 };
 
-let worker: Worker | null | undefined;
-let nextId = 1;
-const pending = new Map<number, Pending>();
+interface Crew {
+  worker: Worker;
+  pending: Map<number, Pending>;
+  photos: number;
+  bytes: number;
+}
 
-function getWorker(): Worker | null {
-  if (worker !== undefined) return worker;
-  if (typeof Worker === "undefined") return (worker = null);
+/** The worker new jobs go to; null when workers don't work here, undefined before the first job. */
+let current: Crew | null | undefined;
+/** Replaced workers that still have a job to finish. */
+const leaving = new Set<Crew>();
+let nextId = 1;
+
+function getCrew(): Crew | null {
+  if (current !== undefined) return current;
+  if (typeof Worker === "undefined") return (current = null);
   try {
-    worker = new Worker(new URL("./media.worker.ts", import.meta.url), {
+    const worker = new Worker(new URL("./media.worker.ts", import.meta.url), {
       type: "module",
       name: "shinduk-media",
     });
+    const crew: Crew = { worker, pending: new Map(), photos: 0, bytes: 0 };
     worker.addEventListener("message", (event: MessageEvent<MediaResponse>) => {
       const message = event.data;
-      const job = pending.get(message.id);
+      const job = crew.pending.get(message.id);
       if (!job) return;
       if (message.type === "progress") return job.onProgress?.(message.done);
-      pending.delete(message.id);
+      finish(crew, message.id);
       if (message.type === "result") job.resolve(message.value);
       else job.reject(new Error(message.message));
     });
     // A worker that can't load: every waiting job (and later ones) runs on the page instead.
     worker.addEventListener("error", giveUp);
+    current = crew;
   } catch {
-    worker = null;
+    current = null;
   }
-  return worker;
+  return current;
+}
+
+/** A job is over: a replaced worker closes with its last one, which frees all it held. */
+function finish(crew: Crew, id: number) {
+  crew.pending.delete(id);
+  if (crew.pending.size === 0 && leaving.delete(crew)) crew.worker.terminate();
+}
+
+/** Counts a photo; a worker that has had enough gets no more jobs. */
+function countPhoto(crew: Crew, size: number) {
+  crew.photos += 1;
+  crew.bytes += size;
+  if (crew.photos < PHOTOS_PER_WORKER && crew.bytes < BYTES_PER_WORKER) return;
+  leaving.add(crew);
+  if (current === crew) current = undefined;
 }
 
 function giveUp() {
-  for (const job of pending.values()) job.reject(new Error("worker-failed"));
-  pending.clear();
-  worker?.terminate();
-  worker = null;
+  for (const crew of [...leaving, ...(current ? [current] : [])]) {
+    for (const job of crew.pending.values()) job.reject(new Error("worker-failed"));
+    crew.pending.clear();
+    crew.worker.terminate();
+  }
+  leaving.clear();
+  current = null;
 }
 
 function ask<T>(
@@ -65,8 +102,8 @@ function ask<T>(
   silenceMs: number,
   options: { signal?: AbortSignal; onProgress?: (done: number) => void } = {},
 ): Promise<T> | null {
-  const w = getWorker();
-  if (!w) return null;
+  const crew = getCrew();
+  if (!crew) return null;
   const id = nextId++;
   return new Promise<T>((resolve, reject) => {
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -77,8 +114,8 @@ function ask<T>(
     listen();
     const onAbort = () => {
       clearTimeout(timer);
-      pending.delete(id);
-      w.postMessage({ id, type: "abort" } satisfies MediaRequest);
+      crew.worker.postMessage({ id, type: "abort" } satisfies MediaRequest);
+      finish(crew, id);
       reject(
         options.signal?.reason instanceof Error
           ? options.signal.reason
@@ -87,7 +124,7 @@ function ask<T>(
     };
     if (options.signal?.aborted) return onAbort();
     options.signal?.addEventListener("abort", onAbort, { once: true });
-    pending.set(id, {
+    crew.pending.set(id, {
       resolve: (value) => {
         clearTimeout(timer);
         options.signal?.removeEventListener("abort", onAbort);
@@ -103,7 +140,8 @@ function ask<T>(
         options.onProgress?.(done);
       },
     });
-    w.postMessage({ id, ...request } satisfies MediaRequest);
+    crew.worker.postMessage({ id, ...request } satisfies MediaRequest);
+    if (request.type === "thumb") countPhoto(crew, request.file.size);
   });
 }
 
@@ -138,5 +176,5 @@ export async function imageInfoOffThread(file: Blob): Promise<Omit<MediaInfo, "t
 /** For tests: forget the worker so the next job starts a new one. */
 export function resetMediaWorker() {
   giveUp();
-  worker = undefined;
+  current = undefined;
 }
