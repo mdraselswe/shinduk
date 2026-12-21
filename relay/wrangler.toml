@@ -12,5 +12,15 @@ ALLOWED_ORIGINS = "https://shinduk.shojashapta.com,http://localhost:3000"
 binding = "KV"
 id = "973a479885a044f1a2fe728d229aad34"
 
+# Guest upload folders (relay/src/drops.ts): one Durable Object per folder.
+# SQLite-backed classes are on the free plan.
+[[durable_objects.bindings]]
+name = "DROPS"
+class_name = "DropObject"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["DropObject"]
+
 # Secrets (never in this file): BOT_TOKEN, WEBHOOK_SECRET, ADMIN_TOKEN
 #   npx wrangler secret put BOT_TOKEN

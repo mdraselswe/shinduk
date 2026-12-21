@@ -84,6 +84,12 @@ export interface Source {
   removedAt?: number;
   /** When it was last renamed or stopped: across devices the newer one wins. */
   changedAt?: number;
+  /**
+   * Files of this folder moved into the vault: not backed up again, though they
+   * are still on the disk. Kept as `vaultedKey(path)`, as the index backup is not
+   * encrypted and must not name vault files.
+   */
+  vaulted?: string[];
 }
 
 /** Folder handles can't be serialised into the index backup, so they live in their own table. */
@@ -142,6 +148,8 @@ export interface QueueItem {
   /** Result once done. */
   fileId?: string;
   skipReason?: "duplicate" | "excluded" | "unchanged";
+  /** Moving into the vault: the library files that are deleted once this vault copy is up. */
+  moveFrom?: string[];
 }
 
 export interface ActivityEntry {
@@ -178,6 +186,42 @@ export interface IndexSnapshot {
   changes?: { base: number; gone: string[] };
   /** Share links made on any device (older backups have none). Links to vault files stay on their device. */
   shares?: ShareEntry[];
+  /** Guest upload folders and their links (docs/adr/0014; older backups have none). */
+  drops?: DropEntry[];
+}
+
+/** A guest upload folder (docs/adr/0014). Its keys are here: the index is how the owner's devices share them. */
+export interface DropEntry {
+  id: string;
+  name: string;
+  /** Its private Telegram group. */
+  chatId: number;
+  ownerSecret: string;
+  /** Encrypts the owner's own uploads and the guests' names. */
+  ownerKey: string;
+  createdAt: number;
+  closedAt?: number;
+  guests: DropGuestEntry[];
+}
+
+export interface DropGuestEntry {
+  id: string;
+  label: string;
+  token: string;
+  /** Encrypts what this guest sends; it is in their link. */
+  key: string;
+  expiresAt: number;
+  quota: number;
+  hasPassword: boolean;
+  createdAt: number;
+  revokedAt?: number;
+}
+
+/** A photo's look (src/lib/look-alike.ts), kept on this device: "" when it has none to compare. */
+export interface LookEntry {
+  fileId: string;
+  hash: string;
+  at: number;
 }
 
 /** Where a named person's face is: a photo and a place in it. Not what the face looks like. */

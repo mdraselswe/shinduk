@@ -1,0 +1,159 @@
+import { publicEnv } from "@/config/env";
+
+/** Talking to the relay's /api/drops (relay/src/drops.ts). */
+
+export type DropAuth = { owner: string } | { guest: string; pass?: string };
+
+export interface RemotePiece {
+  piece: string;
+  offset: number;
+  length: number;
+}
+
+export interface RemoteFile {
+  id: string;
+  guestId: string;
+  meta: string;
+  size: number;
+  pieces: RemotePiece[];
+  hasThumb: boolean;
+  createdAt: number;
+  trashedAt?: number;
+  trashedBy?: "guest" | "owner";
+}
+
+export interface RemoteFolder {
+  id: string;
+  guestId: string;
+  path: string;
+  createdAt: number;
+}
+
+export interface RemoteGuest {
+  id: string;
+  label: string;
+  expiresAt: number;
+  quota: number;
+  used: number;
+  hasPassword: boolean;
+  revokedAt?: number;
+  createdAt: number;
+}
+
+export type GuestMe = { owner: false; welcome: string; expiresAt: number; quota: number; used: number };
+
+export class DropError extends Error {
+  constructor(
+    public readonly code: string,
+    public readonly status: number,
+    public readonly retry?: number,
+  ) {
+    super(code);
+  }
+}
+
+export const dropRelay = () => publicEnv.NEXT_PUBLIC_RELAY_URL?.replace(/\/$/, "") ?? null;
+
+function headersOf(auth: DropAuth | null): Record<string, string> {
+  if (!auth) return {};
+  if ("owner" in auth) return { "X-Owner-Secret": auth.owner };
+  return { "X-Guest": auth.guest, ...(auth.pass ? { "X-Guest-Pass": auth.pass } : {}) };
+}
+
+async function call<T>(path: string, auth: DropAuth | null, init: RequestInit = {}): Promise<T> {
+  const base = dropRelay();
+  if (!base) throw new DropError("no-relay", 0);
+  const res = await fetch(`${base}${path}`, {
+    ...init,
+    headers: {
+      ...(typeof init.body === "string" ? { "Content-Type": "application/json" } : {}),
+      ...headersOf(auth),
+      ...init.headers,
+    },
+  });
+  if (!res.ok) {
+    const body = (await res.json().catch(() => ({}))) as { error?: string; retry?: number };
+    throw new DropError(body.error ?? `relay-${String(res.status)}`, res.status, body.retry);
+  }
+  return (await res.json()) as T;
+}
+
+/** The calls about one shared folder, as its owner or one guest. */
+export function dropApi(dropId: string, auth: DropAuth) {
+  const at = `/api/drops/${dropId}`;
+  const send = (path: string, method: string, body?: unknown) =>
+    call<{ ok: boolean }>(`${at}${path}`, auth, {
+      method,
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    });
+  return {
+    me: () => call<GuestMe | { owner: true; name: string; createdAt: number }>(`${at}/me`, auth),
+    files: () => call<{ files: RemoteFile[]; folders: RemoteFolder[] }>(`${at}/files`, auth),
+    thumb: async (fileId: string): Promise<string | null> => {
+      const base = dropRelay();
+      if (!base) return null;
+      const res = await fetch(`${base}${at}/files/${fileId}/thumb`, { headers: headersOf(auth) });
+      return res.ok ? res.text() : null;
+    },
+    /** One piece, or a part of it. */
+    piece: async (pieceId: string, range?: { offset: number; length: number }, signal?: AbortSignal) => {
+      const base = dropRelay();
+      if (!base) throw new DropError("no-relay", 0);
+      const res = await fetch(`${base}${at}/pieces/${pieceId}`, {
+        headers: {
+          ...headersOf(auth),
+          ...(range
+            ? { Range: `bytes=${String(range.offset)}-${String(range.offset + range.length - 1)}` }
+            : {}),
+        },
+        ...(signal ? { signal } : {}),
+      });
+      if (!res.ok) throw new DropError(`relay-${String(res.status)}`, res.status);
+      const bytes = new Uint8Array(await res.arrayBuffer());
+      // A server that ignores Range sends the whole piece.
+      if (range && res.status === 200) return bytes.slice(range.offset, range.offset + range.length);
+      return bytes;
+    },
+    putPiece: (blob: Blob, signal?: AbortSignal) =>
+      call<{ piece: string; size: number }>(`${at}/pieces`, auth, {
+        method: "POST",
+        body: blob,
+        headers: { "Content-Type": "application/octet-stream" },
+        ...(signal ? { signal } : {}),
+      }),
+    addFile: (file: { id: string; meta: string; size: number; pieces: RemotePiece[]; thumb?: string }) =>
+      send("/files", "POST", file),
+    deleteFile: (fileId: string, forever = false) =>
+      send(`/files/${fileId}${forever ? "?forever=1" : ""}`, "DELETE"),
+    restoreFile: (fileId: string) => send(`/files/${fileId}/restore`, "POST", {}),
+    addFolder: (id: string, path: string) => send("/folders", "POST", { id, path }),
+    deleteFolder: (id: string) => send(`/folders/${id}`, "DELETE"),
+    guests: () => call<{ guests: RemoteGuest[] }>(`${at}/guests`, auth),
+    addGuest: (guest: {
+      id: string;
+      token: string;
+      label: string;
+      welcome: string;
+      expiresAt: number;
+      quota: number;
+      password?: string;
+    }) => send("/guests", "POST", guest),
+    changeGuest: (guestId: string, change: { revoke?: boolean; expiresAt?: number; quota?: number }) =>
+      send(`/guests/${guestId}`, "PATCH", change),
+    close: () => send("", "DELETE"),
+  };
+}
+
+export type DropApi = ReturnType<typeof dropApi>;
+
+/** Registers a new shared folder (signed-in Shinduk users with an invite). */
+export function createRemoteDrop(
+  body: { id: string; chatId: number; ownerTgId: number; ownerSecret: string; name: string },
+  invite: string,
+) {
+  return call<{ ok: boolean }>(`/api/drops/${body.id}`, null, {
+    method: "POST",
+    body: JSON.stringify(body),
+    headers: { "X-Invite": invite },
+  });
+}

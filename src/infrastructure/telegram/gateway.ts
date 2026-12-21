@@ -345,6 +345,25 @@ export function createGateway(options: GatewayOptions): TelegramGateway {
       return chat.id;
     },
 
+    async createGuestGroup(title, description, bot) {
+      const tg = await client();
+      const chat = await tg.createSupergroup({ title, description });
+      // Posting and deleting the guests' pieces is all the bot does there.
+      await tg.editAdminRights({
+        chatId: chat.id,
+        userId: bot.startsWith("@") ? bot : `@${bot}`,
+        rights: {
+          deleteMessages: true,
+          pinMessages: false,
+          changeInfo: false,
+          inviteUsers: false,
+          banUsers: false,
+        },
+        rank: "Shinduk",
+      });
+      return chat.id;
+    },
+
     async createTopic(chatId, title, icon) {
       const tg = await client();
       const msg = await tg.createForumTopic({ chatId, title, ...(icon === undefined ? {} : { icon }) });

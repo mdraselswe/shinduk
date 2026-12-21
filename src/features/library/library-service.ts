@@ -6,6 +6,7 @@ import { libraryDb, logActivity, markDirty, META, getMeta, setMeta } from "./db"
 import { kindOf, mimeOf } from "./kinds";
 import {
   ENDED_SHARES_MS,
+  newerDrops,
   newerFileChanges,
   newerShares,
   newerSourceChanges,
@@ -168,6 +169,7 @@ export async function buildSnapshot(only?: { base: number; ids: readonly string[
   };
   const people = sharesPeople() ? await readPeopleMarks() : { people: [] };
   const shares = await sharesToSend();
+  const drops = await db.drops.toArray();
   const found = only ? await db.files.bulkGet([...only.ids]) : await db.files.toArray();
   return {
     format: "shinduk-index",
@@ -184,6 +186,7 @@ export async function buildSnapshot(only?: { base: number; ids: readonly string[
     ...(albums.albums.length || deletedAlbums.length ? { albums } : {}),
     ...(people.people.length || people.merged?.length ? { people } : {}),
     ...(shares.length ? { shares } : {}),
+    ...(drops.length ? { drops } : {}),
   };
 }
 
@@ -454,6 +457,7 @@ export async function mergeSnapshot(
     db.people,
     db.faces,
     db.shares,
+    db.drops,
   ];
   const changed = await db.transaction("rw", tables, async () => {
     const deleted = new Set([...((await getMeta<string[]>(META.deletedFiles)) ?? []), ...gone]);
@@ -484,6 +488,9 @@ export async function mergeSnapshot(
     const shares = newerShares(await db.shares.toArray(), snapshot.shares ?? [], Date.now());
     if (shares.length) await db.shares.bulkPut(shares);
     others += shares.length;
+    const drops = newerDrops(await db.drops.toArray(), snapshot.drops ?? []);
+    if (drops.length) await db.drops.bulkPut(drops);
+    others += drops.length;
     const albums = await mergeAlbums(snapshot.albums, deleted);
     const people = await savePeopleMarks(snapshot.people);
     if (gone.length) await rememberDeleted(gone);
@@ -583,7 +590,17 @@ async function mergeAlbums(incoming: AlbumsSnapshot | undefined, deletedFiles: R
 
 export async function importSnapshot(snapshot: IndexSnapshot): Promise<void> {
   const db = libraryDb();
-  const tables = [db.files, db.sources, db.meta, db.albums, db.albumItems, db.people, db.faces, db.shares];
+  const tables = [
+    db.files,
+    db.sources,
+    db.meta,
+    db.albums,
+    db.albumItems,
+    db.people,
+    db.faces,
+    db.shares,
+    db.drops,
+  ];
   await db.transaction("rw", tables, async () => {
     await db.sources.bulkPut(snapshot.sources.map((s) => ({ ...s, lastScanAt: null })));
     await db.files.bulkPut(snapshot.files);
@@ -594,6 +611,7 @@ export async function importSnapshot(snapshot: IndexSnapshot): Promise<void> {
     }
     await savePeopleMarks(snapshot.people);
     await db.shares.bulkPut(newerShares(await db.shares.toArray(), snapshot.shares ?? [], Date.now()));
+    await db.drops.bulkPut(newerDrops(await db.drops.toArray(), snapshot.drops ?? []));
     if (snapshot.vault) await setMeta(META.vaultKeys, snapshot.vault);
     if (snapshot.inviteCode) await setMeta(META.inviteCode, snapshot.inviteCode);
   });

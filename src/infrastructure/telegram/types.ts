@@ -158,6 +158,8 @@ export interface TelegramGateway {
 
   findChatByDescriptionMarker(title: string, marker: string): Promise<number | null>;
   createForumGroup(title: string, description: string): Promise<number>;
+  /** A private group for a guest folder (docs/adr/0014), with `bot` (a username) as admin. Returns its Bot API chat id. */
+  createGuestGroup(title: string, description: string, bot: string): Promise<number>;
   createTopic(chatId: number, title: string, icon?: number): Promise<number>;
   listTopics(chatId: number): Promise<TgTopic[]>;
   /** Gives a forum topic a new title (the library group's folder topics). */

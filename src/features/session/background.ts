@@ -5,7 +5,7 @@ import { dropOldVersions, listenForRangeRequests, syncCaptions } from "@/feature
 import { backupIndex, getMeta, libraryDb, META, syncFromOtherDevices } from "@/features/library";
 import { startPeopleIndexer } from "@/features/people";
 import { finishTakeouts, startFolderSync, syncFoldersNow, uploadEngine } from "@/features/uploader";
-import { vaultCipher } from "@/features/vault";
+import { finishMoves, vaultCipher } from "@/features/vault";
 import { androidShell } from "@/infrastructure/native";
 import { isLeader } from "./session-store";
 
@@ -149,6 +149,25 @@ export function startBackground(): () => void {
     clearTimeout(takeoutFirst);
     clearInterval(takeoutTimer);
   });
+
+  // Files moved into the vault: once the vault copy is up, the plain one goes.
+  let moving: Promise<unknown> | null = null;
+  let lastFinished = uploadEngine.getSnapshot().lastFinishedAt;
+  const finishMoving = () => {
+    moving ??= finishMoves()
+      .catch((error: unknown) => console.warn("Vault moves:", error))
+      .finally(() => (moving = null));
+  };
+  const movesFirst = setTimeout(finishMoving, 15_000);
+  stops.push(() => clearTimeout(movesFirst));
+  stops.push(
+    uploadEngine.subscribe(() => {
+      const { lastFinishedAt } = uploadEngine.getSnapshot();
+      if (lastFinishedAt === lastFinished) return;
+      lastFinished = lastFinishedAt;
+      finishMoving();
+    }),
+  );
 
   // People: look through photo thumbnails for faces while nothing is uploading.
   stops.push(startPeopleIndexer(() => uploadEngine.getSnapshot().active.length > 0));

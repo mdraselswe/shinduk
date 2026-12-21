@@ -3,6 +3,7 @@ import type {
   AlbumItem,
   AlbumsSnapshot,
   AlbumTombstone,
+  DropEntry,
   FileEntry,
   ShareEntry,
   Source,
@@ -40,11 +41,15 @@ export function newerFileChanges(
 
 /** A source both devices have: the other's newer name, or that its backup was stopped. */
 export function newerSourceChanges(local: Source, remote: Source): Partial<Source> | null {
-  if ((remote.changedAt ?? 0) <= (local.changedAt ?? 0)) return null;
+  // Files moved into the vault on either device stay out of the backup.
+  const vaulted = [...new Set([...(local.vaulted ?? []), ...(remote.vaulted ?? [])])];
+  const moreVaulted = vaulted.length > (local.vaulted?.length ?? 0) ? { vaulted } : null;
+  if ((remote.changedAt ?? 0) <= (local.changedAt ?? 0)) return moreVaulted;
   return {
     label: remote.label,
     changedAt: remote.changedAt,
     ...(remote.removedAt ? { removedAt: remote.removedAt, autoSync: false } : {}),
+    ...moreVaulted,
   };
 }
 
@@ -75,6 +80,33 @@ export function newerShares(local: readonly ShareEntry[], remote: readonly Share
     const here = mine.get(s.id);
     if (here) return s.expiresAt < here.expiresAt ? [{ ...here, expiresAt: s.expiresAt }] : [];
     return s.expiresAt > now - ENDED_SHARES_MS ? [s] : [];
+  });
+}
+
+/**
+ * Guest folders from another device: new ones, new guests, and closings and
+ * revoked links (those only ever happen, never undo).
+ */
+export function newerDrops(local: readonly DropEntry[], remote: readonly DropEntry[]): DropEntry[] {
+  const mine = new Map(local.map((d) => [d.id, d]));
+  return remote.flatMap((d) => {
+    const here = mine.get(d.id);
+    if (!here) return [d];
+    const guests = new Map(here.guests.map((g) => [g.id, g]));
+    let changed = false;
+    for (const g of d.guests) {
+      const had = guests.get(g.id);
+      if (!had) {
+        guests.set(g.id, g);
+        changed = true;
+      } else if (g.revokedAt && !had.revokedAt) {
+        guests.set(g.id, { ...had, revokedAt: g.revokedAt });
+        changed = true;
+      }
+    }
+    const closedAt = here.closedAt ?? d.closedAt;
+    if (closedAt !== here.closedAt) changed = true;
+    return changed ? [{ ...here, guests: [...guests.values()], ...(closedAt ? { closedAt } : {}) }] : [];
   });
 }
 

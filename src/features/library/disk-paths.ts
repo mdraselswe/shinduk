@@ -8,6 +8,12 @@ import type { FileEntry } from "./types";
  * by it, so a rescan or an upload never mistakes a moved file for a new one.
  */
 
+/** How a folder remembers a file moved into the vault (Source.vaulted): a hash, not the name. */
+export async function vaultedKey(path: string): Promise<string> {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`vaulted:${path}`));
+  return [...new Uint8Array(digest).slice(0, 16)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
 /** Where the file is on the PC. */
 export const diskPathOf = (file: Pick<FileEntry, "path" | "originPath">): string =>
   file.originPath ?? file.path;

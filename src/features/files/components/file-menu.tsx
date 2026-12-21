@@ -10,7 +10,18 @@ import { useSelectionTools } from "../selection-tools";
 import type { useFileActions } from "./file-actions";
 import { FileThumb, useDisplayName } from "./file-thumb";
 
-type FileActions = ReturnType<typeof useFileActions>;
+/** `star`: how a screen stars files, when it shows one entry for several (Photos). */
+type FileActions = ReturnType<typeof useFileActions> & {
+  star?: (entries: readonly FileEntry[], on: boolean) => Promise<void>;
+};
+
+const starOf = (actions: FileActions) =>
+  actions.star ??
+  ((entries: readonly FileEntry[], on: boolean) =>
+    setFavorite(
+      entries.map((f) => f.id),
+      on,
+    ));
 
 /** The usual actions for one file, in menu order. */
 export function useEntryActions(actions: FileActions): (entry: FileEntry) => Action[] {
@@ -28,7 +39,7 @@ export function useEntryActions(actions: FileActions): (entry: FileEntry) => Act
       label: t(entry.favorite ? "files.unfavorite" : "files.favorite"),
       icon: Star,
       checked: entry.favorite ?? false,
-      onSelect: () => void setFavorite([entry.id], !entry.favorite),
+      onSelect: () => void starOf(actions)([entry], !entry.favorite),
     },
     { key: "info", label: t("files.info"), icon: Info, onSelect: () => actions.info(entry) },
     {
@@ -60,11 +71,7 @@ export function useBulkActions(
       key: "favorite",
       label: t(starred ? "files.unfavoriteShort" : "files.favoriteShort"),
       icon: Star,
-      onSelect: () =>
-        void setFavorite(
-          all.map((f) => f.id),
-          !starred,
-        ).then(selection.clear),
+      onSelect: () => void starOf(actions)(all, !starred).then(selection.clear),
     },
     ...(tools?.(all, selection.clear) ?? []),
     ...[move?.(all, selection.clear)].filter((a): a is Action => !!a),

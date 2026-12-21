@@ -25,23 +25,40 @@ import { useFormatter, useLocale, useT } from "@/i18n/client";
 import { localeHref } from "@/lib/locale-href";
 import { cn } from "@/lib/utils";
 import { onThisDay } from "../filters";
+import { setFavorite } from "../library-actions";
+import { oneOfEach, withCopies } from "../same-content";
 import { useSelection, useSelectionKeys } from "../use-selection";
 import { useFileActions } from "./file-actions";
 import { useBulkActions, useEntryActions, useFileMenu } from "./file-menu";
 import { useMoveTo } from "./move-dialog";
 import { FileThumb } from "./file-thumb";
 import { FileViewer } from "./file-viewer";
+import { LookAlikeView } from "./look-alike-view";
 import { PhotoTimeline, useMonthLabel } from "./photo-timeline";
 import { SelectionBar } from "./selection-bar";
 
-const SHOWN = ["all", "videos", "favorites"] as const;
+const SHOWN = ["all", "videos", "favorites", "similar"] as const;
 type Shown = (typeof SHOWN)[number];
 
 const MATCHES: Record<Shown, (f: FileEntry) => boolean> = {
   all: () => true,
   videos: (f) => f.kind === "video",
   favorites: (f) => f.favorite,
+  similar: (f) => f.kind === "photo",
 };
+
+/** Enough to fill a big screen while the whole library is read. */
+const FIRST_PAINT = 240;
+
+/** The newest photos and videos, read from the date index: a few milliseconds even in a big library. */
+async function loadNewest(): Promise<FileEntry[]> {
+  return libraryDb()
+    .files.orderBy("date")
+    .reverse()
+    .filter((f) => (f.kind === "photo" || f.kind === "video") && !f.trashedAt && !f.vault)
+    .limit(FIRST_PAINT)
+    .toArray();
+}
 
 async function loadMedia(): Promise<FileEntry[]> {
   const media = await rowsWith(libraryDb().files, "kind", ["photo", "video"]);
@@ -52,18 +69,34 @@ async function loadMedia(): Promise<FileEntry[]> {
 export function PhotosScreen({ people }: { people?: ReactNode } = {}) {
   const t = useT();
   const locale = useLocale();
-  const { data, loading } = useLive("photos", loadMedia, [], {
+  const whole = useLive("photos", loadMedia, [], {
     tables: ["files"],
     throttleMs: 1000,
     keep: true,
   });
+  // Until the whole library is read, the newest photos are already on screen.
+  const newest = useLive("photos-newest", loadNewest, [], { tables: ["files"], throttleMs: 1000 });
+  const early = whole.loading && !newest.loading;
+  const data = early ? newest.data : whole.data;
+  const loading = whole.loading && newest.loading;
   const [show, setShow] = useState<Shown>("all");
   const [viewing, setViewing] = useState<string | null>(null);
   const [picking, setPicking] = useState(false);
   const jumpRef = useRef<((key: string) => void) | null>(null);
-  const actions = useFileActions();
+  const base = useFileActions();
+  // A photo backed up from two devices is shown once; starring or deleting it acts on every copy.
+  const { items, copies } = oneOfEach(data);
+  const actions = {
+    ...base,
+    trash: (entries: readonly FileEntry[]) => base.trash(withCopies(entries, copies)),
+    star: (entries: readonly FileEntry[], on: boolean) =>
+      setFavorite(
+        withCopies(entries, copies).map((f) => f.id),
+        on,
+      ),
+  };
 
-  const months = groupByMonth(show === "all" ? data : data.filter(MATCHES[show]), site.i18n.timeZone);
+  const months = groupByMonth(show === "all" ? items : items.filter(MATCHES[show]), site.i18n.timeZone);
   const flat = months.flatMap((m) => m.items);
   const selection = useSelection(flat);
   useSelectionKeys(selection, (entries) => {
@@ -76,7 +109,7 @@ export function PhotosScreen({ people }: { people?: ReactNode } = {}) {
   const bulk = useBulkActions(actions, selection, move.action);
   // "Today" is only known in the browser (0 on the server): memories appear after hydration.
   const now = useNow();
-  const memories = now ? onThisDay(data, now, site.i18n.timeZone) : [];
+  const memories = now ? onThisDay(items, now, site.i18n.timeZone) : [];
   const empty = !loading && data.length === 0;
 
   const filter = (
@@ -101,7 +134,7 @@ export function PhotosScreen({ people }: { people?: ReactNode } = {}) {
         )
       }
       actions={
-        months.length > 1 ? (
+        months.length > 1 && !early ? (
           <Button
             variant="outline"
             size="icon"
@@ -135,7 +168,9 @@ export function PhotosScreen({ people }: { people?: ReactNode } = {}) {
           {show === "all" && memories.length > 0 ? (
             <Memories memories={memories} onOpen={(entry) => setViewing(entry.id)} />
           ) : null}
-          {flat.length ? (
+          {show === "similar" ? (
+            <LookAlikeView photos={flat} onOpen={(entry) => setViewing(entry.id)} onTrash={actions.trash} />
+          ) : flat.length ? (
             <PhotoTimeline
               months={months}
               selection={selection}

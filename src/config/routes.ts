@@ -10,6 +10,8 @@ export const ROUTES = {
   privacy: "/privacy",
   /** Public download page for share links (the key is in the #fragment). */
   share: "/s",
+  /** Public upload page for a guest's link to a guest folder (the key is in the #fragment). */
+  guest: "/g",
   app: "/app",
   files: "/app/files",
   photos: "/app/photos",
@@ -22,6 +24,8 @@ export const ROUTES = {
   chats: "/app/chats",
   vault: "/app/vault",
   shares: "/app/shares",
+  /** Guest upload folders. */
+  drops: "/app/drops",
   trash: "/app/trash",
   settings: "/app/settings",
   /** Design-system preview, development only (not in the sitemap; robots.txt disallows it). */

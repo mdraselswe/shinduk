@@ -21,8 +21,16 @@ export interface KV {
   list(options: { prefix: string; limit?: number }): Promise<{ keys: { name: string }[] }>;
 }
 
+/** Cloudflare's Durable Object namespace, as much of it as we use. */
+export interface DropNamespace {
+  idFromName(name: string): unknown;
+  get(id: unknown): { fetch(request: Request): Promise<Response> };
+}
+
 export interface Env {
   KV: KV;
+  /** Guest upload folders (relay/src/drops.ts); missing until it is deployed. */
+  DROPS?: DropNamespace;
   BOT_TOKEN: string;
   WEBHOOK_SECRET: string;
   ADMIN_TOKEN: string;
@@ -100,8 +108,9 @@ function cors(env: Env, request: Request): Record<string, string> {
     ? {
         "Access-Control-Allow-Origin": origin,
         "Access-Control-Allow-Methods": "GET, POST, PATCH, DELETE, OPTIONS",
-        "Access-Control-Allow-Headers": "Content-Type, Authorization, X-Owner-Secret, X-Ticket, X-Invite",
-        "Access-Control-Expose-Headers": "Content-Length",
+        "Access-Control-Allow-Headers":
+          "Content-Type, Authorization, X-Owner-Secret, X-Ticket, X-Invite, X-Guest, X-Guest-Pass, Range",
+        "Access-Control-Expose-Headers": "Content-Length, Content-Range",
         "Access-Control-Max-Age": "86400",
         Vary: "Origin",
       }
@@ -482,6 +491,25 @@ async function createInvites(env: Env, request: Request, h: Record<string, strin
   return json({ codes }, 201, h);
 }
 
+// ── guest folders ────────────────────────────────────────────────────────────
+
+/** Hands the request to the folder's own Durable Object; making a folder needs an invite. */
+async function toDrop(
+  env: Env,
+  request: Request,
+  id: string,
+  path: string,
+  h: Record<string, string>,
+): Promise<Response> {
+  if (!env.DROPS) return json({ error: "not_found" }, 404, h);
+  if (path === `/api/drops/${id}` && request.method === "POST" && !(await hasInvite(env, request)))
+    return json({ error: "invite" }, 403, h);
+  const res = await env.DROPS.get(env.DROPS.idFromName(id)).fetch(request);
+  const out = new Response(res.body, res);
+  for (const [name, value] of Object.entries(h)) out.headers.set(name, value);
+  return out;
+}
+
 // ── router ───────────────────────────────────────────────────────────────────
 
 const worker = {
@@ -502,6 +530,8 @@ const worker = {
       if (inviteCode && request.method === "DELETE") return await deleteInvite(env, request, inviteCode, h);
       if (inviteCode && request.method === "PATCH") return await updateInvite(env, request, inviteCode, h);
       if (path === "/api/shares" && request.method === "POST") return await createShare(env, request, h);
+      const drop = /^\/api\/drops\/([A-Za-z0-9_-]{22})(?:\/.*)?$/.exec(path);
+      if (drop?.[1]) return await toDrop(env, request, drop[1], path, h);
 
       const share = /^\/api\/shares\/([A-Za-z0-9_-]{22})(?:\/(start|piece\/(\d{1,4})))?$/.exec(path);
       if (share?.[1]) {
@@ -525,3 +555,4 @@ const worker = {
 };
 
 export default worker;
+export { DropObject } from "./drops";

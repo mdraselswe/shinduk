@@ -7,6 +7,7 @@ import {
   markDirty,
   type QueueItem,
   type Source,
+  vaultedKey,
 } from "@/features/library";
 import { compileExcludes, DEFAULT_EXCLUDES } from "./exclude";
 import { quickFingerprint } from "./hashing";
@@ -447,6 +448,8 @@ async function scan(
   const dir = await folderHandle(sourceId);
   if (!source || !dir) throw new Error("source-missing");
   const excludes = compileExcludes(source.excludes);
+  // Moved into the vault: still on the disk, never backed up in the clear again.
+  const vaulted = new Set(source.vaulted ?? []);
   // Looked up each time: a folder may have been added on its own, or stopped, since the last look.
   const skip = new Set([...(source.skipFolders ?? []), ...(await coveredFolders(dir, source))]);
   const leftOut = (path: string, isDir: boolean) =>
@@ -497,7 +500,11 @@ async function scan(
       await refreshWaiting(waiting, handle, result);
       continue;
     }
-    if ((source.mediaOnly && !isMediaFile(path)) || albumCopies?.has(path)) {
+    if (
+      (source.mediaOnly && !isMediaFile(path)) ||
+      albumCopies?.has(path) ||
+      (vaulted.size > 0 && vaulted.has(await vaultedKey(path)))
+    ) {
       result.excluded += 1;
       continue;
     }

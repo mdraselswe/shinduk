@@ -4,9 +4,11 @@ import type {
   ActivityEntry,
   AlbumEntry,
   AlbumItem,
+  DropEntry,
   FaceEntry,
   FaceScan,
   FileEntry,
+  LookEntry,
   PersonEntry,
   QueueItem,
   ShareEntry,
@@ -36,6 +38,10 @@ export class LibraryDb extends Dexie {
   albumItems!: Table<AlbumItem, [string, string]>;
   /** Files changed since the last whole index backup; written by noteFileChanges only. */
   changes!: EntityTable<FileChange, "id">;
+  /** How each photo looks, to find look-alikes (src/features/files/look-alike-scan.ts). Stays on this device. */
+  looks!: EntityTable<LookEntry, "fileId">;
+  /** Guest upload folders (src/features/drops): part of the index backup. */
+  drops!: EntityTable<DropEntry, "id">;
 
   constructor(name: string) {
     super(name);
@@ -70,6 +76,7 @@ export class LibraryDb extends Dexie {
       files:
         "id, sourceId, [sourceId+path], [sourceId+originPath], name, hash, quick, kind, date, size, uploadedAt, trashedAt, favorite, vault, replacedBy",
     });
+    this.version(8).stores({ looks: "fileId", drops: "id, createdAt" });
     this.use(noteFileChanges);
   }
 }
