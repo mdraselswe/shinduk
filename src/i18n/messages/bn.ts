@@ -716,6 +716,14 @@ export const bn = {
   "appLock.fingerToggle": "আঙুলের ছাপ বা মুখ",
   "appLock.fingerHint": "এই ডিভাইসের নিজের আঙুলের ছাপ বা মুখ দিয়ে Shinduk খুলবে। PIN-ও কাজ করবে।",
   "appLock.fingerFailed": "এই ডিভাইস নিশ্চিত করল না। PIN আগের মতোই কাজ করবে।",
+  "appLock.passkeyTitle": "Face ID বা Touch ID এখনো চালু হয়নি",
+  "appLock.passkeyBody":
+    "আপনার iPhone বা iPad Shinduk-এর passkey একটা পাসওয়ার্ড অ্যাপে রাখে। Microsoft Authenticator-এর মতো কিছু অ্যাপ সেটা নেয় না। নিজে জানালাটা বন্ধ করে থাকলে শুধু আবার চেষ্টা করুন।",
+  "appLock.passkeyStep1": "Settings → General → AutoFill & Passwords খুলুন।",
+  "appLock.passkeyStep2": "সেখানে Passwords চালু করুন, আর Authenticator চালু থাকলে বন্ধ করুন।",
+  "appLock.passkeyStep3": "এখানে ফিরে এসে আবার চেষ্টা করুন।",
+  "appLock.passkeyNote":
+    "iCloud Keychain চাইলে সেটাও চালু করুন। Authenticator-এর কোডগুলো আগের মতোই কাজ করবে। Shinduk সব সময় PIN দিয়েও খুলবে।",
   "appLock.now": "এখনই লক করুন",
   "appLock.change": "PIN বদলান",
   "appLock.off": "লক বন্ধ করুন",

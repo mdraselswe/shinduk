@@ -3,7 +3,7 @@
 import { ChevronDown, Lightbulb } from "lucide-react";
 import { IconTile } from "@/components/app/icon-tile";
 import { useT } from "@/i18n/client";
-import type { PhonePlatform } from "../platform";
+import type { PhonePlatform } from "@/lib/phone-platform";
 
 const STEPS = {
   ios: [

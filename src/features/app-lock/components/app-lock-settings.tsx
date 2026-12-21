@@ -18,6 +18,7 @@ import { Label } from "@/components/ui/label";
 import { Segmented } from "@/components/ui/segmented";
 import { useT } from "@/i18n/client";
 import { enrolFinger, fingerSupported } from "@/infrastructure/native";
+import { phonePlatform } from "@/lib/phone-platform";
 import { LOCK_AFTER, PIN_MIN } from "../lock";
 import { changeLock, checkPin, lockNow, setPin, turnLockOff, useAppLock } from "../lock-store";
 import { PinInput } from "./pin-input";
@@ -33,6 +34,7 @@ export function AppLockSettings() {
   const [round, setRound] = useState(0);
   const [canFinger, setCanFinger] = useState(false);
   const [asking, setAsking] = useState(false);
+  const [help, setHelp] = useState(false);
   useEffect(() => {
     let current = true;
     void fingerSupported().then((yes) => current && setCanFinger(yes));
@@ -49,12 +51,18 @@ export function AppLockSettings() {
   };
   const setFinger = async (on: boolean) => {
     if (!on) return changeLock({ finger: null });
+    setHelp(false);
     setAsking(true);
     const finger = await enrolFinger({ title: t("appLock.on"), cancel: t("common.cancel") }).catch(
       () => null,
     );
     setAsking(false);
-    if (!finger) return void toast.error(t("appLock.fingerFailed"));
+    if (!finger) {
+      // An iPhone may offer an app that then refuses the passkey; the page only hears "no".
+      if (phonePlatform() === "ios") setHelp(true);
+      else toast.error(t("appLock.fingerFailed"));
+      return;
+    }
     await changeLock({ finger });
   };
 
@@ -100,6 +108,26 @@ export function AppLockSettings() {
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent>
           <PinForm key={round} step={step} onClose={() => setOpen(false)} />
+        </DialogContent>
+      </Dialog>
+      <Dialog open={help} onOpenChange={setHelp}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>{t("appLock.passkeyTitle")}</DialogTitle>
+            <DialogDescription>{t("appLock.passkeyBody")}</DialogDescription>
+          </DialogHeader>
+          <ol className="grid list-decimal gap-2 ps-5 text-sm text-pretty">
+            <li>{t("appLock.passkeyStep1")}</li>
+            <li>{t("appLock.passkeyStep2")}</li>
+            <li>{t("appLock.passkeyStep3")}</li>
+          </ol>
+          <p className="text-xs text-pretty text-muted-foreground">{t("appLock.passkeyNote")}</p>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setHelp(false)}>
+              {t("common.close")}
+            </Button>
+            <Button onClick={() => void setFinger(true)}>{t("app.retry")}</Button>
+          </DialogFooter>
         </DialogContent>
       </Dialog>
     </>

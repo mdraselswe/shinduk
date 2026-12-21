@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
-import { phonePlatform } from "./platform";
+import { phonePlatform } from "./phone-platform";
 
 describe("phonePlatform", () => {
   it("knows iPhones, iPads (even dressed as a Mac) and Android phones", () => {

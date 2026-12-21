@@ -737,6 +737,14 @@ export const en = {
   "appLock.fingerToggle": "Finger or face",
   "appLock.fingerHint": "Opens Shinduk with this device's own finger or face check. The PIN keeps working.",
   "appLock.fingerFailed": "This device didn't confirm it. The PIN still works.",
+  "appLock.passkeyTitle": "Face ID or Touch ID isn't on yet",
+  "appLock.passkeyBody":
+    "Your iPhone or iPad keeps a passkey for Shinduk in a password app. Some apps, like Microsoft Authenticator, don't take it. If you closed the window yourself, just try again.",
+  "appLock.passkeyStep1": "Open Settings → General → AutoFill & Passwords.",
+  "appLock.passkeyStep2": "Turn on Passwords, and turn off Authenticator there if it is on.",
+  "appLock.passkeyStep3": "Come back here and try again.",
+  "appLock.passkeyNote":
+    "If it asks for iCloud Keychain, turn that on too. Codes in Authenticator keep working. The PIN opens Shinduk either way.",
   "appLock.now": "Lock now",
   "appLock.change": "Change the PIN",
   "appLock.off": "Turn the lock off",

@@ -52,7 +52,7 @@ import {
   type PickResult,
 } from "../sources";
 import { markPicking, pickEnded, takeLostPick } from "../pick-guard";
-import { phonePlatform } from "../platform";
+import { phonePlatform } from "@/lib/phone-platform";
 import { useUploadEngine } from "../use-upload-engine";
 import { loadLibraryStats, loadQueueOverview, type QueueOverview } from "../overview";
 import { BackupStatus, BackupStatusSkeleton } from "./backup-status";

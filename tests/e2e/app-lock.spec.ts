@@ -89,3 +89,38 @@ test("the lock turns off with its PIN", async ({ page }) => {
   await page.reload();
   await expect(page.getByRole("button", { name: m["appLock.on"] })).toBeVisible();
 });
+
+test("an iPhone that refuses the passkey says what to change", async ({ browser }) => {
+  const context = await browser.newContext({
+    userAgent:
+      "Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.5 Mobile/15E148 Safari/604.1",
+    viewport: { width: 390, height: 844 },
+    reducedMotion: "reduce",
+  });
+  const page = await context.newPage();
+  // Face ID is there, but the app that should keep the passkey says no.
+  await page.addInitScript(() => {
+    PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable = () => Promise.resolve(true);
+    navigator.credentials.create = () => Promise.reject(new DOMException("no", "NotAllowedError"));
+  });
+  await openDemoLibrary(page);
+  await page.goto(settings());
+  await page.getByRole("button", { name: m["appLock.on"] }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByLabel(m["appLock.new"]).fill("2580");
+  await dialog.getByLabel(m["appLock.repeat"]).fill("2580");
+  await dialog.getByRole("button", { name: m["appLock.save"] }).click();
+
+  const toggle = page.getByRole("switch", { name: m["appLock.fingerToggle"] });
+  await toggle.click();
+  const help = page.getByRole("dialog", { name: m["appLock.passkeyTitle"] });
+  await expect(help).toContainText(m["appLock.passkeyStep1"]);
+  expect(await axe(page)).toEqual([]);
+  // Trying again asks again, and a second no brings the steps back.
+  await help.getByRole("button", { name: m["app.retry"] }).click();
+  await expect(help).toBeVisible();
+  await help.getByRole("button", { name: m["common.close"], exact: true }).first().click();
+  await expect(help).toBeHidden();
+  await expect(toggle).not.toBeChecked();
+  await context.close();
+});
