@@ -3,7 +3,7 @@
 import { useEffect, useSyncExternalStore } from "react";
 import { restoreTask } from "@/features/files";
 import { lostFiles, useLive } from "@/features/library";
-import { HOLD_TEXT, resumeText, useUploadEngine, useUploadPrefs } from "@/features/uploader";
+import { HOLD_TEXT, resumeText, useUploadEngine, useUploadPrefs, waitReason } from "@/features/uploader";
 import { useFormatter, useLocale, useT } from "@/i18n/client";
 import { androidShell, desktopShell } from "@/infrastructure/native";
 import { NO_UPLOADS, summariseQueue } from "./queue-summary";
@@ -32,6 +32,7 @@ export function ShellStatus() {
     restoreTask.getSnapshot,
     restoreTask.serverSnapshot,
   );
+  const reason = waitReason(engine);
   const text = restoring
     ? t("status.restoring")
     : loading
@@ -44,10 +45,10 @@ export function ShellStatus() {
             : t("status.ok")
         : engine.paused
           ? t("status.paused")
-          : engine.holding === "telegram"
+          : reason === "telegram"
             ? t("dock.waitTelegram", { time: resumeText(engine.resumeAt, fmt) })
-            : engine.holding
-              ? t(HOLD_TEXT[engine.holding])
+            : reason
+              ? t(HOLD_TEXT[reason])
               : t("status.working", { count: q.pending });
 
   useEffect(() => {

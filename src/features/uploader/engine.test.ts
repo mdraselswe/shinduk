@@ -4,7 +4,15 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type * as library from "@/features/library";
 import { libraryDb, META, parseCaption, setMeta, type QueueItem } from "@/features/library";
 import type { UploadCheckpoint } from "@/infrastructure/telegram";
-import { READ_PHASE_MS, resumeText, retryDelay, sameMedia, STALL_MS, uploadEngine } from "./engine";
+import {
+  READ_PHASE_MS,
+  resumeText,
+  retryDelay,
+  sameMedia,
+  SPEED_LIFE_MS,
+  STALL_MS,
+  uploadEngine,
+} from "./engine";
 import { fullHash, quickFingerprint } from "./hashing";
 import { hashOffThread } from "./media-worker-client";
 import { SAFE_PIECE } from "./parts";
@@ -14,6 +22,7 @@ interface Sent {
   signal?: AbortSignal;
   fileName: string;
   file: Blob;
+  onProgress?: (sent: number) => void;
   caption: string | (() => string);
   resume?: {
     from: UploadCheckpoint | null;
@@ -22,14 +31,15 @@ interface Sent {
   };
 }
 const sendDocument = vi.fn<(input: Sent) => Promise<{ messageId: number }>>();
-const { deleteMessages, Expired } = vi.hoisted(() => ({
+const { deleteMessages, reconnect, Expired } = vi.hoisted(() => ({
+  reconnect: vi.fn(),
   deleteMessages: vi.fn(() => Promise.resolve()),
   Expired: class UploadExpiredError extends Error {},
 }));
 
 vi.mock("@/infrastructure/telegram", () => ({
   RESUMABLE_FROM: 10 * 1024 * 1024,
-  telegram: () => ({ sendDocument, deleteMessages }),
+  telegram: () => ({ sendDocument, deleteMessages, reconnect }),
   UploadExpiredError: Expired,
   TgAuthError: class TgAuthError extends Error {
     code = "";
@@ -439,6 +449,30 @@ describe("upload engine", () => {
     expect(new Set(files.map((f) => f.parts[0]?.messageId))).toEqual(new Set([message]));
     expect(files.map((f) => f.id)).not.toContain(first.id);
     expect(files.find((f) => f.path === "a.jpg")?.id).toBe((await db.queue.get("lost"))?.fileId);
+  });
+
+  it("asks for a new connection when nothing gets through, and says so", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "Date"] });
+    const db = await openLibrary();
+    reconnect.mockClear();
+    // One part goes out, then the connection is dead until a new one is made.
+    sendDocument.mockImplementation((sent) => {
+      if (reconnect.mock.calls.length > 0) return uploaded();
+      sent.onProgress?.(5);
+      return new Promise(() => undefined);
+    });
+    await db.queue.put(item("night.jpg"));
+    uploadEngine.kick();
+    await vi.waitFor(() => expect(uploadEngine.getSnapshot().speed).toBeGreaterThan(0));
+    await vi.advanceTimersByTimeAsync(SPEED_LIFE_MS);
+    expect(uploadEngine.getSnapshot()).toMatchObject({ speed: 0, stuck: false });
+    expect(reconnect).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(STALL_MS - SPEED_LIFE_MS + 10);
+    expect(uploadEngine.getSnapshot().stuck).toBe(true);
+    expect(reconnect).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(5000);
+    await vi.waitFor(async () => expect((await states())["night.jpg"]).toBe("done"));
+    expect(uploadEngine.getSnapshot().stuck).toBe(false);
   });
 
   it("never gives up on a file because the connection is bad", async () => {

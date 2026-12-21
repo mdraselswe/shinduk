@@ -787,6 +787,7 @@ export const en = {
     "This browser can't show notifications. On iPhone, install Shinduk to the Home Screen first.",
   "dock.waitWifi": "Waiting for Wi-Fi",
   "dock.waitOffline": "No internet. Uploads carry on by themselves when it is back",
+  "dock.stuck": "Can't reach Telegram. Trying again by itself",
   "dock.waitCharger": "Waiting for the charger",
   "dock.waitBattery": "Battery low: plug in to carry on",
   "dock.waitTelegram": "Telegram asked for a pause. Uploads carry on by themselves at {time}",

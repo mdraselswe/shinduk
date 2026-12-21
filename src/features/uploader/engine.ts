@@ -78,6 +78,8 @@ export interface EngineSnapshot {
   /** files uploaded in this session */
   sessionDone: number;
   lastFinishedAt: number | null;
+  /** Nothing gets through to Telegram although there is internet: tried again by itself. */
+  stuck: boolean;
   /** Uploads wait for Wi-Fi or a charger (Settings → Backup), or for Telegram; null when they don't. */
   holding: QueueHold | null;
   /** While Telegram holds the queue: when it carries on by itself. */
@@ -87,13 +89,18 @@ export interface EngineSnapshot {
 /** Why the whole queue waits: no internet, Wi-Fi or a charger (Settings → Backup), or a long pause Telegram asked for. */
 export type QueueHold = HoldReason | "telegram" | "offline";
 
+/** What the screen says instead of "Backing up": the queue waits, or nothing gets through. */
+export const waitReason = ({ holding, stuck }: Pick<EngineSnapshot, "holding" | "stuck">) =>
+  holding ?? (stuck ? "stuck" : null);
+
 /** The words for each reason except Telegram's, which also says when it ends. */
 export const HOLD_TEXT = {
   wifi: "dock.waitWifi",
   charger: "dock.waitCharger",
   battery: "dock.waitBattery",
   offline: "dock.waitOffline",
-} as const satisfies Record<Exclude<QueueHold, "telegram">, string>;
+  stuck: "dock.stuck",
+} as const satisfies Record<Exclude<QueueHold, "telegram"> | "stuck", string>;
 
 type Listener = () => void;
 
@@ -153,6 +160,8 @@ export function sameMedia(
 const MAX_ATTEMPTS = 6;
 /** An upload that sends nothing for this long is cut and tried again (a phone that slept, a dead socket). */
 export const STALL_MS = 120_000;
+/** Without a byte sent for this long, the last speed is no longer true. */
+export const SPEED_LIFE_MS = 10_000;
 /** An item in work is touched this often; one untouched for STALE_MS was left by a closed or frozen tab. */
 const HEARTBEAT_MS = 20_000;
 const STALE_MS = 90_000;
@@ -176,6 +185,7 @@ class UploadEngine {
     lastError: null,
     sessionDone: 0,
     lastFinishedAt: null,
+    stuck: false,
     holding: null,
     resumeAt: null,
   };
@@ -197,6 +207,9 @@ class UploadEngine {
   private vault: () => VaultCipher | null = () => null;
   private wakeLock: { release: () => Promise<void> } | null = null;
   private speedSamples: { at: number; bytes: number }[] = [];
+  private speedTimer: ReturnType<typeof setTimeout> | undefined;
+  /** When Telegram last took something, or was given a new connection. */
+  private aliveAt = 0;
 
   subscribe = (fn: Listener) => {
     this.listeners.add(fn);
@@ -475,6 +488,26 @@ class UploadEngine {
     const first = this.speedSamples[0];
     const span = first ? Math.max(1, now - first.at) / 1000 : 1;
     this.set({ speed: total / span });
+    clearTimeout(this.speedTimer);
+    this.speedTimer = setTimeout(() => this.set({ speed: 0 }), SPEED_LIFE_MS);
+    this.gotThrough();
+  }
+
+  private gotThrough() {
+    this.aliveAt = Date.now();
+    if (this.snapshot.stuck) this.set({ stuck: false });
+  }
+
+  /**
+   * An upload sent nothing for STALL_MS. When no other one got through either,
+   * the connection itself is dead: Telegram gets a new one, once per STALL_MS.
+   */
+  private noProgress() {
+    // A little less than STALL_MS: its timer started just before the last sign of life was noted.
+    if (Date.now() - this.aliveAt < STALL_MS - 5000) return;
+    this.aliveAt = Date.now();
+    this.set({ stuck: true });
+    if (typeof navigator === "undefined" || navigator.onLine !== false) telegram().reconnect();
   }
 
   private async process(item: QueueItem) {
@@ -827,6 +860,7 @@ class UploadEngine {
       releaseFile(item.id);
       await markDirty();
       if (source.kind === "device") await setMeta(META.lastPhoneBackupAt, Date.now());
+      this.gotThrough();
       this.set({ sessionDone: this.snapshot.sessionDone + 1, lastFinishedAt: Date.now() });
     } catch (error) {
       // Stuck while reading counts as a failed try, not a pause: it is retried, then fails for good.
@@ -929,6 +963,7 @@ class UploadEngine {
       } catch (error) {
         if (signal.aborted) throw error;
         const stalled = attemptController.signal.reason instanceof StalledError;
+        if (stalled) this.noProgress();
         const wait = stalled ? null : floodSeconds(error);
         if (wait !== null && wait >= LONG_FLOOD_SECONDS)
           throw new FloodHoldError(Date.now() + wait * 1000 + 1000);

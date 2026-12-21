@@ -13,6 +13,7 @@ import type {
   TgTopic,
   TgUser,
 } from "./types";
+import { onlyWhenBack } from "./network-events";
 import { isExpiredUpload, RESUMABLE_FROM, uploadResumable, usableCheckpoint } from "./resumable-upload";
 import { TgAuthError, UploadExpiredError } from "./types";
 
@@ -39,6 +40,9 @@ const REQUESTS_PER_CONNECTION = 3;
 
 const captionOf = ({ caption }: Pick<SendDocumentInput, "caption">) =>
   typeof caption === "function" ? caption() : caption;
+
+/** How long a client that is being replaced gets to close. */
+const CLOSE_WAIT_MS = 3000;
 
 export function createGateway(options: GatewayOptions): TelegramGateway {
   let mtPromise: Promise<Mtcute> | null = null;
@@ -73,19 +77,32 @@ export function createGateway(options: GatewayOptions): TelegramGateway {
    */
   let qrRun: Promise<void> | null = null;
 
-  const client = () =>
-    (clientPromise ??= (async () => {
+  const openClient = (): Promise<TelegramClient> =>
+    (async () => {
       // Read synchronously, at creation: a QR run that starts later waits for this client instead.
       if (qrRun) await qrRun;
-      const { TelegramClient } = await mt();
-      // Shinduk never needs chat updates; skipping them saves traffic and work.
-      const tg = new TelegramClient({ ...clientOptions(), disableUpdates: true });
+      const { TelegramClient, WebPlatform } = await mt();
+      const tg = new TelegramClient({
+        ...clientOptions(),
+        platform: onlyWhenBack(new WebPlatform()),
+        // Shinduk never needs chat updates; skipping them saves traffic and work.
+        disableUpdates: true,
+      });
       await tg.connect();
       return tg;
-    })().catch((error: unknown) => {
-      clientPromise = null;
+    })();
+
+  /** Makes this the client everyone uses; one that can't connect is forgotten, so the next call tries again. */
+  const adoptClient = (opening: Promise<TelegramClient>) => {
+    const mine = opening.catch((error: unknown) => {
+      if (clientPromise === mine) clientPromise = null;
       throw error;
-    }));
+    });
+    clientPromise = mine;
+    return mine;
+  };
+
+  const client = () => clientPromise ?? adoptClient(openClient());
 
   /**
    * QR sign-in learns the code was scanned from Telegram's updateLoginToken
@@ -344,6 +361,15 @@ export function createGateway(options: GatewayOptions): TelegramGateway {
     async renameTopic(chatId, topicId, title) {
       const tg = await client();
       await tg.editForumTopic({ chatId, topicId, title });
+    },
+
+    reconnect() {
+      const old = clientPromise;
+      if (!old || qrRun) return;
+      const closed = old.then((tg) => tg.destroy()).catch(() => undefined);
+      // A connection that is stuck may never close: its successor doesn't wait for it long.
+      const waited = new Promise<void>((resolve) => setTimeout(resolve, CLOSE_WAIT_MS));
+      adoptClient(Promise.race([closed, waited]).then(openClient)).catch(() => undefined);
     },
 
     async sendDocument(input) {

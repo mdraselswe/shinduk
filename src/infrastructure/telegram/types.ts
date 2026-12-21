@@ -132,6 +132,9 @@ export interface TelegramGateway {
   readonly configured: boolean;
   readonly testMode: boolean;
 
+  /** Drops a connection that no longer answers; the next call opens a new one. */
+  reconnect(): void;
+
   /** The signed-in user, or null. Never throws for "not signed in". */
   currentUser(): Promise<TgUser | null>;
   sendCode(phone: string): Promise<SentCode>;

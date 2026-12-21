@@ -5,6 +5,7 @@ export {
   type EngineSnapshot,
   type QueueHold,
   resumeText,
+  waitReason,
 } from "./engine";
 export { compileExcludes, DEFAULT_EXCLUDES, parseExcludeText } from "./exclude";
 export { maxPartSize, PART_LIMIT_FREE, PART_LIMIT_PREMIUM } from "./parts";

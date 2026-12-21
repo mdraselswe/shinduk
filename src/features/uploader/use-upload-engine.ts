@@ -11,6 +11,7 @@ const SERVER: EngineSnapshot = {
   lastError: null,
   sessionDone: 0,
   lastFinishedAt: null,
+  stuck: false,
   holding: null,
   resumeAt: null,
 };

@@ -10,7 +10,7 @@ import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { intlLocale } from "@/config/locale";
 import { ROUTES } from "@/config/routes";
 import { formatBytes, useLive } from "@/features/library";
-import { HOLD_TEXT, resumeText, uploadEngine, useUploadEngine } from "@/features/uploader";
+import { HOLD_TEXT, resumeText, uploadEngine, useUploadEngine, waitReason } from "@/features/uploader";
 import { usePhone } from "@/hooks/use-media";
 import { useRootFlag } from "@/hooks/use-root-flag";
 import { useFormatter, useLocale, useT } from "@/i18n/client";
@@ -68,16 +68,17 @@ export function UploadDock() {
 
   const finished = celebrate > 0 && q.pending === 0;
   const secondsLeft = engine.speed > 0 ? q.bytesLeft / engine.speed : null;
+  const waits = waitReason(engine);
   const title = finished
     ? t("dock.finished", { count: celebrate })
     : q.pending === 0
       ? t("status.failed", { count: q.failed })
       : engine.paused
         ? t("dock.paused")
-        : engine.holding === "telegram"
+        : waits === "telegram"
           ? t("dock.waitTelegram", { time: resumeText(engine.resumeAt, fmt) })
-          : engine.holding
-            ? t(HOLD_TEXT[engine.holding])
+          : waits
+            ? t(HOLD_TEXT[waits])
             : t("dock.summary", { done: q.finished, total: q.total });
   const sub =
     q.pending === 0

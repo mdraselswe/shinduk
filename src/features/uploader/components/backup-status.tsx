@@ -12,7 +12,7 @@ import { useRelativeTime } from "@/hooks/use-relative-time";
 import { useFormatter, useLocale, useT } from "@/i18n/client";
 import { localeHref } from "@/lib/locale-href";
 import { cn } from "@/lib/utils";
-import { HOLD_TEXT, resumeText, uploadEngine, type QueueHold } from "../engine";
+import { HOLD_TEXT, resumeText, uploadEngine, waitReason } from "../engine";
 import { countWaitingForAccess } from "../overview";
 import { folderPermission } from "../sources";
 import { useUploadEngine } from "../use-upload-engine";
@@ -26,12 +26,14 @@ export interface BackupHealth {
   lastFinishedAt: number | null;
 }
 
+type WaitReason = NonNullable<ReturnType<typeof waitReason>>;
+
 export type StatusIssue =
   | { kind: "permission"; label: string }
   | { kind: "stale"; label: string; since: number }
   | { kind: "failed"; count: number }
   | { kind: "lost"; count: number }
-  | { kind: "holding"; reason: QueueHold }
+  | { kind: "holding"; reason: WaitReason }
   | { kind: "paused" };
 
 /** What needs the user's attention, most important first. Pure, for tests. */
@@ -41,7 +43,7 @@ export function statusIssues(input: {
   failed: number;
   /** Files a backup check found missing on Telegram. */
   lost?: number;
-  holding: QueueHold | null;
+  holding: WaitReason | null;
   paused: boolean;
   now: number;
 }): StatusIssue[] {
@@ -109,11 +111,11 @@ export function BackupStatus({
     needsPermission,
     failed: health.failed,
     lost,
-    holding: engine.holding,
+    holding: health.waiting > 0 || engine.holding ? waitReason(engine) : null,
     paused: engine.paused,
     now,
   });
-  const working = health.waiting > 0 && !engine.paused && !engine.holding;
+  const working = health.waiting > 0 && !engine.paused && !waitReason(engine);
   const tone = issues.length ? "attention" : working ? "working" : "ok";
   const Icon = tone === "ok" ? CircleCheck : tone === "working" ? Loader2 : CircleAlert;
 
