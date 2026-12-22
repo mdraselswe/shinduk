@@ -1,0 +1,37 @@
+name: Site build
+
+# Builds the live site with its public settings (repository variables, the same
+# values every visitor's browser gets) and keeps `out/` as an artifact to deploy
+# with `wrangler pages deploy`. Run it by hand: docs/deploy.md.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      NEXT_PUBLIC_SITE_URL: ${{ vars.NEXT_PUBLIC_SITE_URL }}
+      NEXT_PUBLIC_TELEGRAM_API_ID: ${{ vars.NEXT_PUBLIC_TELEGRAM_API_ID }}
+      NEXT_PUBLIC_TELEGRAM_API_HASH: ${{ vars.NEXT_PUBLIC_TELEGRAM_API_HASH }}
+      NEXT_PUBLIC_TELEGRAM_TEST_MODE: ${{ vars.NEXT_PUBLIC_TELEGRAM_TEST_MODE }}
+      NEXT_PUBLIC_RELAY_URL: ${{ vars.NEXT_PUBLIC_RELAY_URL }}
+      NEXT_PUBLIC_SHARE_BOT: ${{ vars.NEXT_PUBLIC_SHARE_BOT }}
+      NEXT_PUBLIC_OWNER_TELEGRAM_ID: ${{ vars.NEXT_PUBLIC_OWNER_TELEGRAM_ID }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - uses: actions/upload-artifact@v7
+        with:
+          name: site-out
+          path: out
+          retention-days: 7

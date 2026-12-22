@@ -39,6 +39,8 @@ Custom domain: Pages → shinduk → Custom domains has `shinduk.shojashapta.com
 
 Updating later: `pnpm build`, then the deploy command. The service worker picks up the new version on the next visit.
 
+On a slow PC, let GitHub build it instead: the **Site build** workflow (`gh workflow run site-build.yml`) builds with the live site's public settings, kept as repository variables (`gh variable list`, the same `NEXT_PUBLIC_*` values as `.env.production.local`), and keeps `out/` as the `site-out` artifact. Download it (`gh run download <run id> -n site-out -D <empty folder>`) and run the deploy command on that folder.
+
 ## 3. Relay
 
 Follow [relay/README.md](../relay/README.md): create the KV namespace, set the three secrets, `wrangler deploy`, call `setWebhook`, then create invite codes. Put the Worker URL in `NEXT_PUBLIC_RELAY_URL` and rebuild.
