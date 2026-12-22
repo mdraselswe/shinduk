@@ -14,6 +14,7 @@ const file = (id: string, patch: Partial<FileEntry> = {}): FileEntry => ({
   takenAt: null,
   date: 1,
   hash: `h-${id}`,
+  quick: `q-${id}`,
   parts: [{ chatId: 1, messageId: id.charCodeAt(0), size: 1 }],
   vault: false,
   uploadedAt: 10,

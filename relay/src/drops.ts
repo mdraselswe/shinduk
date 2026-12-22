@@ -407,6 +407,7 @@ export class DropRoom {
     const sent = await sendPiece(this.env, info.chatId, request.body, size, `${id}.shk`);
     if (!sent) return reply({ error: "telegram" }, 502);
     if ("retry" in sent) return reply({ error: "slow_down", retry: sent.retry }, 429);
+    const now = Date.now();
     const piece: PieceRecord = {
       id,
       guestId: this.guestIdOf(who),
@@ -414,10 +415,10 @@ export class DropRoom {
       messageId: sent.messageId,
       size,
       refs: 0,
-      createdAt: Date.now(),
+      createdAt: now,
     };
     await this.store.put(`piece:${id}`, piece);
-    await this.wake(piece.createdAt + DAY + 60_000);
+    await this.wake(now + DAY + 60_000);
     if (who.kind === "guest") {
       const fresh = (await this.store.get<GuestRecord>(`guest:${who.guest.id}`)) ?? who.guest;
       await this.store.put(`guest:${fresh.id}`, { ...fresh, used: fresh.used + size });

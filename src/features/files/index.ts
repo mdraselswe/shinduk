@@ -24,5 +24,5 @@ export { PhotoTimeline } from "./components/photo-timeline";
 export { BiggestFiles, KindStats, StorageCard } from "./components/storage-report";
 export { storageReport, type StorageReport } from "./storage";
 export { TrashScreen } from "./components/trash-screen";
-export { SelectionToolsContext, type SelectionTools } from "./selection-tools";
+export { SelectionToolsContext, useSelectionTools, type SelectionTools } from "./selection-tools";
 export { canMoveIn, moveFiles, undoMove, type MovedFile } from "./move-files";

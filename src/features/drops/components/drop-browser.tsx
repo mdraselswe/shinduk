@@ -15,7 +15,7 @@ import {
   Trash2,
   Upload,
 } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { ProgressBar } from "@/components/app/progress-ring";
 import { ActionMenu, type Action, type MenuAnchor } from "@/components/ui/action-menu";
 import { Button } from "@/components/ui/button";
@@ -54,10 +54,13 @@ const cleanName = (name: string) => name.replace(/[/\\]/g, " ").trim().slice(0, 
 function Thumb({ file, className }: { file: BrowserFile; className?: string }) {
   const [url, setUrl] = useState<string | null>(null);
   const ref = useRef<HTMLSpanElement>(null);
+  // Screens make new file objects on each render: the picture is loaded once per file, when it scrolls near.
+  const load = useEffectEvent(() => file.thumb?.() ?? Promise.resolve(null));
+  const show = useEffectEvent((made: string) => setUrl(made));
+  const hasThumb = file.thumb !== null;
   useEffect(() => {
-    const load = file.thumb;
     const node = ref.current;
-    if (!load || !node) return;
+    if (!hasThumb || !node) return;
     let made: string | null = null;
     let live = true;
     const seen = new IntersectionObserver((entries) => {
@@ -66,7 +69,7 @@ function Thumb({ file, className }: { file: BrowserFile; className?: string }) {
       void load().then((blob) => {
         if (!live || !blob) return;
         made = URL.createObjectURL(blob);
-        setUrl(made);
+        show(made);
       });
     });
     seen.observe(node);
@@ -75,7 +78,7 @@ function Thumb({ file, className }: { file: BrowserFile; className?: string }) {
       seen.disconnect();
       if (made) URL.revokeObjectURL(made);
     };
-  }, [file]);
+  }, [file.id, hasThumb]);
   return (
     <span ref={ref} className={cn("grid place-items-center overflow-hidden bg-muted", className)}>
       {url ? (
@@ -378,7 +381,13 @@ export function DropBrowser({
         title={menu?.file.name ?? ""}
         actions={
           menu
-            ? actionsFor(menu.file).map((a) => ({ ...a, onSelect: () => (setMenu(null), a.onSelect()) }))
+            ? actionsFor(menu.file).map((a) => ({
+                ...a,
+                onSelect: () => {
+                  setMenu(null);
+                  a.onSelect();
+                },
+              }))
             : []
         }
       />
