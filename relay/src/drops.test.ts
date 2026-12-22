@@ -45,14 +45,12 @@ function telegram(input: RequestInfo | URL, init?: RequestInit): Promise<Respons
   if (url.endsWith("/sendDocument")) {
     message += 1;
     // Read the body through, as Telegram would.
-    return new Response(init?.body ?? null)
-      .arrayBuffer()
-      .then(() =>
-        Response.json({
-          ok: true,
-          result: { message_id: message, document: { file_id: `tg-${String(message)}` } },
-        }),
-      );
+    return new Response(init?.body ?? null).arrayBuffer().then(() =>
+      Response.json({
+        ok: true,
+        result: { message_id: message, document: { file_id: `tg-${String(message)}` } },
+      }),
+    );
   }
   if (url.endsWith("/deleteMessage")) {
     const body = JSON.parse(String(init?.body)) as { message_id: number };

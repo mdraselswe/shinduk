@@ -86,13 +86,11 @@ test("Photos offers look-alikes, compared on the device", async ({ page }) => {
   await expect(page.getByText(m["lookAlike.scanning"])).toBeHidden({ timeout: 30_000 });
   await expect(page.getByText(m["lookAlike.failed"])).toBeHidden();
   await expect(
-    page
-      .getByText(m["lookAlike.none"])
-      .or(
-        page.getByRole("button", {
-          name: new RegExp(`^${m["lookAlike.trash"].replace("{count}", "[\\d০-৯]+")}$`),
-        }),
-      ),
+    page.getByText(m["lookAlike.none"]).or(
+      page.getByRole("button", {
+        name: new RegExp(`^${m["lookAlike.trash"].replace("{count}", "[\\d০-৯]+")}$`),
+      }),
+    ),
   ).toBeVisible();
   expect(await axe(page)).toEqual([]);
 });
