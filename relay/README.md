@@ -63,6 +63,10 @@ stays in that browser's localStorage and is forgotten on sign-out. The section u
   backups but can no longer make share links.
 - `PATCH /api/invites/<code>` (admin): change its note; `{"note": ""}` clears it.
 
+## Guest folders
+
+`src/drops.ts` keeps guest upload folders (docs/adr/0014), one Durable Object per folder (`DROPS` binding, SQLite-backed class `DropObject`, on the free plan). `wrangler deploy` creates it from the `[[migrations]]` block in `wrangler.toml`; nothing else to set up. Making a folder needs an invite, and the bot must already be an admin of the folder's group. Each folder wakes itself (an alarm) to empty its 30-day Trash and to drop pieces no file took.
+
 ## Local development
 
 `npx wrangler dev` serves it at `http://localhost:8787` (the value in `.env.local`).
