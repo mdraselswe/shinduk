@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { DropRoom, type DropStorage } from "./drops";
+import { DropRoom, MAX_GUEST_FILES, type DropStorage } from "./drops";
 
 function memoryStore(): DropStorage & { data: Map<string, unknown>; alarm: number | null } {
   const data = new Map<string, unknown>();
@@ -13,12 +13,17 @@ function memoryStore(): DropStorage & { data: Map<string, unknown>; alarm: numbe
       return Promise.resolve();
     },
     delete: (key: string) => Promise.resolve(data.delete(key)),
-    list: <T>({ prefix }: { prefix: string }) =>
-      Promise.resolve(
+    list: <T>({ prefix, limit = Infinity }: { prefix: string; limit?: number }) => {
+      listed.push(prefix);
+      return Promise.resolve(
         new Map(
-          [...data].filter(([k]) => k.startsWith(prefix)).map(([k, v]) => [k, structuredClone(v) as T]),
+          [...data]
+            .filter(([k]) => k.startsWith(prefix))
+            .slice(0, limit)
+            .map(([k, v]) => [k, structuredClone(v) as T]),
         ),
-      ),
+      );
+    },
     setAlarm: (at: number) => {
       store.alarm = at;
       return Promise.resolve();
@@ -37,6 +42,13 @@ const env = { BOT_TOKEN: "777:abc", TELEGRAM_API: "https://tg.test" };
 
 let message = 100;
 const deleted: number[] = [];
+/** What was listed: each one costs a read per record. */
+const listed: string[] = [];
+/** Telegram refuses to delete. */
+let refuses = false;
+let deleteCalls = 0;
+/** Telegram takes no piece. */
+let full = false;
 
 function telegram(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
   const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
@@ -46,15 +58,19 @@ function telegram(input: RequestInfo | URL, init?: RequestInit): Promise<Respons
     message += 1;
     // Read the body through, as Telegram would.
     return new Response(init?.body ?? null).arrayBuffer().then(() =>
-      Response.json({
-        ok: true,
-        result: { message_id: message, document: { file_id: `tg-${String(message)}` } },
-      }),
+      full
+        ? Response.json({ ok: false })
+        : Response.json({
+            ok: true,
+            result: { message_id: message, document: { file_id: `tg-${String(message)}` } },
+          }),
     );
   }
-  if (url.endsWith("/deleteMessage")) {
-    const body = JSON.parse(String(init?.body)) as { message_id: number };
-    deleted.push(body.message_id);
+  if (url.endsWith("/deleteMessages")) {
+    deleteCalls += 1;
+    if (refuses) return Promise.resolve(Response.json({ ok: false, parameters: { retry_after: 5 } }));
+    const body = JSON.parse(String(init?.body)) as { message_ids: number[] };
+    deleted.push(...body.message_ids);
     return ok(true);
   }
   if (url.endsWith("/getFile")) return ok({ file_path: "documents/x.shk" });
@@ -110,6 +126,9 @@ describe("guest upload folders", () => {
   beforeEach(() => {
     vi.stubGlobal("fetch", vi.fn(telegram));
     deleted.length = 0;
+    deleteCalls = 0;
+    refuses = false;
+    full = false;
   });
   afterEach(() => vi.unstubAllGlobals());
 
@@ -262,12 +281,144 @@ describe("guest upload folders", () => {
     }
   });
 
+  it("makes a link wait after five wrong passwords, longer each time", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      const { room } = await setUp("sesame");
+      const open = (pass?: string) =>
+        call(room, "/me", { headers: { ...asGuest(), ...(pass ? { "X-Guest-Pass": pass } : {}) } });
+      // Opening the page without one is no guess.
+      for (let i = 0; i < 10; i += 1) expect((await open()).status).toBe(401);
+      for (let i = 0; i < 5; i += 1) expect((await open("nope")).status).toBe(401);
+      const waiting = await open("sesame");
+      expect(waiting.status).toBe(429);
+      expect(await waiting.json()).toEqual({ error: "password_wait", retry: 30 });
+      vi.setSystemTime(Date.now() + 31_000);
+      expect((await open("nope")).status).toBe(401);
+      vi.setSystemTime(Date.now() + 31_000);
+      expect((await open("sesame")).status).toBe(429);
+      vi.setSystemTime(Date.now() + 31_000);
+      expect((await open("sesame")).status).toBe(200);
+      // The right one starts the count again.
+      expect((await open("nope")).status).toBe(401);
+      expect((await open("sesame")).status).toBe(200);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("takes a password with letters a header can't carry", async () => {
+    const { room } = await setUp("সিন্দুক");
+    const headers = { ...asGuest(), "X-Guest-Pass": `utf8:${encodeURIComponent("সিন্দুক")}` };
+    expect((await call(room, "/me", { headers })).status).toBe(200);
+  });
+
+  it("reserves the space of pieces sent side by side, and gives it back when Telegram fails", async () => {
+    const { room } = await setUp();
+    const both = await Promise.all([sendPiece(room, 600, asGuest()), sendPiece(room, 600, asGuest())]);
+    expect(both.map((r) => r.status).sort()).toEqual([201, 413]);
+    full = true;
+    expect((await sendPiece(room, 100, asGuest())).status).toBe(502);
+    const me = (await (await call(room, "/me", { headers: asGuest() })).json()) as { used: number };
+    expect(me.used).toBe(600);
+  });
+
+  it("frees a piece of an upload that was given up, but not one a file uses", async () => {
+    const { room } = await setUp();
+    const { piece } = (await (await sendPiece(room, 40, asGuest())).json()) as { piece: string };
+    expect((await call(room, `/pieces/${piece}`, { method: "DELETE", headers: asOwner })).status).toBe(404);
+    expect((await call(room, `/pieces/${piece}`, { method: "DELETE", headers: asGuest() })).status).toBe(200);
+    expect(deleted).toHaveLength(1);
+    const used = (await (await sendPiece(room, 10, asGuest())).json()) as { piece: string };
+    await call(room, "/files", {
+      method: "POST",
+      headers: asGuest(),
+      body: json({
+        id: "FileFileFileFileFileFi",
+        meta: "m",
+        size: 10,
+        pieces: [{ piece: used.piece, offset: 0, length: 10 }],
+      }),
+    });
+    expect((await call(room, `/pieces/${used.piece}`, { method: "DELETE", headers: asGuest() })).status).toBe(
+      409,
+    );
+  });
+
+  it("limits how many files a guest adds, counting what an older link already has", async () => {
+    const { room, store } = await setUp();
+    const { piece } = (await (await sendPiece(room, 40, asGuest())).json()) as { piece: string };
+    const add = (id: string) =>
+      call(room, "/files", {
+        method: "POST",
+        headers: asGuest(),
+        body: json({ id, meta: "m", size: 1, pieces: [{ piece, offset: 0, length: 1 }] }),
+      });
+    expect((await add("AaaaaaaaaaaaaaaaaaaaaA")).status).toBe(201);
+    const guest = (await store.get<Record<string, unknown>>(`guest:${GUEST}`)) ?? {};
+    expect(guest.files).toBe(1);
+    delete guest.files;
+    await store.put(`guest:${GUEST}`, guest);
+    expect((await add("BbbbbbbbbbbbbbbbbbbbbB")).status).toBe(201);
+    expect((await store.get<{ files: number }>(`guest:${GUEST}`))?.files).toBe(2);
+    await store.put(`guest:${GUEST}`, { ...guest, files: MAX_GUEST_FILES });
+    expect((await add("CcccccccccccccccccccCC")).status).toBe(413);
+  });
+
+  it("deletes a file of 120 pieces in two calls, and tries again when Telegram refuses", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      const { room, store } = await setUp();
+      const pieces: { piece: string; offset: number; length: number }[] = [];
+      for (let i = 0; i < 120; i += 1) {
+        const { piece } = (await (await sendPiece(room, 5, asOwner)).json()) as { piece: string };
+        pieces.push({ piece, offset: 0, length: 5 });
+      }
+      const id = "FileFileFileFileFileFi";
+      await call(room, "/files", {
+        method: "POST",
+        headers: asOwner,
+        body: json({ id, meta: "m", size: 600, pieces }),
+      });
+      refuses = true;
+      await call(room, `/files/${id}?forever=1`, { method: "DELETE", headers: asOwner });
+      expect(deleted).toEqual([]);
+      const waiting = () => [...store.data.keys()].filter((k) => k.startsWith("gone:")).length;
+      expect(waiting()).toBe(120);
+      expect(store.alarm).toBeLessThanOrEqual(Date.now() + 600_000);
+
+      refuses = false;
+      deleteCalls = 0;
+      vi.setSystemTime(Date.now() + 700_000);
+      await room.purge();
+      expect(deleteCalls).toBe(2);
+      expect(new Set(deleted).size).toBe(120);
+      expect(waiting()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("keeps a closed folder for its owner, who can open it again", async () => {
+    const { room } = await setUp();
+    await call(room, "", { method: "DELETE", headers: asOwner });
+    expect((await call(room, "/me", { headers: asGuest() })).status).toBe(404);
+    expect((await call(room, "/reopen", { method: "POST", headers: asGuest() })).status).toBe(404);
+    expect((await call(room, "/files", { headers: asOwner })).status).toBe(200);
+    expect(await (await call(room, "/me", { headers: asOwner })).json()).toMatchObject({
+      closedAt: expect.any(Number) as number,
+    });
+    expect((await call(room, "/reopen", { method: "POST", headers: asOwner })).status).toBe(200);
+    expect((await call(room, "/me", { headers: asGuest() })).status).toBe(200);
+  });
+
   it("shuts revoked guests and closed folders out", async () => {
     const { room } = await setUp();
     await call(room, `/guests/${GUEST}`, { method: "PATCH", headers: asOwner, body: json({ revoke: true }) });
     expect((await call(room, "/me", { headers: asGuest() })).status).toBe(403);
     expect((await call(room, "", { method: "DELETE", headers: asOwner })).status).toBe(200);
-    expect((await call(room, "/me", { headers: asOwner })).status).toBe(404);
+    expect((await call(room, "/me", { headers: asOwner })).status).toBe(200);
+    expect((await call(room, "/me", { headers: asGuest(OTHER) })).status).toBe(404);
   });
 
   it("refuses a folder whose group the bot is not in", async () => {
@@ -340,6 +491,23 @@ describe("public view links", () => {
     expect((await call(room, `/pieces/${piece}`, { headers: asView() })).status).toBe(404);
     expect((await call(room, `/files/${FILE_A}`, { method: "DELETE", headers: asView() })).status).toBe(403);
     expect((await sendPiece(room, 4, asView())).status).toBe(403);
+  });
+
+  it("finds a piece's file without reading every file, in an older folder too", async () => {
+    const { room, store, piece } = await twoFiles();
+    await addView(room);
+    // As it was before there was an index.
+    for (const key of [...store.data.keys()])
+      if (key.startsWith("at:") || key === "indexed") store.data.delete(key);
+    listed.length = 0;
+    const get = (range: string) => call(room, `/pieces/${piece}`, { headers: asView({ Range: range }) });
+    expect((await get("bytes=0-4")).status).toBe(206);
+    expect((await get("bytes=5-9")).status).toBe(206);
+    expect((await get("bytes=5-8")).status).toBe(404);
+    expect(listed).toEqual(["file:"]);
+    // One in the Trash is no longer served.
+    await call(room, `/files/${FILE_A}`, { method: "DELETE", headers: asOwner });
+    expect((await get("bytes=0-4")).status).toBe(404);
   });
 
   it("shows everything without a list, asks for its password and stops when revoked", async () => {

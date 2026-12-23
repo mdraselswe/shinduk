@@ -38,10 +38,13 @@ export const GUEST_DAYS = [7, 30, 90] as const;
 export const GUEST_QUOTAS_GB = [1, 5, 20] as const;
 const GB = 1024 ** 3;
 
+export const isClosed = (d: DropEntry) => (d.closedAt ?? 0) > (d.reopenedAt ?? 0);
+
+/** Open folders first, then closed ones; the newest first in each. */
 export async function listDrops(): Promise<DropEntry[]> {
-  return (await libraryDb().drops.toArray())
-    .filter((d) => !d.closedAt)
-    .sort((a, b) => b.createdAt - a.createdAt);
+  return (await libraryDb().drops.toArray()).sort(
+    (a, b) => Number(isClosed(a)) - Number(isClosed(b)) || b.createdAt - a.createdAt,
+  );
 }
 
 export const ownerApi = (drop: DropEntry): DropApi => dropApi(drop.id, { owner: drop.ownerSecret });
@@ -79,7 +82,11 @@ export async function createDrop(name: string): Promise<DropEntry> {
       name: await encryptJson(clean, key),
     },
     invite,
-  );
+  ).catch(async (error: unknown) => {
+    // The relay does not know the folder: its group, made a moment ago and empty, goes again.
+    await tg.deleteGroup(chatId).catch(() => undefined);
+    throw error;
+  });
   await libraryDb().drops.put(drop);
   await markDirty();
   return drop;
@@ -122,13 +129,33 @@ export async function addGuest(drop: DropEntry, input: NewGuest, origin: string)
   return linkOf(drop, guest, origin);
 }
 
-/** A public link made for every file must open this new person's files too. */
-async function shareNewKey(drop: DropEntry): Promise<void> {
-  const open = (drop.views ?? []).filter((v) => !v.folders && !v.revokedAt && v.expiresAt > Date.now());
-  for (const view of open)
-    await sealBundle(drop, view.key, drop.guests.map((g) => g.id).concat(OWNER_GUEST))
+const everyone = (drop: DropEntry) => drop.guests.map((g) => g.id).concat(OWNER_GUEST);
+
+/** Public links for every file that do not open every person's files yet. */
+export const viewsBehind = (drop: DropEntry, now: number) =>
+  (drop.views ?? []).filter(
+    (v) =>
+      !v.folders &&
+      !v.revokedAt &&
+      v.expiresAt > now &&
+      everyone(drop).some((id) => !(v.senders ?? []).includes(id)),
+  );
+
+/**
+ * A public link made for every file must open a new person's files too. One that
+ * could not be told (no connection) is told when the folder is next opened.
+ */
+export async function shareNewKey(drop: DropEntry): Promise<void> {
+  const told = new Set<string>();
+  for (const view of viewsBehind(drop, Date.now()))
+    await sealBundle(drop, view.key, everyone(drop))
       .then((bundle) => ownerApi(drop).changeView(view.id, { bundle }))
+      .then(() => told.add(view.id))
       .catch((error: unknown) => console.warn("Public link:", error));
+  if (told.size === 0) return;
+  await libraryDb().drops.update(drop.id, {
+    views: (drop.views ?? []).map((v) => (told.has(v.id) ? { ...v, senders: everyone(drop) } : v)),
+  });
 }
 
 /** The folder's and owner's names and the keys of these senders, encrypted with the link's key. */
@@ -151,18 +178,17 @@ export interface NewView {
 }
 
 export async function addView(drop: DropEntry, input: NewView, origin: string): Promise<string> {
+  const senders = input.chosen ? [...new Set(input.chosen.files.map((f) => f.guestId))] : everyone(drop);
   const view: DropViewEntry = {
     id: newId(),
     token: newSecret(),
     key: newKey(),
     ...(input.chosen ? { folders: input.chosen.folders } : {}),
+    senders,
     expiresAt: Date.now() + input.days * DAY,
     hasPassword: Boolean(input.password),
     createdAt: Date.now(),
   };
-  const senders = input.chosen
-    ? [...new Set(input.chosen.files.map((f) => f.guestId))]
-    : drop.guests.map((g) => g.id).concat(OWNER_GUEST);
   await ownerApi(drop).addView({
     id: view.id,
     token: view.token,
@@ -212,7 +238,27 @@ export async function revokeGuest(drop: DropEntry, guestId: string): Promise<voi
   await markDirty();
 }
 
-/** Ends the folder: guests can't open it any more. The group and its files stay in Telegram until the owner deletes it. */
+/** More time or more space for one person's link; the link itself stays as it is. */
+export async function extendGuest(
+  drop: DropEntry,
+  guestId: string,
+  change: { expiresAt: number; quota: number },
+): Promise<void> {
+  await ownerApi(drop).changeGuest(guestId, change);
+  await libraryDb().drops.update(drop.id, {
+    guests: drop.guests.map((g) => (g.id === guestId ? { ...g, ...change } : g)),
+  });
+  await markDirty();
+}
+
+/** A closed folder's links work again, those that have not ended or been stopped. */
+export async function reopenDrop(drop: DropEntry): Promise<void> {
+  await ownerApi(drop).reopen();
+  await libraryDb().drops.update(drop.id, { reopenedAt: Date.now() });
+  await markDirty();
+}
+
+/** Ends the folder: guests can't open it any more. The owner still sees and downloads its files, and can open it again. */
 export async function closeDrop(drop: DropEntry): Promise<void> {
   await ownerApi(drop)
     .close()

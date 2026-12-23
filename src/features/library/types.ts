@@ -213,6 +213,8 @@ export interface DropEntry {
   ownerKey: string;
   createdAt: number;
   closedAt?: number;
+  /** Opened again after it was closed: the later of the two counts. */
+  reopenedAt?: number;
   guests: DropGuestEntry[];
   /** Public view-only links. */
   views?: DropViewEntry[];
@@ -225,6 +227,8 @@ export interface DropViewEntry {
   key: string;
   /** The folders it shows, as made; absent: everything, new files too. */
   folders?: string[];
+  /** Whose files its record on the relay opens (guest ids). */
+  senders?: string[];
   expiresAt: number;
   hasPassword: boolean;
   createdAt: number;

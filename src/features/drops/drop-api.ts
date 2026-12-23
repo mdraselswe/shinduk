@@ -56,10 +56,16 @@ export class DropError extends Error {
 
 export const dropRelay = () => publicEnv.NEXT_PUBLIC_RELAY_URL?.replace(/\/$/, "") ?? null;
 
+/** A header carries only plain letters, and loses spaces at its ends: any other password goes percent-encoded. */
+export const passHeader = (pass: string) =>
+  /^[!-~](?:[ -~]*[!-~])?$/.test(pass) && !pass.startsWith("utf8:")
+    ? pass
+    : `utf8:${encodeURIComponent(pass)}`;
+
 function headersOf(auth: DropAuth | null): Record<string, string> {
   if (!auth) return {};
   if ("owner" in auth) return { "X-Owner-Secret": auth.owner };
-  const pass: Record<string, string> = auth.pass ? { "X-Guest-Pass": auth.pass } : {};
+  const pass: Record<string, string> = auth.pass ? { "X-Guest-Pass": passHeader(auth.pass) } : {};
   return "view" in auth ? { "X-View": auth.view, ...pass } : { "X-Guest": auth.guest, ...pass };
 }
 
@@ -135,6 +141,8 @@ export function dropApi(dropId: string, auth: DropAuth) {
         headers: { "Content-Type": "application/octet-stream" },
         ...(signal ? { signal } : {}),
       }),
+    /** Gives back a piece that no file took (an upload that was given up). */
+    dropPiece: (pieceId: string) => send(`/pieces/${pieceId}`, "DELETE"),
     addFile: (file: { id: string; meta: string; size: number; pieces: RemotePiece[]; thumb?: string }) =>
       send("/files", "POST", file),
     deleteFile: (fileId: string, forever = false) =>
@@ -155,6 +163,8 @@ export function dropApi(dropId: string, auth: DropAuth) {
     changeGuest: (guestId: string, change: { revoke?: boolean; expiresAt?: number; quota?: number }) =>
       send(`/guests/${guestId}`, "PATCH", change),
     close: () => send("", "DELETE"),
+    /** Its links work again. */
+    reopen: () => send("/reopen", "POST", {}),
   };
 }
 

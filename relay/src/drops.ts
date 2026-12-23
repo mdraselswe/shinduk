@@ -15,7 +15,7 @@ export interface DropStorage {
   get<T>(key: string): Promise<T | undefined>;
   put(key: string, value: unknown): Promise<void>;
   delete(key: string): Promise<boolean>;
-  list<T>(options: { prefix: string }): Promise<Map<string, T>>;
+  list<T>(options: { prefix: string; limit?: number }): Promise<Map<string, T>>;
   setAlarm?(at: number): Promise<void>;
   getAlarm?(): Promise<number | null>;
 }
@@ -46,10 +46,25 @@ export interface GuestRecord {
   expiresAt: number;
   quota: number;
   used: number;
+  /** How many files and folders they have here; counted once for links made before 2026-12-24. */
+  files?: number;
+  folders?: number;
   passSalt?: string;
   passHash?: string;
   revokedAt?: number;
   createdAt: number;
+}
+
+/** A piece whose message still has to leave Telegram. */
+interface GoneMessage {
+  messageId: number;
+  tries: number;
+}
+
+/** Wrong passwords given for one link. */
+interface WrongTries {
+  n: number;
+  until: number;
 }
 
 export interface PieceRecord {
@@ -110,6 +125,17 @@ export const MAX_PIECE = 19 * 1024 * 1024 + 64 * 1024;
 export const MAX_THUMB = 100_000;
 /** Files a view link may list by id: a stored value may be at most 128 KiB. */
 export const MAX_VIEW_FILES = 3000;
+/** What one guest may have in a folder: its records must stay within the free plan's storage. */
+export const MAX_GUEST_FILES = 10_000;
+export const MAX_GUEST_FOLDERS = 2000;
+/** Wrong passwords before a link starts to wait; each further one doubles the wait. */
+export const FREE_TRIES = 5;
+/** Messages Telegram deletes in one call, and calls in one go (the free plan allows 50 requests out). */
+const DELETE_BATCH = 100;
+const DELETE_CALLS = 30;
+/** Then the message is left: its group is gone, or the bot no longer is in it. */
+const DELETE_TRIES = 30;
+const HOUR = 3_600_000;
 const DAY = 86_400_000;
 const ID = /^[A-Za-z0-9_-]{16,32}$/;
 
@@ -223,8 +249,22 @@ async function sendPiece(
   return data.ok && fileId && data.result ? { fileId, messageId: data.result.message_id } : null;
 }
 
+/** The password as sent: letters a header can't carry come percent-encoded after "utf8:". */
+function givenPassword(request: Request): string {
+  const text = request.headers.get("X-Guest-Pass") ?? "";
+  if (!text.startsWith("utf8:")) return text;
+  try {
+    return decodeURIComponent(text.slice(5));
+  } catch {
+    return text;
+  }
+}
+
 /** The records of one folder. Everything goes through `handle`. */
 export class DropRoom {
+  /** Pieces on their way to Telegram: their space is reserved but they have no record yet. */
+  private sending = 0;
+
   constructor(
     private readonly store: DropStorage,
     private readonly env: DropEnv,
@@ -238,7 +278,7 @@ export class DropRoom {
   private async wake(at: number): Promise<void> {
     if (!this.store.setAlarm) return;
     const current = (await this.store.getAlarm?.()) ?? null;
-    if (current === null || current > at) await this.store.setAlarm(at);
+    if (current === null || current > at || current <= Date.now()) await this.store.setAlarm(at);
   }
 
   private async who(request: Request, info: DropInfo): Promise<Who | null> {
@@ -260,28 +300,51 @@ export class DropRoom {
     return { kind: "guest", guest };
   }
 
-  /** Has the guest or viewer given the link's password, if it has one? */
-  private async passed(request: Request, guest: { passHash?: string; passSalt?: string }): Promise<boolean> {
-    if (!guest.passHash || !guest.passSalt) return true;
-    const given = request.headers.get("X-Guest-Pass") ?? "";
-    return sameText(await sha256(`${guest.passSalt}:${given}`), guest.passHash);
+  /**
+   * Null when the guest or viewer gave the link's password (or it has none);
+   * else what to answer. After FREE_TRIES wrong ones each try has to wait.
+   */
+  private async stopped(
+    request: Request,
+    link: { id: string; passHash?: string; passSalt?: string },
+  ): Promise<Response | null> {
+    if (!link.passHash || !link.passSalt) return null;
+    const key = `wrong:${link.id}`;
+    const wrong = await this.store.get<WrongTries>(key);
+    const now = Date.now();
+    if (wrong && wrong.until > now)
+      return reply({ error: "password_wait", retry: Math.ceil((wrong.until - now) / 1000) }, 429);
+    const given = givenPassword(request);
+    // The first look at a link comes without one: that is no guess.
+    if (!given) return reply({ error: "password" }, 401);
+    if (sameText(await sha256(`${link.passSalt}:${given}`), link.passHash)) {
+      if (wrong) await this.store.delete(key);
+      return null;
+    }
+    const n = ((await this.store.get<WrongTries>(key))?.n ?? 0) + 1;
+    const wait = n < FREE_TRIES ? 0 : Math.min(HOUR, 30_000 * 2 ** (n - FREE_TRIES));
+    await this.store.put(key, { n, until: now + wait } satisfies WrongTries);
+    return reply({ error: "password" }, 401);
   }
 
   async handle(request: Request, path: string[]): Promise<Response> {
     const [, action, itemId, sub] = path;
     if (!action && request.method === "POST") return this.create(request);
     const info = await this.info();
-    if (!info || info.closedAt) return reply({ error: "not_found" }, 404);
+    if (!info) return reply({ error: "not_found" }, 404);
     const who = await this.who(request, info);
+    // Closed: nobody but the owner, who still reads and empties it, or opens it again.
+    if (info.closedAt && who?.kind !== "owner") return reply({ error: "not_found" }, 404);
     if (!who) return reply({ error: "forbidden" }, 403);
-    if (who.kind === "guest" && !(await this.passed(request, who.guest)))
-      return reply({ error: "password" }, 401);
-    if (who.kind === "view") {
-      if (!(await this.passed(request, who.view))) return reply({ error: "password" }, 401);
-      return this.view(request, who.view, path);
+    if (who.kind !== "owner") {
+      const no = await this.stopped(request, who.kind === "guest" ? who.guest : who.view);
+      if (no) return no;
     }
+    if (who.kind === "view") return this.view(request, who.view, path);
 
     if (!action && request.method === "DELETE" && who.kind === "owner") return this.close(info);
+    if (action === "reopen" && !itemId && request.method === "POST" && who.kind === "owner")
+      return this.reopen(info);
     if (action === "me" && request.method === "GET") return this.me(info, who);
     if (action === "views" && who.kind === "owner") {
       if (!itemId && request.method === "POST") return this.addView(request);
@@ -294,6 +357,8 @@ export class DropRoom {
     }
     if (action === "pieces" && !itemId && request.method === "POST") return this.putPiece(request, info, who);
     if (action === "pieces" && itemId && request.method === "GET") return this.getPiece(request, itemId, who);
+    if (action === "pieces" && itemId && request.method === "DELETE")
+      return this.dropUnused(itemId, who, info);
     if (action === "files") {
       if (!itemId && request.method === "POST") return this.addFile(request, who);
       if (!itemId && request.method === "GET") return this.files(who);
@@ -318,12 +383,11 @@ export class DropRoom {
       return reply({ owner: false, view: true, bundle: view.bundle, expiresAt: view.expiresAt });
     const allowed = view.files ? new Set(view.files) : null;
     const shown = (file: DropFile) => !file.trashedAt && (!allowed || allowed.has(file.id));
-    const all = async () =>
-      [...(await this.store.list<DropFile>({ prefix: "file:" })).values()].filter(shown);
     if (action === "files" && !itemId) {
+      const all = [...(await this.store.list<DropFile>({ prefix: "file:" })).values()].filter(shown);
       const folders = allowed ? [] : [...(await this.store.list<DropFolder>({ prefix: "folder:" })).values()];
       return reply({
-        files: (await all()).map((f) => ({ ...f, hasThumb: Boolean(f.hasThumb) })),
+        files: all.map((f) => ({ ...f, hasThumb: Boolean(f.hasThumb) })),
         folders,
       });
     }
@@ -340,16 +404,31 @@ export class DropRoom {
       const range = /^bytes=(\d+)-(\d+)$/.exec(request.headers.get("Range") ?? "");
       const from = Number(range?.[1]);
       const length = Number(range?.[2]) - from + 1;
+      const file = range ? await this.fileAt(itemId, from) : undefined;
       const mine =
-        range !== null &&
-        (await all()).some((f) =>
-          f.pieces.some((p) => p.piece === itemId && p.offset === from && p.length === length),
-        );
+        file !== undefined &&
+        shown(file) &&
+        file.pieces.some((p) => p.piece === itemId && p.offset === from && p.length === length);
       return mine
         ? this.getPiece(request, itemId, { kind: "view", view })
         : reply({ error: "not_found" }, 404);
     }
     return reply({ error: "not_found" }, 404);
+  }
+
+  /**
+   * The file that starts at this place of a piece, from the index `at:<piece>:<offset>`:
+   * reading every file for each piece would use up the free plan's daily reads.
+   */
+  private async fileAt(pieceId: string, offset: number): Promise<DropFile | undefined> {
+    if (!(await this.store.get<boolean>("indexed"))) {
+      // A folder made before there was an index: written once.
+      for (const file of (await this.store.list<DropFile>({ prefix: "file:" })).values())
+        for (const p of file.pieces) await this.store.put(`at:${p.piece}:${String(p.offset)}`, file.id);
+      await this.store.put("indexed", true);
+    }
+    const id = await this.store.get<string>(`at:${pieceId}:${String(offset)}`);
+    return id ? this.store.get<DropFile>(`file:${id}`) : undefined;
   }
 
   private async addView(request: Request): Promise<Response> {
@@ -445,16 +524,31 @@ export class DropRoom {
       createdAt: Date.now(),
     };
     await this.store.put("info", info);
+    await this.store.put("indexed", true);
     return reply({ ok: true }, 201);
   }
 
   private async close(info: DropInfo): Promise<Response> {
-    await this.store.put("info", { ...info, closedAt: Date.now() });
+    if (!info.closedAt) await this.store.put("info", { ...info, closedAt: Date.now() });
+    return reply({ ok: true });
+  }
+
+  /** Links that have not ended or been stopped work again. */
+  private async reopen(info: DropInfo): Promise<Response> {
+    const open: DropInfo = { ...info };
+    delete open.closedAt;
+    await this.store.put("info", open);
     return reply({ ok: true });
   }
 
   private async me(info: DropInfo, who: Writer): Promise<Response> {
-    if (who.kind === "owner") return reply({ owner: true, name: info.name, createdAt: info.createdAt });
+    if (who.kind === "owner")
+      return reply({
+        owner: true,
+        name: info.name,
+        createdAt: info.createdAt,
+        ...(info.closedAt ? { closedAt: info.closedAt } : {}),
+      });
     const g = who.guest;
     return reply({
       owner: false,
@@ -490,6 +584,8 @@ export class DropRoom {
       expiresAt: b.expiresAt,
       quota: b.quota,
       used: 0,
+      files: 0,
+      folders: 0,
       createdAt: Date.now(),
       ...(typeof b.password === "string" && b.password
         ? { passSalt: salt, passHash: await sha256(`${salt}:${b.password}`) }
@@ -534,16 +630,57 @@ export class DropRoom {
     return who.kind === "owner" ? OWNER : who.guest.id;
   }
 
+  /** Changes a guest's space used and counts, on the record as it is now. */
+  private async count(guestId: string, change: { used?: number; files?: number; folders?: number }) {
+    if (guestId === OWNER) return;
+    const guest = await this.store.get<GuestRecord>(`guest:${guestId}`);
+    if (!guest) return;
+    await this.store.put(`guest:${guestId}`, {
+      ...guest,
+      used: Math.max(0, guest.used + (change.used ?? 0)),
+      // Not counted yet (an older link): it is, when the guest next adds one.
+      ...(guest.files === undefined ? {} : { files: Math.max(0, guest.files + (change.files ?? 0)) }),
+      ...(guest.folders === undefined ? {} : { folders: Math.max(0, guest.folders + (change.folders ?? 0)) }),
+    } satisfies GuestRecord);
+  }
+
+  /** May this guest add one more? Counts what they have the first time. */
+  private async mayAdd(who: Writer, kind: "files" | "folders"): Promise<boolean> {
+    if (who.kind === "owner") return true;
+    const { id } = who.guest;
+    let have = who.guest[kind];
+    if (have === undefined) {
+      const prefix = kind === "files" ? "file:" : "folder:";
+      const all = await this.store.list<{ guestId: string }>({ prefix });
+      have = [...all.values()].filter((x) => x.guestId === id).length;
+      const guest = await this.store.get<GuestRecord>(`guest:${id}`);
+      if (guest) await this.store.put(`guest:${id}`, { ...guest, [kind]: have });
+    }
+    return have < (kind === "files" ? MAX_GUEST_FILES : MAX_GUEST_FOLDERS);
+  }
+
+  /** Takes the space before the bytes travel, so uploads side by side can't pass the limit together. */
+  private async reserve(guestId: string, size: number): Promise<boolean> {
+    const guest = await this.store.get<GuestRecord>(`guest:${guestId}`);
+    if (!guest || guest.used + size > guest.quota) return false;
+    await this.store.put(`guest:${guestId}`, { ...guest, used: guest.used + size });
+    return true;
+  }
+
   private async putPiece(request: Request, info: DropInfo, who: Writer): Promise<Response> {
     const size = Number(request.headers.get("Content-Length") ?? NaN);
     if (!Number.isInteger(size) || size <= 0 || size > MAX_PIECE || !request.body)
       return reply({ error: "bad_size" }, 400);
-    if (who.kind === "guest" && who.guest.used + size > who.guest.quota)
+    if (who.kind === "guest" && !(await this.reserve(who.guest.id, size)))
       return reply({ error: "quota" }, 413);
     const id = randomId();
-    const sent = await sendPiece(this.env, info.chatId, request.body, size, `${id}.shk`);
-    if (!sent) return reply({ error: "telegram" }, 502);
-    if ("retry" in sent) return reply({ error: "slow_down", retry: sent.retry }, 429);
+    this.sending += 1;
+    const sent = await sendPiece(this.env, info.chatId, request.body, size, `${id}.shk`).catch(() => null);
+    this.sending -= 1;
+    if (!sent || "retry" in sent) {
+      await this.count(this.guestIdOf(who), { used: -size });
+      return sent ? reply({ error: "slow_down", retry: sent.retry }, 429) : reply({ error: "telegram" }, 502);
+    }
     const now = Date.now();
     const piece: PieceRecord = {
       id,
@@ -556,11 +693,17 @@ export class DropRoom {
     };
     await this.store.put(`piece:${id}`, piece);
     await this.wake(now + DAY + 60_000);
-    if (who.kind === "guest") {
-      const fresh = (await this.store.get<GuestRecord>(`guest:${who.guest.id}`)) ?? who.guest;
-      await this.store.put(`guest:${fresh.id}`, { ...fresh, used: fresh.used + size });
-    }
     return reply({ piece: id, size }, 201);
+  }
+
+  /** A piece of an upload that was given up: its space is free again at once, not after a day. */
+  private async dropUnused(id: string, who: Writer, info: DropInfo): Promise<Response> {
+    const piece = await this.store.get<PieceRecord>(`piece:${id}`);
+    if (!piece || piece.guestId !== this.guestIdOf(who)) return reply({ error: "not_found" }, 404);
+    if (piece.refs > 0) return reply({ error: "in_use" }, 409);
+    await this.letGo(piece);
+    await this.sweep(info);
+    return reply({ ok: true });
   }
 
   private async getPiece(request: Request, id: string, who: Who): Promise<Response> {
@@ -605,6 +748,7 @@ export class DropRoom {
     )
       return reply({ error: "bad_request" }, 400);
     if (await this.store.get(`file:${b.id}`)) return reply({ error: "exists" }, 409);
+    if (!(await this.mayAdd(who, "files"))) return reply({ error: "too_many" }, 413);
     const guestId = this.guestIdOf(who);
     const pieces: DropFile["pieces"] = [];
     const records = new Map<string, PieceRecord>();
@@ -635,6 +779,8 @@ export class DropRoom {
     };
     if (file.hasThumb) await this.store.put(`thumb:${file.id}`, b.thumb);
     await this.store.put(`file:${file.id}`, file);
+    for (const p of pieces) await this.store.put(`at:${p.piece}:${String(p.offset)}`, file.id);
+    await this.count(guestId, { files: 1 });
     return reply({ ok: true }, 201);
   }
 
@@ -665,7 +811,8 @@ export class DropRoom {
     if (!file || (who.kind === "guest" && (file.guestId !== who.guest.id || file.trashedAt)))
       return reply({ error: "not_found" }, 404);
     if (forever && who.kind === "owner") {
-      await this.removeForGood(file, info);
+      await this.removeForGood(file);
+      await this.sweep(info);
       return reply({ ok: true });
     }
     await this.store.put(`file:${id}`, { ...file, trashedAt: Date.now(), trashedBy: who.kind });
@@ -683,29 +830,53 @@ export class DropRoom {
     return reply({ ok: true });
   }
 
-  /** The file's record goes, and each piece no other file uses leaves Telegram too. */
-  private async removeForGood(file: DropFile, info: DropInfo): Promise<void> {
-    if (file.id) {
-      await this.store.delete(`file:${file.id}`);
-      await this.store.delete(`thumb:${file.id}`);
-    }
+  /** The file's record goes, and each piece no other file uses is let go. Call `sweep` after. */
+  private async removeForGood(file: DropFile): Promise<void> {
+    await this.store.delete(`file:${file.id}`);
+    await this.store.delete(`thumb:${file.id}`);
+    await this.count(file.guestId, { files: -1 });
+    for (const p of file.pieces) await this.store.delete(`at:${p.piece}:${String(p.offset)}`);
     for (const pieceId of new Set(file.pieces.map((p) => p.piece))) {
       const piece = await this.store.get<PieceRecord>(`piece:${pieceId}`);
       if (!piece) continue;
-      if (piece.refs > 1) {
-        await this.store.put(`piece:${pieceId}`, { ...piece, refs: piece.refs - 1 });
+      if (piece.refs > 1) await this.store.put(`piece:${pieceId}`, { ...piece, refs: piece.refs - 1 });
+      else await this.letGo(piece);
+    }
+  }
+
+  /** No file uses this piece: its space is free, and its message waits in `gone:` until Telegram deleted it. */
+  private async letGo(piece: PieceRecord): Promise<void> {
+    await this.store.put(`gone:${String(piece.messageId)}`, {
+      messageId: piece.messageId,
+      tries: 0,
+    } satisfies GoneMessage);
+    await this.store.delete(`piece:${piece.id}`);
+    await this.count(piece.guestId, { used: -piece.size });
+  }
+
+  /** Deletes the waiting messages from Telegram. What it refuses is tried again later, less and less often. */
+  private async sweep(info: DropInfo): Promise<void> {
+    const limit = DELETE_BATCH * DELETE_CALLS;
+    const waiting = [...(await this.store.list<GoneMessage>({ prefix: "gone:", limit })).entries()];
+    for (let i = 0; i < waiting.length; i += DELETE_BATCH) {
+      const batch = waiting.slice(i, i + DELETE_BATCH);
+      const res: { ok: boolean; retry?: number } = await bot(this.env, "deleteMessages", {
+        chat_id: info.chatId,
+        message_ids: batch.map(([, gone]) => gone.messageId),
+      }).catch(() => ({ ok: false }));
+      if (res.ok) {
+        for (const [key] of batch) await this.store.delete(key);
         continue;
       }
-      await bot(this.env, "deleteMessage", { chat_id: info.chatId, message_id: piece.messageId }).catch(
-        () => undefined,
-      );
-      await this.store.delete(`piece:${pieceId}`);
-      if (piece.guestId !== OWNER) {
-        const guest = await this.store.get<GuestRecord>(`guest:${piece.guestId}`);
-        if (guest)
-          await this.store.put(`guest:${guest.id}`, { ...guest, used: Math.max(0, guest.used - piece.size) });
-      }
+      const tries = Math.max(...batch.map(([, gone]) => gone.tries)) + 1;
+      for (const [key, gone] of batch)
+        if (tries >= DELETE_TRIES) await this.store.delete(key);
+        else await this.store.put(key, { ...gone, tries });
+      const wait = Math.max((res.retry ?? 0) * 1000, Math.min(DAY, 600_000 * 2 ** Math.min(tries - 1, 10)));
+      await this.wake(Date.now() + wait);
+      return;
     }
+    if (waiting.length >= limit) await this.wake(Date.now() + 60_000);
   }
 
   /**
@@ -719,27 +890,33 @@ export class DropRoom {
     let next = Infinity;
     for (const file of (await this.store.list<DropFile>({ prefix: "file:" })).values()) {
       if (!file.trashedAt) continue;
-      if (file.trashedAt + TRASH_DAYS * DAY <= now) await this.removeForGood(file, info);
+      if (file.trashedAt + TRASH_DAYS * DAY <= now) await this.removeForGood(file);
       else next = Math.min(next, file.trashedAt + TRASH_DAYS * DAY);
     }
+    const used = new Map<string, number>();
+    const keep = (piece: PieceRecord) => used.set(piece.guestId, (used.get(piece.guestId) ?? 0) + piece.size);
     for (const piece of (await this.store.list<PieceRecord>({ prefix: "piece:" })).values()) {
-      if (piece.refs > 0) continue;
+      if (piece.refs > 0) {
+        keep(piece);
+        continue;
+      }
       const due = (piece.createdAt ?? 0) + DAY;
       if (due > now) {
+        keep(piece);
         next = Math.min(next, due);
         continue;
       }
-      const lonely: DropFile = {
-        id: "",
-        guestId: piece.guestId,
-        meta: "",
-        size: 0,
-        pieces: [{ piece: piece.id, offset: 0, length: 0 }],
-        createdAt: 0,
-      };
-      await this.removeForGood(lonely, info);
+      await this.letGo(piece);
     }
-    if (next !== Infinity) await this.store.setAlarm?.(next + 60_000);
+    // Space reserved for an upload that this object did not live to see end is given back.
+    for (const { id } of (await this.store.list<GuestRecord>({ prefix: "guest:" })).values()) {
+      const guest = await this.store.get<GuestRecord>(`guest:${id}`);
+      if (this.sending > 0 || !guest) break;
+      const real = used.get(id) ?? 0;
+      if (guest.used > real) await this.store.put(`guest:${id}`, { ...guest, used: real });
+    }
+    if (next !== Infinity) await this.wake(next + 60_000);
+    await this.sweep(info);
   }
 
   private async addFolder(request: Request, who: Writer): Promise<Response> {
@@ -752,6 +929,8 @@ export class DropRoom {
       b.path.length > 4000
     )
       return reply({ error: "bad_request" }, 400);
+    if (await this.store.get(`folder:${b.id}`)) return reply({ error: "exists" }, 409);
+    if (!(await this.mayAdd(who, "folders"))) return reply({ error: "too_many" }, 413);
     const folder: DropFolder = {
       id: b.id,
       guestId: this.guestIdOf(who),
@@ -759,6 +938,7 @@ export class DropRoom {
       createdAt: Date.now(),
     };
     await this.store.put(`folder:${folder.id}`, folder);
+    await this.count(folder.guestId, { folders: 1 });
     return reply({ ok: true }, 201);
   }
 
@@ -767,6 +947,7 @@ export class DropRoom {
     if (!folder || (who.kind === "guest" && folder.guestId !== who.guest.id))
       return reply({ error: "not_found" }, 404);
     await this.store.delete(`folder:${id}`);
+    await this.count(folder.guestId, { folders: -1 });
     return reply({ ok: true });
   }
 }
@@ -780,7 +961,7 @@ export class DropObject {
         get<T>(key: string): Promise<T | undefined>;
         put(key: string, value: unknown): Promise<void>;
         delete(key: string): Promise<boolean>;
-        list<T>(options: { prefix: string }): Promise<Map<string, T>>;
+        list<T>(options: { prefix: string; limit?: number }): Promise<Map<string, T>>;
         setAlarm(at: number): Promise<void>;
         getAlarm(): Promise<number | null>;
       };

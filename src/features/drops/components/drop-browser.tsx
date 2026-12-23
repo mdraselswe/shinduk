@@ -33,10 +33,10 @@ import { Segmented } from "@/components/ui/segmented";
 import { formatBytes, previewMode } from "@/features/library";
 import { useFormatter, useT } from "@/i18n/client";
 import { cn } from "@/lib/utils";
-import { uniqueNames, zipStream } from "@/lib/zip-write";
+import { uniqueNames, zipSize, zipStream } from "@/lib/zip-write";
 import { cleanPath, joinPath } from "../drop-link";
 import type { Outgoing, SendProgress } from "../drop-transfer";
-import { saveBlob } from "../save-blob";
+import { saveStream } from "../save-blob";
 import { DropViewer } from "./drop-viewer";
 
 /** A file as the browser shows it, for a guest, the owner or a public link. */
@@ -135,7 +135,12 @@ export function DropBrowser({
   people,
   zipName,
   sending,
+  left = 0,
+  onStop,
+  onResend,
+  onGiveUp,
   load,
+  open,
   onSend,
   onNewFolder,
   onDelete,
@@ -153,7 +158,14 @@ export function DropBrowser({
   /** What "Download all" is saved as. */
   zipName: string;
   sending: SendProgress | null;
+  /** Files of the last upload that did not arrive. */
+  left?: number;
+  onStop?: () => void;
+  onResend?: () => void;
+  onGiveUp?: () => void;
   load: (file: BrowserFile, signal?: AbortSignal) => Promise<Blob>;
+  /** The same file piece by piece, to save a big one without holding it in memory. */
+  open: (file: BrowserFile) => ReadableStream<Uint8Array>;
   /** Absent: view only. */
   onSend?: (files: Outgoing[]) => void;
   onNewFolder?: (path: string) => Promise<void>;
@@ -233,11 +245,10 @@ export function DropBrowser({
 
   const download = (file: BrowserFile) => {
     const id = toast.loading(t("files.downloading", { name: file.name }));
-    void load(file)
-      .then((blob) => {
-        saveBlob(blob, file.name);
-        toast.success(t("files.downloaded", { name: file.name }), { id });
-      })
+    void saveStream(() => open(file), file)
+      .then((saved) =>
+        saved ? toast.success(t("files.downloaded", { name: file.name }), { id }) : toast.dismiss(id),
+      )
       .catch(() => toast.error(t("files.downloadFailed"), { id }));
   };
 
@@ -251,21 +262,13 @@ export function DropBrowser({
       name: names[i] ?? file.name,
       size: file.size,
       modifiedAt: file.modified,
-      open: () =>
-        new ReadableStream<Uint8Array>({
-          async start(controller) {
-            const blob = await load(file);
-            controller.enqueue(new Uint8Array(await blob.arrayBuffer()));
-            controller.close();
-          },
-        }),
+      open: () => open(file),
     }));
-    void new Response(zipStream(items))
-      .blob()
-      .then((blob) => {
-        saveBlob(new Blob([blob], { type: "application/zip" }), `${name}.zip`);
-        toast.success(t("files.downloaded", { name: `${name}.zip` }), { id });
-      })
+    const zip = { name: `${name}.zip`, size: zipSize(items), type: "application/zip" };
+    void saveStream(() => zipStream(items), zip)
+      .then((saved) =>
+        saved ? toast.success(t("files.downloaded", { name: zip.name }), { id }) : toast.dismiss(id),
+      )
       .catch(() => toast.error(t("files.downloadFailed"), { id }));
   };
 
@@ -494,6 +497,24 @@ export function DropBrowser({
             value={sending.total ? sending.done / sending.total : 0}
             label={t("drops.sendingLabel")}
           />
+          {onStop ? (
+            <Button variant="ghost" size="sm" className="justify-self-start" onClick={onStop}>
+              {t("drops.stop")}
+            </Button>
+          ) : null}
+        </div>
+      ) : left > 0 ? (
+        <div
+          role="alert"
+          className="flex flex-wrap items-center gap-2 rounded-(--card-radius) bg-muted/60 p-3"
+        >
+          <p className="me-auto text-[0.9375rem] md:text-sm">{t("drops.left", { count: left })}</p>
+          <Button variant="ghost" size="sm" onClick={onGiveUp}>
+            {t("drops.giveUp")}
+          </Button>
+          <Button size="sm" onClick={onResend}>
+            {t("drops.resend")}
+          </Button>
         </div>
       ) : null}
 

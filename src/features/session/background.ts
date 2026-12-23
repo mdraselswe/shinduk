@@ -13,6 +13,7 @@ import {
   syncFromOtherDevices,
 } from "@/features/library";
 import { startPeopleIndexer } from "@/features/people";
+import { cleanShareChat } from "@/features/share";
 import {
   dropOldFinished,
   finishTakeouts,
@@ -164,8 +165,11 @@ export function startBackground(): () => void {
     void tidyOpened().catch((error: unknown) => console.warn("Opened photos:", error));
     void dropOldFinished().catch((error: unknown) => console.warn("Old upload rows:", error));
     const { active } = uploadEngine.getSnapshot();
-    if (navigator.onLine && active.length === 0)
+    if (navigator.onLine && active.length === 0) {
       void dropOldVersions().catch((error: unknown) => console.warn("Old versions:", error));
+      // Encrypted pieces of share links that ended.
+      void cleanShareChat().catch((error: unknown) => console.warn("Share pieces:", error));
+    }
   };
   const tidyFirst = setTimeout(tidy, 3 * 60_000);
   const tidyTimer = setInterval(tidy, 24 * 60 * 60_000);

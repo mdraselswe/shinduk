@@ -191,13 +191,18 @@ export async function decryptChunk(
   return new Uint8Array(out);
 }
 
-/** Encrypts a Blob into a ReadableStream in the SHK1 format, reading one chunk at a time. */
+/**
+ * Encrypts a Blob into a ReadableStream in the SHK1 format, reading one chunk at a time.
+ * `baseNonce` only to make the very same stream again for the same, unchanged Blob
+ * (an upload that carries on): never for other content.
+ */
 export function encryptBlob(
   blob: Blob,
   key: CryptoKey,
   chunkSize = DEFAULT_CHUNK_SIZE,
+  baseNonce = randomBytes(8),
 ): ReadableStream<Uint8Array> {
-  const header = makeHeader(chunkSize);
+  const header = makeHeader(chunkSize, baseNonce);
   const count = Math.max(1, Math.ceil(blob.size / chunkSize));
   let index = -1;
   return new ReadableStream<Uint8Array>({

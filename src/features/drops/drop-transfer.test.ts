@@ -1,8 +1,8 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
-import { DropError, type DropApi, type RemotePiece } from "./drop-api";
-import { dropKey, newKey, openMeta } from "./drop-link";
-import { fetchFile, sendFiles } from "./drop-transfer";
+import { DropError, passHeader, type DropApi, type RemotePiece } from "./drop-api";
+import { DROP_PIECE, dropKey, newKey, openMeta } from "./drop-link";
+import { fetchFile, forgetUpload, newMemory, sendFiles, withoutThere } from "./drop-transfer";
 
 interface Added {
   id: string;
@@ -15,8 +15,14 @@ function fakeApi(slowDownOnce = false) {
   const pieces = new Map<string, Uint8Array>();
   const files: Added[] = [];
   let slow = slowDownOnce;
+  const state = { full: Infinity };
   const api = {
+    dropPiece: (id: string) => {
+      pieces.delete(id);
+      return Promise.resolve({ ok: true });
+    },
     putPiece: async (blob: Blob) => {
+      if (pieces.size >= state.full) throw new DropError("quota", 413);
       if (slow) {
         slow = false;
         throw new DropError("slow_down", 429, 0);
@@ -34,7 +40,7 @@ function fakeApi(slowDownOnce = false) {
       return Promise.resolve(range ? all.slice(range.offset, range.offset + range.length) : all);
     },
   };
-  return { api: api as unknown as DropApi, pieces, files };
+  return { api: api as unknown as DropApi, pieces, files, state };
 }
 
 const bytes = (n: number, seed: number) => Uint8Array.from({ length: n }, (_, i) => (i * 31 + seed) % 251);
@@ -73,6 +79,65 @@ describe("sending files into a shared folder", () => {
     expect(back.size).toBe(big.byteLength);
     expect(new Uint8Array(await back.arrayBuffer())).toEqual(big);
   }, 30_000);
+
+  it("carries on after it stopped, without sending what is there again", async () => {
+    const key = await dropKey(newKey());
+    const { api, pieces, files, state } = fakeApi();
+    const big = bytes(DROP_PIECE + 2 * 1024 * 1024, 3);
+    const outgoing = [
+      { file: new File([bytes(9 * 1024 * 1024, 1)], "a.bin"), folder: "" },
+      { file: new File([big], "b.bin"), folder: "" },
+    ];
+    const memory = newMemory();
+    state.full = 2;
+    await expect(sendFiles(api, key, outgoing, () => undefined, undefined, memory)).rejects.toThrow("quota");
+    expect(files).toHaveLength(1);
+    expect(memory.done.size).toBe(1);
+    const rest = outgoing.filter((o) => !memory.done.has(o.file));
+    state.full = Infinity;
+    expect(await sendFiles(api, key, rest, () => undefined, undefined, memory)).toBe(1);
+    // One for a.bin, two for b.bin: its first piece went only once, and it opens.
+    expect(pieces.size).toBe(3);
+    const added = files[1];
+    if (!added) throw new Error("no file");
+    const back = new Uint8Array(await (await fetchFile(api, added, key, "x/y")).arrayBuffer());
+    expect(back.byteLength).toBe(big.byteLength);
+    expect(Buffer.compare(back, big)).toBe(0);
+  }, 30_000);
+
+  it("gives back the pieces of an upload that was given up", async () => {
+    const key = await dropKey(newKey());
+    const { api, pieces, state } = fakeApi();
+    const memory = newMemory();
+    state.full = 1;
+    const file = new File([bytes(DROP_PIECE + 1024, 3)], "b.bin");
+    await expect(
+      sendFiles(api, key, [{ file, folder: "" }], () => undefined, undefined, memory),
+    ).rejects.toThrow("quota");
+    expect(pieces.size).toBe(1);
+    await forgetUpload(api, memory);
+    expect(pieces.size).toBe(0);
+  }, 30_000);
+
+  it("leaves out files that are there already", () => {
+    const file = (name: string, size: number) => new File([bytes(size, 1)], name, { lastModified: 9 });
+    const outgoing = [
+      { file: file("a.jpg", 10), folder: "Trip/" },
+      { file: file("a.jpg", 11), folder: "Trip" },
+      { file: file("b.jpg", 10), folder: "" },
+    ];
+    const there = [
+      { name: "a.jpg", folder: "Trip", size: 10, modified: 9 },
+      { name: "b.jpg", folder: "Trip", size: 10, modified: 9 },
+    ];
+    expect(withoutThere(outgoing, there)).toEqual(outgoing.slice(1));
+  });
+
+  it("sends any password in a header", () => {
+    expect(passHeader("sesame 12")).toBe("sesame 12");
+    for (const pass of ["সিন্দুক", " space ", "utf8:x"])
+      expect(decodeURIComponent(passHeader(pass).slice(5))).toBe(pass);
+  });
 
   it("stops when asked", async () => {
     const key = await dropKey(newKey());

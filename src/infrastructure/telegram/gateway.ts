@@ -361,20 +361,31 @@ export function createGateway(options: GatewayOptions): TelegramGateway {
     async createGuestGroup(title, description, bot) {
       const tg = await client();
       const chat = await tg.createSupergroup({ title, description });
-      // Posting and deleting the guests' pieces is all the bot does there.
-      await tg.editAdminRights({
-        chatId: chat.id,
-        userId: bot.startsWith("@") ? bot : `@${bot}`,
-        rights: {
-          deleteMessages: true,
-          pinMessages: false,
-          changeInfo: false,
-          inviteUsers: false,
-          banUsers: false,
-        },
-        rank: "Shinduk",
-      });
+      try {
+        // Posting and deleting the guests' pieces is all the bot does there.
+        await tg.editAdminRights({
+          chatId: chat.id,
+          userId: bot.startsWith("@") ? bot : `@${bot}`,
+          rights: {
+            deleteMessages: true,
+            pinMessages: false,
+            changeInfo: false,
+            inviteUsers: false,
+            banUsers: false,
+          },
+          rank: "Shinduk",
+        });
+      } catch (error) {
+        // Without the bot the group is of no use: no empty one is left behind.
+        await tg.deleteSupergroup(chat.id).catch(() => undefined);
+        throw error;
+      }
       return chat.id;
+    },
+
+    async deleteGroup(chatId) {
+      const tg = await client();
+      await tg.deleteSupergroup(chatId);
     },
 
     async createTopic(chatId, title, icon) {

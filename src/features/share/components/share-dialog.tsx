@@ -1,7 +1,7 @@
 "use client";
 
 import { Check, Copy, Link2, Loader2, Send } from "lucide-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { toast } from "sonner";
 import { ProgressBar } from "@/components/app/progress-ring";
 import { Button } from "@/components/ui/button";
@@ -14,7 +14,8 @@ import { formatBytes, type FileEntry, type ShareEntry } from "@/features/library
 import { useMedia } from "@/hooks/use-media";
 import { useFormatter, useT } from "@/i18n/client";
 import { cn } from "@/lib/utils";
-import { createShare, relayUrl, shareBot, type ShareProgress } from "../create-share";
+import { shareBot } from "../bot";
+import { createShare, relayUrl, type ShareProgress } from "../create-share";
 import { DOWNLOAD_LIMITS, EXPIRY_DAYS, type ExpiryDays } from "../link";
 
 export interface ShareTarget {
@@ -82,6 +83,7 @@ function ShareBody({ target }: { target: ShareTarget }) {
   const [progress, setProgress] = useState<ShareProgress | null>(null);
   const [result, setResult] = useState<ShareEntry | null>(null);
   const [copied, setCopied] = useState(false);
+  const making = useRef<AbortController | null>(null);
 
   const send = async () => {
     if (!canShareFiles()) return toast.error(t("files.shareUnsupported"));
@@ -102,17 +104,24 @@ function ShareBody({ target }: { target: ShareTarget }) {
     : `${t("files.zipName")} ${new Date().toISOString().slice(0, 10)}.zip`;
   const makeLink = async () => {
     setProgress({ phase: "encrypting", done: 0, total: 1 });
+    const stop = new AbortController();
+    making.current = stop;
     try {
       const share = await createShare(
         target.entries,
         target.names,
         zipName,
         { expiresInDays: days, maxDownloads: limit, password },
-        setProgress,
+        (p) => !stop.signal.aborted && setProgress(p),
+        stop.signal,
       );
       setResult(share);
     } catch (error) {
-      toast.error(t("share.failed", { error: error instanceof Error ? error.message : String(error) }));
+      const code = error instanceof Error ? error.message : String(error);
+      if (stop.signal.aborted) toast(t("share.cancelled"));
+      else if (code === "share-incomplete") toast.error(t("share.incomplete"));
+      else if (code === "share-too-big") toast.error(t("share.tooBig"));
+      else toast.error(t("share.failed", { error: code }));
     } finally {
       setProgress(null);
     }
@@ -214,6 +223,9 @@ function ShareBody({ target }: { target: ShareTarget }) {
               }
             />
             <p className="text-xs text-muted-foreground">{t("share.botHint", { bot: shareBot() })}</p>
+            <Button variant="outline" onClick={() => making.current?.abort()}>
+              {t("common.cancel")}
+            </Button>
           </div>
         ) : (
           <div className="grid gap-5">

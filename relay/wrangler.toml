@@ -18,9 +18,18 @@ id = "973a479885a044f1a2fe728d229aad34"
 name = "DROPS"
 class_name = "DropObject"
 
+# Share links (relay/src/shares.ts): one Durable Object per link.
+[[durable_objects.bindings]]
+name = "SHARES"
+class_name = "ShareObject"
+
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["DropObject"]
+
+[[migrations]]
+tag = "v2"
+new_sqlite_classes = ["ShareObject"]
 
 # Secrets (never in this file): BOT_TOKEN, WEBHOOK_SECRET, ADMIN_TOKEN
 #   npx wrangler secret put BOT_TOKEN

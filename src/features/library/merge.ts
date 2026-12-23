@@ -100,8 +100,9 @@ export function newerShares(local: readonly ShareEntry[], remote: readonly Share
 }
 
 /**
- * Guest folders from another device: new ones, new guests, and closings and
- * revoked links (those only ever happen, never undo).
+ * Guest folders from another device: new ones, new guests, longer links and
+ * more space, revoked links (never undone), and closing or opening again
+ * (the later one counts).
  */
 export function newerDrops(local: readonly DropEntry[], remote: readonly DropEntry[]): DropEntry[] {
   const mine = new Map(local.map((d) => [d.id, d]));
@@ -110,21 +111,24 @@ export function newerDrops(local: readonly DropEntry[], remote: readonly DropEnt
     if (!here) return [d];
     const guests = links(here.guests, d.guests);
     const views = links(here.views ?? [], d.views ?? []);
-    const closedAt = here.closedAt ?? d.closedAt;
-    if (!guests && !views && closedAt === here.closedAt) return [];
+    const closedAt = Math.max(here.closedAt ?? 0, d.closedAt ?? 0);
+    const reopenedAt = Math.max(here.reopenedAt ?? 0, d.reopenedAt ?? 0);
+    if (!guests && !views && closedAt === (here.closedAt ?? 0) && reopenedAt === (here.reopenedAt ?? 0))
+      return [];
     return [
       {
         ...here,
         ...(guests ? { guests } : {}),
         ...(views ? { views } : {}),
         ...(closedAt ? { closedAt } : {}),
+        ...(reopenedAt ? { reopenedAt } : {}),
       },
     ];
   });
 }
 
-/** A folder's links with another device's added and its stops taken over; null when nothing changes. */
-function links<T extends { id: string; revokedAt?: number }>(
+/** A folder's links with another device's added, its stops, and more time or space; null when nothing changes. */
+function links<T extends { id: string; expiresAt: number; quota?: number; revokedAt?: number }>(
   here: readonly T[],
   there: readonly T[],
 ): T[] | null {
@@ -132,9 +136,21 @@ function links<T extends { id: string; revokedAt?: number }>(
   let changed = false;
   for (const l of there) {
     const had = all.get(l.id);
-    if (!had) all.set(l.id, l);
-    else if (l.revokedAt && !had.revokedAt) all.set(l.id, { ...had, revokedAt: l.revokedAt });
-    else continue;
+    if (!had) {
+      all.set(l.id, l);
+      changed = true;
+      continue;
+    }
+    const revoked = l.revokedAt !== undefined && had.revokedAt === undefined;
+    const longer = l.expiresAt > had.expiresAt;
+    const larger = (l.quota ?? 0) > (had.quota ?? 0);
+    if (!revoked && !longer && !larger) continue;
+    all.set(l.id, {
+      ...had,
+      ...(revoked ? { revokedAt: l.revokedAt } : {}),
+      ...(longer ? { expiresAt: l.expiresAt } : {}),
+      ...(larger ? { quota: l.quota } : {}),
+    });
     changed = true;
   }
   return changed ? [...all.values()] : null;

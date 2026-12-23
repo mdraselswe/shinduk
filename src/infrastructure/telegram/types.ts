@@ -161,6 +161,8 @@ export interface TelegramGateway {
   createForumGroup(title: string, description: string): Promise<number>;
   /** A private group for a guest folder (docs/adr/0014), with `bot` (a username) as admin. Returns its Bot API chat id. */
   createGuestGroup(title: string, description: string, bot: string): Promise<number>;
+  /** Deletes a group made by this account, for everyone. */
+  deleteGroup(chatId: number): Promise<void>;
   createTopic(chatId: number, title: string, icon?: number): Promise<number>;
   listTopics(chatId: number): Promise<TgTopic[]>;
   /** Gives a forum topic a new title (the library group's folder topics). */
@@ -185,9 +187,9 @@ export interface TelegramGateway {
     toChatId: number;
     topicId: number | null;
   }): Promise<(TgDocument | null)[]>;
-  /** Newest first. `offsetId` = last message id of the previous page (0 for the first page). */
+  /** Newest first. `offsetId` = last message id of the previous page (0 for the first page). `chatId` may be a username. */
   searchDocuments(params: {
-    chatId: number;
+    chatId: number | string;
     topicId?: number;
     filter?: MediaFilter;
     query?: string;

@@ -20,8 +20,9 @@ import {
   type ViewBundle,
   type Welcome,
 } from "../drop-link";
-import { fetchFile, fetchThumb, sendFiles, type Outgoing, type SendProgress } from "../drop-transfer";
+import { fetchFile, fetchThumb, openFile } from "../drop-transfer";
 import { DropBrowser, type BrowserFile, type BrowserFolder } from "./drop-browser";
+import { useSending } from "./use-sending";
 
 /** What opened: an upload link (with its limits) or a public view link. */
 type Visit = GuestMe | ViewMe;
@@ -29,13 +30,16 @@ type Visit = GuestMe | ViewMe;
 type State =
   | { kind: "loading" }
   | { kind: "problem"; problem: "invalid" | "closed" | "failed" }
-  | { kind: "password"; wrong: boolean }
+  /** `wait`: too many wrong ones, minutes until the next try. */
+  | { kind: "password"; wrong: boolean; wait?: number }
   | { kind: "open"; me: Visit; welcome: Welcome };
 
 interface Listing {
   files: BrowserFile[];
   remote: ReadonlyMap<string, RemoteFile>;
   folders: (BrowserFolder & { id: string })[];
+  /** Files this link has no key for (yet). */
+  locked: number;
 }
 
 /** The key that opens a sender's files; null when this link has none for them. */
@@ -65,7 +69,7 @@ export function GuestPage() {
   const [files, setFiles] = useState<BrowserFile[]>([]);
   const [remote, setRemote] = useState<ReadonlyMap<string, RemoteFile>>(new Map());
   const [folders, setFolders] = useState<Listing["folders"]>([]);
-  const [sending, setSending] = useState<SendProgress | null>(null);
+  const [locked, setLocked] = useState(0);
   const [link] = useState(() =>
     typeof window === "undefined" ? null : parseGuestFragment(window.location.hash),
   );
@@ -84,10 +88,14 @@ export function GuestPage() {
   const readListing = async (a: DropApi, keyFor: KeyOf): Promise<Listing> => {
     const listing = await a.files();
     const out: BrowserFile[] = [];
+    let shut = 0;
     for (const f of listing.files) {
       const k = keyFor(f.guestId);
       const meta = k ? await openMeta(f.meta, k).catch(() => null) : null;
-      if (!k || !meta) continue;
+      if (!k || !meta) {
+        shut += 1;
+        continue;
+      }
       out.push({
         id: f.id,
         name: meta.n,
@@ -112,12 +120,14 @@ export function GuestPage() {
       files: out.sort((x, y) => y.createdAt - x.createdAt),
       remote: new Map(listing.files.map((f) => [f.id, f])),
       folders: paths,
+      locked: shut,
     };
   };
   const showListing = (listing: Listing) => {
     setRemote(listing.remote);
     setFiles(listing.files);
     setFolders(listing.folders);
+    setLocked(listing.locked);
   };
   const refresh = (a: DropApi, keyFor: KeyOf) => readListing(a, keyFor).then(showListing);
 
@@ -149,6 +159,8 @@ export function GuestPage() {
     } catch (error) {
       if (error instanceof DropError && error.code === "password")
         return { kind: "password", wrong: given !== undefined };
+      if (error instanceof DropError && error.code === "password_wait")
+        return { kind: "password", wrong: false, wait: Math.max(1, Math.ceil((error.retry ?? 60) / 60)) };
       if (error instanceof DropError && (error.status === 403 || error.status === 404))
         return { kind: "problem", problem: "closed" };
       return { kind: "problem", problem: "failed" };
@@ -178,28 +190,24 @@ export function GuestPage() {
   // An upload link's own key; a public link never sends anything.
   const key = !viewLink && link && keyOf ? keyOf.get(link.guestId) : null;
 
-  const onSend = (chosen: Outgoing[]) => {
-    if (!a || !key) return;
-    setSending({ done: 0, total: 1, files: chosen.length, sent: 0 });
-    void sendFiles(a, key, chosen, setSending)
-      .then((n) => toast.success(t("drops.sent", { count: n })))
-      .catch((error: unknown) =>
-        toast.error(
-          error instanceof DropError && error.code === "quota" ? t("drops.quota") : t("drops.sendFailed"),
-        ),
-      )
-      .finally(() => {
-        setSending(null);
-        // Opens again: the list and the space used both changed.
-        void open(pass);
-      });
-  };
+  const upload = useSending({
+    target: () => Promise.resolve(a && key ? { api: a, key } : null),
+    there: files,
+    // Opens again: the list and the space used both changed. Not when that fails: the rest is still to send.
+    onEnd: () => void load(pass).then((opened) => opened.kind === "open" && show(opened)),
+  });
 
   const loadFile = async (file: BrowserFile, signal?: AbortSignal) => {
     const found = remote.get(file.id);
     const k = keyOf?.get(file.who);
     if (!a || !found || !k) throw new Error("missing");
     return fetchFile(a, found, k, file.type, signal);
+  };
+  const openStream = (file: BrowserFile) => {
+    const found = remote.get(file.id);
+    const k = keyOf?.get(file.who);
+    if (!a || !found || !k) throw new Error("missing");
+    return openFile(a, found, k);
   };
   const afterDelete = () => {
     if (a && keyOf) return refresh(a, keyOf.get);
@@ -248,6 +256,11 @@ export function GuestPage() {
               {t("guest.wrongPassword")}
             </p>
           ) : null}
+          {state.wait ? (
+            <p role="alert" className="text-sm text-destructive">
+              {t("guest.waitPassword", { count: state.wait })}
+            </p>
+          ) : null}
           <Button type="submit" disabled={!password}>
             {t("guest.open")}
           </Button>
@@ -287,11 +300,16 @@ export function GuestPage() {
           files={files}
           folders={folders}
           zipName={welcome.folder}
-          sending={sending}
+          sending={upload.sending}
+          left={upload.left}
+          onStop={upload.stop}
+          onResend={upload.resend}
+          onGiveUp={upload.giveUp}
           load={loadFile}
+          open={openStream}
           {...(key
             ? {
-                onSend,
+                onSend: upload.send,
                 confirmDelete: true,
                 onNewFolder: async (path: string) => {
                   await a.addFolder(newId(), await encryptJson(path, key));
@@ -318,7 +336,12 @@ export function GuestPage() {
             : {})}
         />
       ) : null}
-      {key && files.length === 0 && !sending ? (
+      {locked > 0 ? (
+        <p role="status" className="text-[0.8125rem] text-muted-foreground md:text-xs">
+          {t("guest.locked", { count: locked })}
+        </p>
+      ) : null}
+      {key && files.length === 0 && !upload.sending ? (
         <p className="flex items-center gap-2 text-[0.8125rem] text-muted-foreground md:text-xs">
           <Inbox aria-hidden="true" className="size-4" />
           {t("guest.hint")}

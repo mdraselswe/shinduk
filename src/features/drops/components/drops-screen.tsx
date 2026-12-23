@@ -4,10 +4,12 @@ import {
   ArrowLeft,
   Copy,
   FolderInput,
+  FolderLock,
   Globe,
   Link2,
   Link2Off,
   Loader2,
+  TimerReset,
   Plus,
   UserMinus,
   UserPlus,
@@ -29,32 +31,45 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Segmented } from "@/components/ui/segmented";
-import { formatBytes, mimeOf, useLive, type DropEntry, type DropViewEntry } from "@/features/library";
+import {
+  formatBytes,
+  mimeOf,
+  useLive,
+  type DropEntry,
+  type DropGuestEntry,
+  type DropViewEntry,
+} from "@/features/library";
 import { ensureDeviceSource, queuePicked, uploadEngine } from "@/features/uploader";
 import { useFormatter, useT } from "@/i18n/client";
 import { encryptJson } from "@/lib/crypto";
 import { cleanPath, dropKey, joinPath, newId, OWNER_GUEST } from "../drop-link";
-import { fetchFile, fetchThumb, sendFiles, type Outgoing, type SendProgress } from "../drop-transfer";
+import { fetchFile, fetchThumb, openFile } from "../drop-transfer";
 import { useNow } from "@/hooks/use-relative-time";
 import {
   addGuest,
   addView,
   closeDrop,
   createDrop,
+  DAY,
+  extendGuest,
   GUEST_DAYS,
   GUEST_QUOTAS_GB,
+  isClosed,
   linkOf,
   listDrops,
   ownerApi,
   ownerFiles,
+  reopenDrop,
   revokeGuest,
   revokeView,
+  shareNewKey,
   viewLinkOf,
   type DropFolderItem,
   type DropItem,
   type NewView,
 } from "../drops-owner";
 import { DropBrowser, type BrowserFile } from "./drop-browser";
+import { useSending } from "./use-sending";
 
 const message = (t: ReturnType<typeof useT>, error: unknown) =>
   t("common.error", { error: error instanceof Error ? error.message : String(error) });
@@ -113,13 +128,19 @@ export function DropsScreen() {
                   onClick={() => setOpenId(drop.id)}
                   className="flex min-h-16 w-full items-center gap-3 px-4 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 >
-                  <FolderInput aria-hidden="true" className="size-6 shrink-0 text-primary" />
+                  {isClosed(drop) ? (
+                    <FolderLock aria-hidden="true" className="size-6 shrink-0 text-muted-foreground" />
+                  ) : (
+                    <FolderInput aria-hidden="true" className="size-6 shrink-0 text-primary" />
+                  )}
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-[0.9375rem] font-semibold md:text-sm">
                       {drop.name}
                     </span>
                     <span className="block text-xs text-muted-foreground">
-                      {t("drops.people", { count: drop.guests.filter((g) => !g.revokedAt).length })}
+                      {isClosed(drop)
+                        ? t("drops.closed")
+                        : t("drops.people", { count: drop.guests.filter((g) => !g.revokedAt).length })}
                     </span>
                   </span>
                 </button>
@@ -211,8 +232,8 @@ function DropView({
   const [items, setItems] = useState<DropItem[]>([]);
   const [folders, setFolders] = useState<DropFolderItem[]>([]);
   const [loading, setLoading] = useState(true);
-  const [sending, setSending] = useState<SendProgress | null>(null);
   const [adding, setAdding] = useState(startAdding);
+  const [extending, setExtending] = useState<DropGuestEntry | null>(null);
   const [link, setLink] = useState<string | null>(null);
   const [publicLink, setPublicLink] = useState<string | null>(null);
   const [closing, setClosing] = useState(false);
@@ -220,6 +241,7 @@ function DropView({
   const confirm = useConfirm();
   const now = useNow();
   const api = ownerApi(drop);
+  const closed = isClosed(drop);
 
   const show = (listing: Awaited<ReturnType<typeof ownerFiles>>) => {
     setItems(listing.items.sort((a, b) => b.remote.createdAt - a.remote.createdAt));
@@ -244,6 +266,11 @@ function DropView({
       live = false;
     };
   }, [drop.id]);
+  // A public link that has not heard of someone's key yet is told now.
+  const tellViews = useEffectEvent(() => shareNewKey(drop));
+  useEffect(() => {
+    void tellViews();
+  }, [drop.id]);
 
   const byId = new Map(items.map((i) => [i.remote.id, i]));
   const files: BrowserFile[] = items.map((i) => ({
@@ -260,17 +287,11 @@ function DropView({
     thumb: i.remote.hasThumb ? () => fetchThumb(api, i.remote.id, i.key) : null,
   }));
 
-  const onSend = (chosen: Outgoing[]) => {
-    setSending({ done: 0, total: 1, files: chosen.length, sent: 0 });
-    void dropKey(drop.ownerKey)
-      .then((key) => sendFiles(api, key, chosen, setSending))
-      .then((n) => toast.success(t("drops.sent", { count: n })))
-      .catch((error: unknown) => toast.error(message(t, error)))
-      .finally(() => {
-        setSending(null);
-        void refresh();
-      });
-  };
+  const upload = useSending({
+    target: async () => ({ api, key: await dropKey(drop.ownerKey) }),
+    there: files.filter((f) => f.who === OWNER_GUEST && !f.trashed),
+    onEnd: () => void refresh(),
+  });
 
   const copy = async (chosen: BrowserFile[]) => {
     const id = toast.loading(t("drops.copying", { count: chosen.length }));
@@ -311,6 +332,11 @@ function DropView({
     if (!item) throw new Error("missing");
     return fetchFile(api, item.remote, item.key, file.type, signal);
   };
+  const open = (file: BrowserFile) => {
+    const item = byId.get(file.id);
+    if (!item) throw new Error("missing");
+    return openFile(api, item.remote, item.key);
+  };
   const act = (work: Promise<unknown>) =>
     void work.catch((error: unknown) => toast.error(message(t, error))).finally(() => void refresh());
 
@@ -340,7 +366,24 @@ function DropView({
       }
     >
       <div className="grid gap-6">
-        <section aria-labelledby="drop-people" className="grid gap-3">
+        {closed ? (
+          <section className="flex flex-wrap items-center gap-3 rounded-(--card-radius) bg-card p-4 shadow-(--shadow-card)">
+            <p className="me-auto max-w-xl text-[0.9375rem] text-pretty text-muted-foreground md:text-sm">
+              {t("drops.closedBody")}
+            </p>
+            <Button
+              variant="outline"
+              onClick={() =>
+                void reopenDrop(drop)
+                  .then(() => toast.success(t("drops.reopened")))
+                  .catch((error: unknown) => toast.error(message(t, error)))
+              }
+            >
+              {t("drops.reopen")}
+            </Button>
+          </section>
+        ) : null}
+        <section aria-labelledby="drop-people" className="grid gap-3" hidden={closed}>
           <div className="flex items-center gap-2">
             <h2 id="drop-people" className="text-lg font-bold">
               {t("drops.peopleTitle")}
@@ -390,6 +433,14 @@ function DropView({
                   <Button
                     variant="ghost"
                     size="icon-sm"
+                    aria-label={t("drops.extend", { name: g.label })}
+                    onClick={() => setExtending(g)}
+                  >
+                    <TimerReset aria-hidden="true" />
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
                     aria-label={t("drops.revoke", { name: g.label })}
                     onClick={() =>
                       confirm.ask({
@@ -426,9 +477,14 @@ function DropView({
               folders={folders.map((f) => ({ path: f.path, who: f.remote.guestId }))}
               people={people}
               zipName={drop.name}
-              sending={sending}
+              sending={upload.sending}
+              left={upload.left}
+              onStop={upload.stop}
+              onResend={upload.resend}
+              onGiveUp={upload.giveUp}
               load={load}
-              onSend={onSend}
+              open={open}
+              {...(closed ? {} : { onSend: upload.send })}
               trash
               onCopy={(chosen) => void copy(chosen)}
               onNewFolder={async (path) => {
@@ -454,7 +510,11 @@ function DropView({
           )}
         </section>
 
-        <section aria-labelledby="drop-public" className="grid gap-3 border-t border-border pt-4">
+        <section
+          aria-labelledby="drop-public"
+          className="grid gap-3 border-t border-border pt-4"
+          hidden={closed}
+        >
           <div className="flex flex-wrap items-center gap-2">
             <h2 id="drop-public" className="text-lg font-bold">
               {t("drops.public")}
@@ -521,7 +581,7 @@ function DropView({
           ) : null}
         </section>
 
-        <section className="grid justify-items-start gap-2 border-t border-border pt-4">
+        <section className="grid justify-items-start gap-2 border-t border-border pt-4" hidden={closed}>
           <Button variant="ghost" className="text-destructive" onClick={() => setClosing(true)}>
             {t("drops.close")}
           </Button>
@@ -538,6 +598,7 @@ function DropView({
         }}
       />
       {confirm.dialog}
+      {extending ? <ExtendDialog drop={drop} guest={extending} onClose={() => setExtending(null)} /> : null}
       {publishing ? (
         <PublicDialog
           drop={drop}
@@ -709,6 +770,80 @@ function AddPersonDialog({
           <Button type="submit" form="add-person" disabled={busy || !label.trim()} aria-busy={busy}>
             {busy ? <Loader2 aria-hidden="true" className="animate-spin" /> : null}
             {t("drops.makeLink")}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+/** More days from today, or more space, for a link that is already out. */
+function ExtendDialog({
+  drop,
+  guest,
+  onClose,
+}: {
+  drop: DropEntry;
+  guest: DropGuestEntry;
+  onClose: () => void;
+}) {
+  const t = useT();
+  const fmt = useFormatter();
+  const [days, setDays] = useState<string>(String(GUEST_DAYS[1]));
+  const [quota, setQuota] = useState<string>(String(guest.quota));
+  const [busy, setBusy] = useState(false);
+  const GB = 1024 ** 3;
+  // Its space now, and the usual sizes above it: less would lock out what is there.
+  const spaces = [...new Set([guest.quota, ...GUEST_QUOTAS_GB.map((g) => g * GB)])].filter(
+    (q) => q >= guest.quota,
+  );
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    try {
+      const expiresAt = Math.max(guest.expiresAt, Date.now() + Number(days) * DAY);
+      await extendGuest(drop, guest.id, { expiresAt, quota: Number(quota) });
+      toast.success(t("drops.extended", { name: guest.label, date: fmt.date(expiresAt) }));
+      onClose();
+    } catch (error) {
+      toast.error(message(t, error));
+      setBusy(false);
+    }
+  };
+  return (
+    <Dialog open onOpenChange={(open) => !open && !busy && onClose()}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>{t("drops.extend", { name: guest.label })}</DialogTitle>
+          <DialogDescription>{t("drops.extendBody")}</DialogDescription>
+        </DialogHeader>
+        <form id="extend-guest" onSubmit={(e) => void submit(e)} className="grid gap-4">
+          <div className="grid gap-2">
+            <span className="text-sm font-medium">{t("drops.extendFor")}</span>
+            <Segmented
+              label={t("drops.extendFor")}
+              value={days}
+              onChange={setDays}
+              options={GUEST_DAYS.map((d) => ({ value: String(d), label: t("drops.days", { count: d }) }))}
+            />
+          </div>
+          <div className="grid gap-2">
+            <span className="text-sm font-medium">{t("drops.space")}</span>
+            <Segmented
+              label={t("drops.space")}
+              value={quota}
+              onChange={setQuota}
+              options={spaces.map((q) => ({ value: String(q), label: formatBytes(q) }))}
+            />
+          </div>
+        </form>
+        <DialogFooter>
+          <Button variant="outline" onClick={onClose} disabled={busy}>
+            {t("common.cancel")}
+          </Button>
+          <Button type="submit" form="extend-guest" disabled={busy} aria-busy={busy}>
+            {busy ? <Loader2 aria-hidden="true" className="animate-spin" /> : null}
+            {t("drops.extendDo")}
           </Button>
         </DialogFooter>
       </DialogContent>

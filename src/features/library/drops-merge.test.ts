@@ -45,6 +45,16 @@ describe("newerDrops", () => {
     expect(newerDrops(a ? [a] : [], there)).toEqual([]);
   });
 
+  it("takes a longer link, more space and an opening again from another device", () => {
+    const here = [drop("a", [guest("g1")], { closedAt: 5 })];
+    const there = [drop("a", [guest("g1", { expiresAt: 20, quota: 3 })], { closedAt: 5, reopenedAt: 8 })];
+    const [a] = newerDrops(here, there);
+    expect(a?.guests[0]).toMatchObject({ expiresAt: 20, quota: 3 });
+    expect(a).toMatchObject({ closedAt: 5, reopenedAt: 8 });
+    // The older copy changes nothing back.
+    expect(newerDrops(a ? [a] : [], here)).toEqual([]);
+  });
+
   it("takes public links and their stops from another device", () => {
     const view = { id: "v1", token: "t", key: "k", expiresAt: 10, hasPassword: false, createdAt: 1 };
     const here = [drop("a", [], { views: [view] })];

@@ -12,6 +12,7 @@ import { useFormatter, useT } from "@/i18n/client";
 import { decryptJson, decryptStream } from "@/lib/crypto";
 import { downloadPieces, fetchShare, startDownload, type PublicShare } from "../create-share";
 import { parseShareFragment, shareContentKey, type ShareManifest, type ShareSecret } from "../link";
+import { forgetTicket, keepTicket, keptTicket } from "../ticket";
 
 type Problem = "invalid" | "notFound" | "notReady" | "limit" | "failed";
 
@@ -19,7 +20,15 @@ type State =
   | { kind: "loading" }
   | { kind: "problem"; problem: Problem }
   | { kind: "password"; secret: ShareSecret; share: PublicShare; wrong: boolean }
-  | { kind: "ready"; secret: ShareSecret; share: PublicShare; manifest: ShareManifest; key: CryptoKey }
+  | {
+      kind: "ready";
+      secret: ShareSecret;
+      share: PublicShare;
+      manifest: ShareManifest;
+      key: CryptoKey;
+      /** The last try stopped in the middle. */
+      failed?: boolean;
+    }
   | { kind: "downloading"; manifest: ShareManifest; received: number; total: number }
   | { kind: "done"; manifest: ShareManifest };
 
@@ -53,7 +62,9 @@ export function ShareDownload() {
         const share = await fetchShare(secret.id);
         if (!live) return;
         if (!share.ready) return setState({ kind: "problem", problem: "notReady" });
-        if (share.downloadsLeft === 0) return setState({ kind: "problem", problem: "limit" });
+        // Used up by a download that this browser started and did not finish: it may go on.
+        if (share.downloadsLeft === 0 && !keptTicket(secret.id))
+          return setState({ kind: "problem", problem: "limit" });
         if (share.hasPassword) return setState({ kind: "password", secret, share, wrong: false });
         const key = await shareContentKey(secret);
         const manifest = await decryptJson<ShareManifest>(share.manifest, key);
@@ -95,10 +106,11 @@ export function ShareDownload() {
       }
     }
     try {
-      const { ticket, pieces } = await startDownload(secret.id);
+      const ticket = keptTicket(secret.id) ?? (await startDownload(secret.id));
+      keepTicket(secret.id, ticket);
       let received = 0;
       setState({ kind: "downloading", manifest, received: 0, total: manifest.size });
-      const plain = downloadPieces(secret.id, ticket, pieces, () => undefined)
+      const plain = downloadPieces(secret.id, ticket)
         .pipeThrough(decryptStream(key))
         .pipeThrough(
           new TransformStream<Uint8Array, Uint8Array>({
@@ -122,9 +134,13 @@ export function ShareDownload() {
         a.click();
         setTimeout(() => URL.revokeObjectURL(url), 60_000);
       }
+      forgetTicket(secret.id);
       setState({ kind: "done", manifest });
     } catch (error) {
-      setState({ kind: "problem", problem: problemOf(error) });
+      // The ticket ran out: the next try asks for a new one.
+      if (error instanceof Error && error.message === "ticket") forgetTicket(secret.id);
+      const problem = problemOf(error);
+      setState(problem === "failed" ? { ...state, failed: true } : { kind: "problem", problem });
     }
   };
 
@@ -186,6 +202,11 @@ export function ShareDownload() {
               <p className="font-medium break-words">{state.manifest.name}</p>
               <p className="text-sm text-muted-foreground">{formatBytes(state.manifest.size)}</p>
             </div>
+            {state.failed ? (
+              <p role="alert" className="text-sm text-destructive">
+                {t("dl.failedKeep")}
+              </p>
+            ) : null}
             <Button size="lg" onClick={() => void download()}>
               <Download aria-hidden="true" />
               {t("dl.download")}

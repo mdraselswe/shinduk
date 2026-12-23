@@ -8,10 +8,13 @@
  *    The Worker never sees a key, a file name or a plaintext byte.
  * 2. Beta invites. Invite codes are checked and counted here.
  *
- * Storage: one KV namespace. Every record expires by itself (KV TTL). Each
- * piece's file id has its own key, because KV is eventually consistent and a
- * read-modify-write of one record per share would lose pieces.
+ * Storage: each share is a Durable Object of its own (relay/src/shares.ts) and
+ * ends by itself; invites are in one KV namespace. Shares made before
+ * 2026-12-24 are still in KV, where each expires within 30 days: the code for
+ * them ("older shares" below) can go after 2027-01-31.
  */
+
+import { UNKNOWN, type CreateShareBody } from "./shares";
 
 /** The part of Cloudflare's KV binding we use (kept local so the Worker needs no type package). */
 export interface KV {
@@ -31,6 +34,8 @@ export interface Env {
   KV: KV;
   /** Guest upload folders (relay/src/drops.ts); missing until it is deployed. */
   DROPS?: DropNamespace;
+  /** Share links (relay/src/shares.ts); missing: they are kept in KV as before. */
+  SHARES?: DropNamespace;
   BOT_TOKEN: string;
   WEBHOOK_SECRET: string;
   ADMIN_TOKEN: string;
@@ -192,17 +197,6 @@ async function botCall<T>(env: Env, method: string, body: unknown): Promise<T | 
 
 // ── share API ────────────────────────────────────────────────────────────────
 
-interface CreateShareBody {
-  id: string;
-  ownerTgId: number;
-  ownerSecret: string;
-  manifest: string;
-  pieces: number;
-  expiresInDays: number;
-  maxDownloads: number | null;
-  hasPassword: boolean;
-}
-
 function validCreate(body: unknown): body is CreateShareBody {
   if (typeof body !== "object" || body === null) return false;
   const b = body as Record<string, unknown>;
@@ -228,6 +222,21 @@ function validCreate(body: unknown): body is CreateShareBody {
   );
 }
 
+/** Asks the share's own Durable Object; null when it has none (an older share, or no binding). */
+async function inShare(env: Env, id: string, path: string, init: RequestInit = {}): Promise<Response | null> {
+  if (!env.SHARES) return null;
+  const res = await env.SHARES.get(env.SHARES.idFromName(id)).fetch(
+    new Request(`https://share/${path}`, init),
+  );
+  return res.headers.has(UNKNOWN) ? null : res;
+}
+
+function withHeaders(res: Response, h: Record<string, string>): Response {
+  const out = new Response(res.body, res);
+  for (const [name, value] of Object.entries(h)) out.headers.set(name, value);
+  return out;
+}
+
 /** Only beta members (a redeemed invite code) may create shares. */
 async function hasInvite(env: Env, request: Request): Promise<boolean> {
   const code = (request.headers.get("X-Invite") ?? "").trim().toUpperCase();
@@ -240,6 +249,11 @@ async function createShare(env: Env, request: Request, h: Record<string, string>
   if (!(await hasInvite(env, request))) return json({ error: "invite" }, 403, h);
   const body = await readBody<unknown>(request);
   if (!validCreate(body)) return json({ error: "invalid" }, 400, h);
+  const made = await inShare(env, body.id, "create", {
+    method: "POST",
+    body: JSON.stringify(body),
+  });
+  if (made) return withHeaders(made, h);
   if (await env.KV.get(shareKey(body.id))) return json({ error: "exists" }, 409, h);
   const now = Date.now();
   const record: ShareRecord = {
@@ -333,8 +347,15 @@ async function webhook(env: Env, request: Request): Promise<Response> {
 
   const match = msg.document && msg.caption ? SHARE_CAPTION.exec(msg.caption.trim()) : null;
   if (match?.[1] && match[2] && msg.document) {
-    const record = await readShare(env, match[1]);
     const index = Number(match[2]);
+    const told = await inShare(env, match[1], "received", {
+      method: "POST",
+      body: JSON.stringify({ from: msg.from.id, n: index, fileId: msg.document.file_id }),
+    });
+    // Not written down: Telegram sends the message again.
+    if (told && told.status >= 500) return new Response("again", { status: 500 });
+    if (told) return new Response("ok");
+    const record = await readShare(env, match[1]);
     if (record && record.ownerTgId === msg.from.id && index < record.pieces) {
       await env.KV.put(pieceKey(record.id, index), msg.document.file_id, { expirationTtl: ttlFor(record) });
     }
@@ -504,10 +525,7 @@ async function toDrop(
   if (!env.DROPS) return json({ error: "not_found" }, 404, h);
   if (path === `/api/drops/${id}` && request.method === "POST" && !(await hasInvite(env, request)))
     return json({ error: "invite" }, 403, h);
-  const res = await env.DROPS.get(env.DROPS.idFromName(id)).fetch(request);
-  const out = new Response(res.body, res);
-  for (const [name, value] of Object.entries(h)) out.headers.set(name, value);
-  return out;
+  return withHeaders(await env.DROPS.get(env.DROPS.idFromName(id)).fetch(request), h);
 }
 
 // ── router ───────────────────────────────────────────────────────────────────
@@ -536,6 +554,26 @@ const worker = {
       const share = /^\/api\/shares\/([A-Za-z0-9_-]{22})(?:\/(start|piece\/(\d{1,4})))?$/.exec(path);
       if (share?.[1]) {
         const id = share[1];
+        const asked =
+          !share[2] && request.method === "GET"
+            ? inShare(env, id, "")
+            : !share[2] && request.method === "DELETE"
+              ? inShare(env, id, "remove", {
+                  method: "POST",
+                  headers: { "X-Owner-Secret": request.headers.get("X-Owner-Secret") ?? "" },
+                })
+              : share[2] === "start" && request.method === "POST"
+                ? inShare(env, id, "start", { method: "POST" })
+                : share[3] !== undefined && request.method === "GET"
+                  ? inShare(env, id, `piece/${share[3]}`, {
+                      headers: {
+                        "X-Ticket": request.headers.get("X-Ticket") ?? url.searchParams.get("t") ?? "",
+                      },
+                    })
+                  : null;
+        const answer = await asked;
+        if (answer) return withHeaders(answer, h);
+        // Older shares, still in KV.
         if (!share[2] && request.method === "GET") {
           const record = await readShare(env, id);
           return record
@@ -556,3 +594,4 @@ const worker = {
 
 export default worker;
 export { DropObject } from "./drops";
+export { ShareObject } from "./shares";

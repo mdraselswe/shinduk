@@ -9,12 +9,13 @@ What it does:
 - `POST /api/shares` — a signed-in Shinduk user (with a beta invite) registers a share.
 - The user's browser sends the encrypted pieces to the bot (`@shinduk_cloud_bot`) with
   the caption `shk-share:<id>:<n>`; Telegram calls `POST /tg/webhook` and the Worker
-  keeps each piece's bot file id in KV (`piece:<id>:<n>`).
+  keeps each piece's bot file id in the share's own Durable Object (`src/shares.ts`,
+  `SHARES` binding). Shares made before 2026-12-24 are in KV until they expire.
 - `GET /api/shares/<id>`, `POST …/start`, `GET …/piece/<n>` — the public `/s/` page
   downloads the pieces (≤ 19 MB each, the Bot API limit) and decrypts them in the browser.
 - `POST`/`GET /api/invites`, `PATCH`/`DELETE /api/invites/<code>` (admin) and `POST /api/invites/redeem` — the invite-only beta.
 
-Everything expires on its own (KV TTL = the link's expiry).
+Everything expires on its own (an alarm at the link's end; KV TTL for older shares).
 
 ## Deploy (once)
 
@@ -65,7 +66,7 @@ stays in that browser's localStorage and is forgotten on sign-out. The section u
 
 ## Guest folders
 
-`src/drops.ts` keeps guest upload folders (docs/adr/0014), one Durable Object per folder (`DROPS` binding, SQLite-backed class `DropObject`, on the free plan). `wrangler deploy` creates it from the `[[migrations]]` block in `wrangler.toml`; nothing else to set up. Making a folder needs an invite, and the bot must already be an admin of the folder's group. Each folder wakes itself (an alarm) to empty its 30-day Trash and to drop pieces no file took. `X-View` requests are public view links: read only, and only the files the link lists.
+`src/drops.ts` keeps guest upload folders (docs/adr/0014), one Durable Object per folder (`DROPS` binding, SQLite-backed class `DropObject`, on the free plan). `wrangler deploy` creates it from the `[[migrations]]` block in `wrangler.toml`; nothing else to set up. Making a folder needs an invite, and the bot must already be an admin of the folder's group. Each folder wakes itself (an alarm) to empty its 30-day Trash, to drop pieces no file took and to try again what Telegram did not delete. A closed folder answers its owner only, who can open it again (`POST …/reopen`). A wrong link password makes the next tries wait longer (429 `password_wait`). `X-View` requests are public view links: read only, and only the files the link lists.
 
 ## Local development
 

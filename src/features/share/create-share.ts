@@ -2,6 +2,7 @@
 
 import { publicEnv } from "@/config/env";
 import { fileStream, zipItems, zipSize, zipStream } from "@/features/files";
+import { waitToRetry } from "@/lib/retry";
 import {
   getMeta,
   libraryDb,
@@ -13,6 +14,8 @@ import {
 } from "@/features/library";
 import { telegram } from "@/infrastructure/telegram";
 import { encryptBlob, encryptedSize, encryptJson, randomBytes, toBase64Url } from "@/lib/crypto";
+import { BOT_STARTED, shareBot } from "./bot";
+import { cleanShareChat } from "./clean-bot-chat";
 import {
   newShareSecret,
   pieceCount,
@@ -22,6 +25,8 @@ import {
   type ExpiryDays,
   type ShareManifest,
 } from "./link";
+import { pieceStream } from "./pieces";
+import type { Ticket } from "./ticket";
 
 /**
  * Makes an encrypted share link (ADR 0008): encrypt in the browser, send the
@@ -30,7 +35,10 @@ import {
  */
 
 export const relayUrl = () => publicEnv.NEXT_PUBLIC_RELAY_URL?.replace(/\/$/, "") ?? null;
-export const shareBot = () => publicEnv.NEXT_PUBLIC_SHARE_BOT;
+/** The relay's limit for one link (about 37 GB). */
+const MAX_PIECES = 2000;
+/** The relay heard of no new piece for this long: it will not. */
+const NO_NEWS_MS = 2 * 60_000;
 
 export interface ShareOptions {
   expiresInDays: ExpiryDays;
@@ -41,8 +49,6 @@ export interface ShareOptions {
 export type ShareProgress =
   | { phase: "encrypting"; done: number; total: number }
   | { phase: "confirming"; received: number; total: number };
-
-const BOT_STARTED = "shareBotStarted";
 
 async function relay<T>(path: string, init: RequestInit = {}): Promise<T> {
   const base = relayUrl();
@@ -111,6 +117,31 @@ function shareContent(
   };
 }
 
+/** Waits until the relay has seen every piece. Throws when they stop coming: that link would never open. */
+async function untilReady(
+  id: string,
+  total: number,
+  onProgress: (p: ShareProgress) => void,
+  signal?: AbortSignal,
+): Promise<void> {
+  let most = -1;
+  let news = Date.now();
+  for (;;) {
+    signal?.throwIfAborted();
+    const info = await relay<{ received: number; ready: boolean }>(`/api/shares/${id}`).catch(() => null);
+    if (info) {
+      onProgress({ phase: "confirming", received: info.received, total });
+      if (info.ready) return;
+      if (info.received > most) {
+        most = info.received;
+        news = Date.now();
+      }
+    }
+    if (Date.now() - news > NO_NEWS_MS) throw new Error("share-incomplete");
+    await waitToRetry(1, signal);
+  }
+}
+
 export async function createShare(
   entries: readonly FileEntry[],
   names: readonly string[],
@@ -128,6 +159,7 @@ export async function createShare(
   const key = await shareContentKey(secret, options.password || undefined);
   const cipherSize = encryptedSize(content.size);
   const count = pieceCount(cipherSize);
+  if (count > MAX_PIECES) throw new Error("share-too-big");
   const manifest: ShareManifest = {
     name: displayName,
     size: content.size,
@@ -159,33 +191,46 @@ export async function createShare(
     await libraryDb().meta.put({ key: BOT_STARTED, value: true });
   }
 
-  // Plain bytes → SHK1 ciphertext → 19 MB pieces → the bot.
-  const plain = await new Response(content.stream()).blob();
-  const cipher = encryptBlob(plain, key);
-  let sent = 0;
-  let n = 0;
-  for await (const piece of pieces(cipher, SHARE_PIECE_SIZE)) {
-    signal?.throwIfAborted();
-    const base = sent;
-    await telegram().sendDocumentTo(bot, {
-      file: piece,
-      fileName: `${secret.id}.${String(n)}.shk`,
-      fileSize: piece.size,
-      mime: "application/octet-stream",
-      caption: `shk-share:${secret.id}:${String(n)}`,
-      onProgress: (done) => onProgress({ phase: "encrypting", done: base + done, total: cipherSize }),
-      ...(signal ? { signal } : {}),
-    });
-    sent += piece.size;
-    n += 1;
-  }
-
-  // The relay learns each piece from the bot's webhook; wait until it has them all.
-  for (let attempt = 0; attempt < 60; attempt += 1) {
-    const info = await relay<{ received: number; ready: boolean }>(`/api/shares/${secret.id}`);
-    onProgress({ phase: "confirming", received: info.received, total: count });
-    if (info.ready) break;
-    await new Promise((r) => setTimeout(r, 1500));
+  const messages: { chatId: number; messageId: number }[] = [];
+  try {
+    // Plain bytes → SHK1 ciphertext → 19 MB pieces → the bot.
+    const plain = await new Response(content.stream()).blob();
+    const cipher = encryptBlob(plain, key);
+    let sent = 0;
+    let n = 0;
+    for await (const piece of pieces(cipher, SHARE_PIECE_SIZE)) {
+      signal?.throwIfAborted();
+      const base = sent;
+      const message = await telegram().sendDocumentTo(bot, {
+        file: piece,
+        fileName: `${secret.id}.${String(n)}.shk`,
+        fileSize: piece.size,
+        mime: "application/octet-stream",
+        caption: `shk-share:${secret.id}:${String(n)}`,
+        onProgress: (done) => onProgress({ phase: "encrypting", done: base + done, total: cipherSize }),
+        ...(signal ? { signal } : {}),
+      });
+      messages.push({ chatId: message.chatId, messageId: message.messageId });
+      sent += piece.size;
+      n += 1;
+    }
+    // The relay learns each piece from the bot's webhook.
+    await untilReady(secret.id, count, onProgress, signal);
+  } catch (error) {
+    // Cancelled or failed: neither the link nor its pieces stay behind.
+    await relay(`/api/shares/${secret.id}`, {
+      method: "DELETE",
+      headers: { "X-Owner-Secret": ownerSecret },
+    }).catch(() => undefined);
+    const [first] = messages;
+    if (first)
+      await telegram()
+        .deleteMessages(
+          first.chatId,
+          messages.map((m) => m.messageId),
+        )
+        .catch(() => undefined);
+    throw error;
   }
 
   const share: ShareEntry = {
@@ -214,8 +259,10 @@ export async function revokeShare(share: ShareEntry): Promise<void> {
   }).catch((error: unknown) => {
     if (!(error instanceof Error && error.message === "not_found")) throw error;
   });
-  await libraryDb().shares.update(share.id, { expiresAt: Math.min(share.expiresAt, Date.now()) });
+  await libraryDb().shares.update(share.id, { expiresAt: Math.min(share.expiresAt, Date.now() - 1) });
   await markDirty();
+  // Its pieces leave the bot's chat too; the daily look does it if this fails.
+  void cleanShareChat(true).catch((error: unknown) => console.warn("Share pieces:", error));
 }
 
 // ── receiving (the public /s/ page) ──────────────────────────────────────────
@@ -233,43 +280,14 @@ export interface PublicShare {
 
 export const fetchShare = (id: string) => relay<PublicShare>(`/api/shares/${id}`);
 
-export async function startDownload(id: string): Promise<{ ticket: string; pieces: number }> {
+export async function startDownload(id: string): Promise<Ticket> {
   return relay(`/api/shares/${id}/start`, { method: "POST", body: "{}" });
 }
 
 /** The whole ciphertext, piece by piece, as one stream. */
-export function downloadPieces(
-  id: string,
-  ticket: string,
-  count: number,
-  onBytes: (n: number) => void,
-): ReadableStream<Uint8Array> {
+export function downloadPieces(id: string, { ticket, pieces: count }: Ticket): ReadableStream<Uint8Array> {
   const base = relayUrl() ?? "";
-  let n = 0;
-  let reader: ReadableStreamDefaultReader<Uint8Array> | null = null;
-  return new ReadableStream<Uint8Array>({
-    async pull(controller) {
-      for (;;) {
-        if (!reader) {
-          if (n >= count) {
-            controller.close();
-            return;
-          }
-          const res = await fetch(`${base}/api/shares/${id}/piece/${String(n)}`, {
-            headers: { "X-Ticket": ticket },
-          });
-          if (!res.ok || !res.body) throw new Error(`piece-${String(n)}`);
-          reader = res.body.getReader();
-        }
-        const { done, value } = await reader.read();
-        if (!done) {
-          onBytes(value.byteLength);
-          controller.enqueue(value);
-          return;
-        }
-        reader = null;
-        n += 1;
-      }
-    },
-  });
+  return pieceStream(count, (n) =>
+    fetch(`${base}/api/shares/${id}/piece/${String(n)}`, { headers: { "X-Ticket": ticket } }),
+  );
 }
