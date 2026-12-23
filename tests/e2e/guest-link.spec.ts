@@ -111,6 +111,6 @@ test("a public link shows the files but offers no upload or delete", async ({ pa
   await expect(page.getByRole("button", { name: m["drops.newFolder"] })).toHaveCount(0);
   await page.getByRole("button", { name: "Trip", exact: true }).click();
   await page.getByRole("button", { name: `${m["common.more"]}: beach.png` }).click();
-  await expect(page.getByText(m["files.download"])).toBeVisible();
+  await expect(page.getByText(m["files.download"], { exact: true })).toBeVisible();
   await expect(page.getByText(m["common.delete"], { exact: true })).toHaveCount(0);
 });
