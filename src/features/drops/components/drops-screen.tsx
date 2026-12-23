@@ -316,7 +316,7 @@ function DropView({
               </p>
               <Button variant="outline" onClick={() => setAdding(true)}>
                 <Link2 aria-hidden="true" />
-                {t("drops.makeLink")}
+                {t("drops.firstLink")}
               </Button>
             </div>
           ) : (
