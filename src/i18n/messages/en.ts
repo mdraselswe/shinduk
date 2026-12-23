@@ -1124,7 +1124,9 @@ export const en = {
   "drops.addPerson": "Add a person",
   "drops.addPersonBody":
     "Each person gets their own link. They see only what they upload; you see everything.",
-  "drops.noPeople": "Nobody has a link yet.",
+  "drops.noPeople":
+    "Nobody has a link yet. Each person gets their own upload link: add them, then send them the link.",
+  "drops.makeLink": "Make an upload link",
   "drops.personName": "Their name (only you see it)",
   "drops.linkFor": "Link works for",
   "drops.days": "{count} days",
@@ -1157,6 +1159,8 @@ export const en = {
   "drops.copying": "Getting {count} {count|file|files}…",
   "drops.copied": "{count} {count|file|files} queued for your library",
   "drops.libraryFolder": "From guests",
+  "drops.allAlready": "Already in your library: {count} {count|file|files}. Nothing new to copy.",
+  "drops.someAlready": "{count} already in your library",
   "drops.sending": "Sending {sent} of {count}…",
   "drops.sendingLabel": "Upload progress",
   "drops.sent": "{count} {count|file|files} sent",

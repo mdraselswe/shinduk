@@ -17,7 +17,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Segmented } from "@/components/ui/segmented";
 import { formatBytes, useLive, type DropEntry } from "@/features/library";
-import { ensureDeviceSource, queuePickedFiles, uploadEngine } from "@/features/uploader";
+import { ensureDeviceSource, queuePicked, uploadEngine } from "@/features/uploader";
 import { useFormatter, useT } from "@/i18n/client";
 import { encryptJson } from "@/lib/crypto";
 import { dropKey, newId } from "../drop-link";
@@ -46,9 +46,22 @@ export function DropsScreen() {
   const { data, loading } = useLive("drops", listDrops, []);
   const [openId, setOpenId] = useState<string | null>(null);
   const [making, setMaking] = useState(false);
+  // A folder just made: its first step is a person's link, so that opens at once.
+  const [fresh, setFresh] = useState<string | null>(null);
   const opened = data.find((d) => d.id === openId) ?? null;
 
-  if (opened) return <DropView drop={opened} onBack={() => setOpenId(null)} />;
+  if (opened)
+    return (
+      <DropView
+        key={opened.id}
+        drop={opened}
+        startAdding={fresh === opened.id}
+        onBack={() => {
+          setOpenId(null);
+          setFresh(null);
+        }}
+      />
+    );
   return (
     <Screen
       title={t("drops.title")}
@@ -96,7 +109,14 @@ export function DropsScreen() {
           </ul>
         )}
       </div>
-      <NewDropDialog open={making} onOpenChange={setMaking} onMade={(id) => setOpenId(id)} />
+      <NewDropDialog
+        open={making}
+        onOpenChange={setMaking}
+        onMade={(id) => {
+          setFresh(id);
+          setOpenId(id);
+        }}
+      />
     </Screen>
   );
 }
@@ -167,14 +187,22 @@ function save(blob: Blob, name: string) {
   setTimeout(() => URL.revokeObjectURL(url), 30_000);
 }
 
-function DropView({ drop, onBack }: { drop: DropEntry; onBack: () => void }) {
+function DropView({
+  drop,
+  startAdding,
+  onBack,
+}: {
+  drop: DropEntry;
+  startAdding: boolean;
+  onBack: () => void;
+}) {
   const t = useT();
   const fmt = useFormatter();
   const [items, setItems] = useState<DropItem[]>([]);
   const [folders, setFolders] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
   const [sending, setSending] = useState<SendProgress | null>(null);
-  const [adding, setAdding] = useState(false);
+  const [adding, setAdding] = useState(startAdding);
   const [link, setLink] = useState<string | null>(null);
   const [closing, setClosing] = useState(false);
   const api = ownerApi(drop);
@@ -240,9 +268,19 @@ function DropView({ drop, onBack }: { drop: DropEntry; onBack: () => void }) {
         const blob = await fetchFile(api, item.remote, item.key, item.meta.t);
         picked.push(new File([blob], item.meta.n, { type: item.meta.t, lastModified: item.meta.m }));
       }
-      const queued = await queuePickedFiles(source.id, picked, `${t("drops.libraryFolder")}/${drop.name}`);
+      const { queued, already } = await queuePicked(source.id, [
+        { folder: `${t("drops.libraryFolder")}/${drop.name}`, files: picked },
+      ]);
       uploadEngine.kick();
-      toast.success(t("drops.copied", { count: queued }), { id });
+      // A file already backed up (by you, or copied before) is not sent twice.
+      if (queued === 0 && already > 0) toast.info(t("drops.allAlready", { count: already }), { id });
+      else
+        toast.success(
+          already > 0
+            ? `${t("drops.copied", { count: queued })} · ${t("drops.someAlready", { count: already })}`
+            : t("drops.copied", { count: queued }),
+          { id },
+        );
     } catch (error) {
       toast.error(message(t, error), { id });
     }
@@ -272,7 +310,15 @@ function DropView({ drop, onBack }: { drop: DropEntry; onBack: () => void }) {
             </Button>
           </div>
           {guests.length === 0 ? (
-            <p className="text-[0.9375rem] text-muted-foreground md:text-sm">{t("drops.noPeople")}</p>
+            <div className="grid justify-items-start gap-3 rounded-(--card-radius) bg-card p-4 shadow-(--shadow-card)">
+              <p className="text-[0.9375rem] text-pretty text-muted-foreground md:text-sm">
+                {t("drops.noPeople")}
+              </p>
+              <Button variant="outline" onClick={() => setAdding(true)}>
+                <Link2 aria-hidden="true" />
+                {t("drops.makeLink")}
+              </Button>
+            </div>
           ) : (
             <ul className="grid divide-y divide-border rounded-(--card-radius) bg-card shadow-(--shadow-card)">
               {guests.map((g) => (
