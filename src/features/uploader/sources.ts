@@ -275,7 +275,11 @@ export type PermissionStatus = "granted" | "prompt" | "denied" | "missing";
  * may have none, so files are opened through these while the app stays open.
  */
 const liveFolders = new Map<string, FileSystemDirectoryHandle>();
-/** Files seen by this session's scans, by source and path, for the same reason. */
+/**
+ * Files this session's scans put in the queue or found waiting there, by source
+ * and path, for the same reason. Only those: a handle for every file of a big
+ * folder would be held in memory for nothing.
+ */
 const liveFiles = new Map<string, FileSystemFileHandle>();
 const fileKey = (sourceId: string, path: string) => `${sourceId}\u0000${path}`;
 
@@ -474,6 +478,12 @@ async function scan(
     settling: 0,
   };
   const seenPending = new Set<string>();
+  const kept = new Set<string>();
+  const keep = (path: string, handle: FileSystemFileHandle) => {
+    const key = fileKey(sourceId, path);
+    kept.add(key);
+    liveFiles.set(key, handle);
+  };
   let complete = true;
   // A Takeout folder is listed whole first: which photos are album copies is known only then.
   const albumCopies = source.takeout ? await planTakeoutScan(sourceId, dir, leftOut) : null;
@@ -493,9 +503,9 @@ async function scan(
     options.signal?.throwIfAborted();
     result.seen += 1;
     result.current = path;
-    liveFiles.set(fileKey(sourceId, path), handle);
     const waiting = pending.get(path);
     if (waiting) {
+      keep(path, handle);
       seenPending.add(path);
       await refreshWaiting(waiting, handle, result);
       continue;
@@ -521,6 +531,7 @@ async function scan(
       result.settling += 1;
     } else if (file.size > 0) {
       const now = Date.now();
+      keep(path, handle);
       batch.push({
         id: crypto.randomUUID(),
         sourceId,
@@ -545,6 +556,8 @@ async function scan(
   await flush();
   // Deleted or renamed on the disk before it was sent: nothing left to send.
   if (complete) {
+    const own = fileKey(sourceId, "");
+    for (const key of [...liveFiles.keys()]) if (key.startsWith(own) && !kept.has(key)) liveFiles.delete(key);
     const gone = [...pending.values()].filter(
       (q) => !seenPending.has(q.path) && (q.state === "queued" || q.state === "failed"),
     );

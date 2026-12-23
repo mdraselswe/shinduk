@@ -18,9 +18,13 @@ export function ShellStatus() {
   const { data: q, loading } = useLive("shell-queue", summariseQueue, NO_UPLOADS, {
     tables: ["queue"],
     throttleMs: 2000,
+    // The tray and the phone's notification are seen while the window is not.
+    whileHidden: true,
   });
 
-  const { data: lost } = useLive("shell-lost", async () => (await lostFiles()).length, 0);
+  const { data: lost } = useLive("shell-lost", async () => (await lostFiles()).length, 0, {
+    whileHidden: true,
+  });
 
   const toSend = q.pending > q.blocked && !engine.paused;
   const uploading = toSend && !engine.holding;

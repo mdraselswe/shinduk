@@ -154,6 +154,8 @@ export async function syncCaptions(): Promise<void> {
   if (syncing || (typeof navigator !== "undefined" && navigator.onLine === false)) return;
   syncing = true;
   try {
+    // Nearly always nothing waits: then the whole library is not read (this runs every few minutes).
+    if (((await getMeta<string[]>(META.captionEdits)) ?? []).length === 0) return;
     const db = libraryDb();
     // Which file first sent each Telegram message: a duplicate reuses the message and keeps that caption.
     const owners = new Map<string, { id: string; at: number }>();

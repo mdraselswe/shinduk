@@ -194,7 +194,8 @@ export async function thumbnailBlob(entry: FileEntry): Promise<Blob | null> {
   const blob = await job.catch(() => null);
   if (!blob) return null;
   await db.thumbs.put({ fileId: entry.id, blob, at: Date.now() });
-  return blob;
+  // The stored copy is read from the disk when needed; the fetched one would stay in memory for as long as its URL.
+  return (await db.thumbs.get(entry.id).catch(() => undefined))?.blob ?? blob;
 }
 
 /** A blob: URL of the file's thumbnail (cached in IndexedDB), or null when it has none. */

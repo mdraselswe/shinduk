@@ -37,7 +37,7 @@ import { bytesHash, quickFingerprint, readBytes, runningHash, type RunningHash }
 import { hashOffThread } from "./media-worker-client";
 import { readMediaInfo } from "./media-info";
 import { nextQueued } from "./next-item";
-import { maxPartSize, partFileName, planParts, SAFE_PIECE } from "./parts";
+import { maxPartSize, partFileName, planParts, SAFE_PIECE, type PartPlan } from "./parts";
 import { heldFile, numberedPath, releaseFile } from "./picked";
 import {
   battery,
@@ -138,6 +138,26 @@ export function retryDelay(attempts: number): number {
 
 /** How often the place reached in a big upload is written down. */
 const CHECKPOINT_EVERY_MS = 3000;
+
+/**
+ * What goes to Telegram for one part: the small file's bytes as read, or a
+ * piece of the file (a phone's read into memory first, for Telegram's library),
+ * encrypted for the vault.
+ */
+async function partBody(
+  file: Blob,
+  held: Uint8Array<ArrayBuffer> | null,
+  part: PartPlan,
+  vaultKey: CryptoKey | null,
+): Promise<Blob | Uint8Array | ReadableStream<Uint8Array>> {
+  if (held) {
+    const bytes = held.subarray(part.start, part.end);
+    return vaultKey ? encryptBlob(new Blob([bytes]), vaultKey) : bytes;
+  }
+  const cut = file.slice(part.start, part.end);
+  const slice = vaultKey || cut.size <= RESUMABLE_FROM ? await inMemory(cut) : cut;
+  return vaultKey ? encryptBlob(slice, vaultKey) : slice;
+}
 
 /**
  * An iPhone hands the page a freshly converted copy each time a photo or video is
@@ -527,7 +547,7 @@ class UploadEngine {
       const source = await db.sources.get(item.sourceId);
       if (!source) throw new Error("source-missing");
       // The file picked in this session first: on iPhone the copy kept in browser storage can stop answering.
-      let file =
+      const file =
         heldFile(item.id) ??
         item.blob ??
         (source.kind === "folder" ? await fileFromSource(item.sourceId, item.path) : null);
@@ -551,17 +571,22 @@ class UploadEngine {
       // Null: nothing in the library can be the same, so the hash is made while sending.
       let hash: string | null;
       let running: RunningHash | null = null;
+      /**
+       * A small file read once: these bytes are hashed and sent, so both are the
+       * same even if the file changes meanwhile. Kept as bytes, not as a new Blob:
+       * the browser holds a Blob's bytes outside the page (in Electron, the main
+       * process), where nothing frees them until the page's garbage collector
+       * happens to run, and hundreds of photos piled up there.
+       */
+      let held: Uint8Array<ArrayBuffer> | null = null;
       if (file instanceof AndroidFile) {
         // The phone hashes by itself, fast, and no bytes travel to the page for it.
         hash = await step(hashOffThread(file, { signal }));
       } else if (file.size <= RESUMABLE_FROM) {
-        const bytes = await step(readBytes(file, 0));
+        const bytes = (await step(readBytes(file, 0))) as Uint8Array<ArrayBuffer>;
         if (bytes.byteLength !== file.size) throw new Error("file-changed");
-        file = new File([bytes as Uint8Array<ArrayBuffer>], file.name, {
-          type: file.type,
-          lastModified: file.lastModified,
-        });
-        hash = await step(bytesHash(bytes as Uint8Array<ArrayBuffer>));
+        held = bytes;
+        hash = await step(bytesHash(bytes));
       } else {
         const whileSending =
           source.kind !== "vault" &&
@@ -743,10 +768,7 @@ class UploadEngine {
       const storedName = vault ? await vault.encryptName(path) : path;
 
       for (const part of plain.slice(parts.length)) {
-        const cut = file.slice(part.start, part.end);
-        // Small files go out in one piece through Telegram's library, which needs a real Blob.
-        const slice = vault || cut.size <= RESUMABLE_FROM ? await inMemory(cut) : cut;
-        const body = vault ? encryptBlob(slice, vault.key) : slice;
+        const body = await partBody(file, held, part, vault?.key ?? null);
         const sentSize = vault ? encryptedSize(part.size) : part.size;
         const fileName = vault ? `${id}.${String(part.index + 1)}.shk` : partFileName(item.name, part);
         const caption = () =>

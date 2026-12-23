@@ -96,7 +96,8 @@ export interface TgDialog {
 export interface SendDocumentInput {
   chatId: number;
   topicId: number | null;
-  file: Blob | ReadableStream<Uint8Array>;
+  /** Bytes for a small file already read: a Blob's bytes would be copied out of the page again. */
+  file: Blob | Uint8Array | ReadableStream<Uint8Array>;
   fileName: string;
   fileSize: number;
   mime: string;

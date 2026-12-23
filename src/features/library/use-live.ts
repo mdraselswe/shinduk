@@ -2,6 +2,7 @@
 
 import Dexie, { liveQuery } from "dexie";
 import { useEffect, useEffectEvent, useState } from "react";
+import { usePageVisible } from "@/hooks/use-page-visible";
 
 export interface LiveOptions {
   /**
@@ -19,6 +20,12 @@ export interface LiveOptions {
    */
   tables?: readonly string[];
   throttleMs?: number;
+  /**
+   * Keep reading while the page is hidden (a background tab, the desktop app
+   * in the tray). Only for what works unseen, like the tray's status. Other
+   * queries pause there, keep their last result, and read once on return.
+   */
+  whileHidden?: boolean;
 }
 
 /** Last results by key. A reload (also sign-out and another account) empties it. */
@@ -52,8 +59,11 @@ export function useLive<T>(
   const run = useEffectEvent(query);
   const tables = options?.tables?.join(",") ?? "";
   const throttleMs = options?.throttleMs ?? 0;
+  const visible = usePageVisible();
+  const active = visible || (options?.whileHidden ?? false);
 
   useEffect(() => {
+    if (!active) return;
     const show = (data: T) => {
       if (keep) remember(key, data);
       setState({ key, data, loading: false });
@@ -69,7 +79,7 @@ export function useLive<T>(
       next: show,
       error: () => setState((s) => ({ ...s, key, loading: false })),
     });
-  }, [key, tables, throttleMs, keep]);
+  }, [key, tables, throttleMs, keep, active]);
 
   if (state.key === key) return { data: state.data, loading: state.loading };
   // A new key shows its remembered result, or the previous data as loading until the new one arrives.
