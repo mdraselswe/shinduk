@@ -10,6 +10,7 @@ export * from "./new-version";
 export * from "./paths";
 export * from "./people-marks";
 export * from "./read";
+export { allVaultKeys, lookForVault, storeVaultKeys } from "./vault-copies";
 export { touches, useLive } from "./use-live";
 export type * from "./types";
 export { sourceLabel } from "./source-label";

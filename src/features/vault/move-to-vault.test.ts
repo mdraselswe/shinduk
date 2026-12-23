@@ -2,7 +2,7 @@
 import "fake-indexeddb/auto";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { libraryDb, META, setMeta, vaultedKey, type FileEntry, type Source } from "@/features/library";
-import { finishMoves, moveToVault, planMove } from "./move-to-vault";
+import { finishMoves, moveToVault, notInVault, planMove } from "./move-to-vault";
 
 const deleteForever = vi.fn((ids: readonly string[]) =>
   libraryDb()
@@ -21,7 +21,13 @@ vi.mock("@/features/uploader", () => ({
   hashOffThread: async (copy: File) => `h-${await copy.text()}`,
 }));
 let unlocked = true;
-vi.mock("./vault-store", () => ({ vaultKey: () => (unlocked ? {} : null) }));
+const forgetUploadedNames = vi.fn(() => Promise.resolve());
+vi.mock("./vault-store", () => ({
+  vaultKey: () => (unlocked ? {} : null),
+  isVaultUnlocked: () => unlocked,
+  forgetUploadedNames: () => forgetUploadedNames(),
+  decryptName: (name: string) => Promise.resolve(name.replace("v1.", "")),
+}));
 
 const LIBRARY = 100;
 const file = (id: string, patch: Partial<FileEntry> = {}): FileEntry => ({
@@ -119,6 +125,51 @@ describe("moving into the vault", () => {
     expect((await db.queue.get(item?.id ?? ""))?.moveFrom).toBeUndefined();
     // Once only.
     expect(await finishMoves()).toBe(0);
+  });
+
+  it("leaves no name of a moved file in the upload list, the activity or the links", async () => {
+    const db = libraryDb();
+    await db.files.put(file("a"));
+    const a = await db.files.get("a");
+    if (!a) throw new Error("missing");
+    const row = {
+      size: 1,
+      lastModified: 1,
+      uploaded: 0,
+      attempts: 0,
+      error: null,
+      createdAt: 1,
+      updatedAt: 1,
+    };
+    await db.queue.bulkPut([
+      { ...row, id: "old", sourceId: "pc", path: "Photos/a.jpg", name: "a.jpg", state: "done", fileId: "a" },
+      { ...row, id: "else", sourceId: "pc", path: "b.jpg", name: "b.jpg", state: "done", fileId: "b" },
+    ]);
+    await db.activity.bulkAdd([
+      { at: 1, kind: "share", text: "share:a.jpg" },
+      { at: 2, kind: "error", text: "upload.failed:a.jpg" },
+      { at: 3, kind: "error", text: "upload.failed:b.jpg" },
+    ]);
+    await moveToVault(await planMove([a]), "Vault");
+    await db.files.put(file("enc", { vault: true, sourceId: "vault", hash: null, name: "v1.x" }));
+    await db.queue.filter((q) => Boolean(q.moveFrom)).modify({ state: "done", fileId: "enc" });
+    unlocked = false;
+    await finishMoves();
+    expect((await db.queue.toArray()).map((q) => q.id)).toEqual(["else"]);
+    const said = (await db.activity.toArray()).map((entry) => entry.text);
+    expect(said).toContain("upload.failed:b.jpg");
+    expect(said.filter((text) => text.includes("a.jpg"))).toEqual([]);
+    expect(forgetUploadedNames).toHaveBeenCalled();
+  });
+
+  it("knows a file that is in the vault already by its name, size and date", async () => {
+    await libraryDb().files.put(
+      file("enc", { vault: true, hash: null, quick: "", name: "v1.a.jpg", size: 3, modifiedAt: 7 }),
+    );
+    const pick = (name: string, text: string, lastModified: number) =>
+      new File([text], name, { lastModified });
+    const files = [pick("a.jpg", "one", 7), pick("b.jpg", "two", 7), pick("a.jpg", "six", 8)];
+    expect(await notInVault(files)).toEqual(files.slice(1));
   });
 
   it("keeps the plain file when the vault copy never came", async () => {

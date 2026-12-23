@@ -86,6 +86,29 @@ export function newerVaultKeys(local: VaultKeys, remote: VaultKeys): VaultKeys |
   };
 }
 
+/** Both lists of vaults, each once with its newest password; null when `mine` has it all. Pure. */
+export function mergeVaults(mine: readonly VaultKeys[], theirs: readonly VaultKeys[]): VaultKeys[] | null {
+  const out = [...mine];
+  let changed = false;
+  for (const keys of theirs) {
+    const at = out.findIndex((k) => k.salt === keys.salt);
+    const here = out[at];
+    const next = here ? newerVaultKeys(here, keys) : keys;
+    if (!next) continue;
+    if (here) out[at] = next;
+    else out.push(next);
+    changed = true;
+  }
+  return changed ? out : null;
+}
+
+/**
+ * A vault file without what tells its content: the index is not encrypted, and
+ * a fingerprint would let whoever reads it confirm that a known file is there.
+ */
+export const withoutMarks = (file: FileEntry): FileEntry =>
+  file.vault && (file.hash !== null || file.quick) ? { ...file, hash: null, quick: "" } : file;
+
 /** Links that ended longer ago than this are not passed on. */
 export const ENDED_SHARES_MS = 30 * 24 * 60 * 60_000;
 

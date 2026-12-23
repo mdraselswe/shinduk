@@ -17,6 +17,7 @@ import {
 import type { FoundFace } from "./faces.worker";
 import {
   applyPeopleMarks,
+  forgetGonePhotos,
   forgetPeople,
   listPeople,
   mergePeople,

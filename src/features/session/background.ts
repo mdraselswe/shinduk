@@ -164,6 +164,7 @@ export function startBackground(): () => void {
   const tidy = () => {
     void tidyOpened().catch((error: unknown) => console.warn("Opened photos:", error));
     void dropOldFinished().catch((error: unknown) => console.warn("Old upload rows:", error));
+    void forgetGonePhotos().catch((error: unknown) => console.warn("Faces of deleted photos:", error));
     const { active } = uploadEngine.getSnapshot();
     if (navigator.onLine && active.length === 0) {
       void dropOldVersions().catch((error: unknown) => console.warn("Old versions:", error));
@@ -193,6 +194,7 @@ export function startBackground(): () => void {
   let lastFinished = uploadEngine.getSnapshot().lastFinishedAt;
   const finishMoving = () => {
     moving ??= finishMoves()
+      .then((moved) => (moved ? forgetGonePhotos() : undefined))
       .catch((error: unknown) => console.warn("Vault moves:", error))
       .finally(() => (moving = null));
   };

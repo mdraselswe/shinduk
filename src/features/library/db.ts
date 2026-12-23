@@ -127,6 +127,10 @@ export const META = {
   /** Messages with the changes sent after it, newest first. */
   changesHistory: "changesHistory",
   vaultKeys: "vaultKeys",
+  /** Keys of vaults made apart from the first one (VaultKeys[]). */
+  otherVaults: "otherVaults",
+  /** This device's message with the wrapped keys in the Vault topic. */
+  vaultKeysSent: "vaultKeysSent",
   lastPhoneBackupAt: "lastPhoneBackupAt",
   inviteCode: "inviteCode",
   /** The app lock of this device (src/features/app-lock). */
@@ -158,6 +162,8 @@ export const META = {
   indexFailedSince: "indexFailedSince",
   /** The parts of the index this device's last backup had (INDEX_PARTS). */
   indexParts: "indexParts",
+  /** The next index backup is whole and takes the place of all earlier ones. */
+  indexAfresh: "indexAfresh",
 } as const;
 
 export async function getMeta<T>(key: string): Promise<T | undefined> {

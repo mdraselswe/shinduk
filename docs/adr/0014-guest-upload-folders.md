@@ -1,6 +1,6 @@
 # 0014. Guest upload folders
 
-**Status:** accepted · **Date:** 2026-12-22
+**Status:** accepted · **Date:** 2026-12-22 · **Updated:** 2026-12-24 (closing and reopening, resuming, limits)
 
 ## Context
 
@@ -18,6 +18,12 @@ People want to collect files from someone who has no Shinduk and no Telegram: we
 
 **Deleting.** A guest deletes only their own files. A deleted file goes to the owner's Trash for 30 days, then the object's alarm removes it, and its Telegram message once no other file uses that piece. The owner can restore or delete for good. Pieces that no file took within a day (an upload that stopped) are removed the same way.
 
+**Closing and reopening** (2026-12-24). Closing stops every guest's and viewer's link. The owner still sees and copies everything, and can open the folder again; links that haven't expired or been revoked then work as before.
+
+**Uploads that break off carry on.** The guest's browser keeps which files are done and which pieces were sent; choosing the same files again sends the rest. Files that are there already are skipped. Links can be given more days or space without a new link.
+
+**Limits that keep the free relay alive.** A guest may have 10 000 files and 2 000 folders, and space is reserved before a piece is sent. After 5 wrong passwords a link makes people wait, longer each time. Messages to delete go into a queue that an alarm works through, 100 at a time, trying again later when Telegram refuses. Reading a file finds its piece through an index kept by the object, not by going through all pieces.
+
 **Copy to my library** downloads and decrypts a file in the owner's browser and queues it like a picked file, into a folder named after the shared folder.
 
 **Public view links** (added 2026-12-23). The owner can share everything, or chosen folders, with anyone: `/g/#v.<folder>.<view>.<token>.<key>`. The relay keeps a view record (token hash, expiry, optional password) holding the needed senders' keys, encrypted with the link's key. A view link only reads: no upload, delete or new folder. For chosen folders the record lists the file ids, so the relay serves only those files, and only their exact byte ranges within a shared piece. A link for everything shows later uploads too; adding a person re-seals its keys.
@@ -26,5 +32,5 @@ People want to collect files from someone who has no Shinduk and no Telegram: we
 
 - The owner needs the share bot set up (`NEXT_PUBLIC_SHARE_BOT`) and an invite, as for share links.
 - Guests' uploads go through our relay. It sees sizes and timing, never content or names.
-- Closing a folder shuts every guest out. The group and its messages stay in the owner's Telegram until they delete it there.
+- Closing a folder shuts every guest out until it is opened again. The group and its messages stay in the owner's Telegram until they delete it there.
 - Not built: notifications to the owner when a guest uploads; guests seeing each other's files (a public view link can be given to them).

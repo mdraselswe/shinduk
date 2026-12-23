@@ -14,7 +14,7 @@ import {
 } from "@/features/library";
 import { revokeShare } from "@/features/share";
 import { ensureDeviceSource, hashOffThread, uploadEngine } from "@/features/uploader";
-import { vaultKey } from "./vault-store";
+import { decryptName, forgetUploadedNames, isVaultUnlocked, vaultKey } from "./vault-store";
 
 /**
  * Moving library files into the vault (docs/adr/0013). The plain copy is
@@ -92,6 +92,20 @@ async function isSameFile(copy: File, entry: FileEntry): Promise<boolean> {
 }
 
 /**
+ * The picked files that aren't in the vault yet. Its files have no fingerprint
+ * (they would tell what is in it), so name, size and date decide together.
+ */
+export async function notInVault(files: readonly File[]): Promise<File[]> {
+  const sizes = new Set(files.map((f) => f.size));
+  const there = new Set<string>();
+  const inside = await libraryDb()
+    .files.filter((f) => f.vault && !f.trashedAt && sizes.has(f.size))
+    .toArray();
+  for (const f of inside) there.add(`${String(f.size)}:${String(f.modifiedAt)}:${await decryptName(f.name)}`);
+  return files.filter((f) => !there.has(`${String(f.size)}:${String(f.lastModified)}:${f.name}`));
+}
+
+/**
  * Downloads each file and queues it for the vault. `onProgress` counts files.
  * Needs the vault open. Returns how many were queued, and how many were left
  * where they are because the download didn't match the file.
@@ -141,6 +155,18 @@ export async function moveToVault(
   return { queued, damaged };
 }
 
+/** The names of moved files leave the upload list and the activity log of this device. */
+async function forgetNames(names: ReadonlySet<string>, ids: ReadonlySet<string>): Promise<void> {
+  const db = libraryDb();
+  await db.queue
+    .where("state")
+    .anyOf("done", "skipped", "failed")
+    .filter((q) => !q.moveFrom?.length && q.fileId !== undefined && ids.has(q.fileId))
+    .delete();
+  const texts = new Set([...names].flatMap((name) => [`upload.failed:${name}`, `share:${name}`]));
+  await db.activity.filter((a) => texts.has(a.text)).delete();
+}
+
 /**
  * For each move whose vault copy is up: keep the folders from backing the
  * files up again, end share links to them, and delete the plain copies for
@@ -172,15 +198,20 @@ export async function finishMoves(): Promise<number> {
       await db.sources.update(sourceId, { vaulted: [...new Set([...(source.vaulted ?? []), ...keys])] });
     }
     const ids = new Set(originals.map((f) => f.id));
+    const names = new Set([item.name, ...originals.map((f) => f.name)]);
     const now = Date.now();
     for (const share of await db.shares.toArray()) {
-      if (share.expiresAt > now && share.fileIds.some((id) => ids.has(id)))
-        await revokeShare(share).catch(() => undefined);
+      if (!share.fileIds.some((id) => ids.has(id))) continue;
+      if (share.expiresAt > now) await revokeShare(share).catch(() => undefined);
+      // The list of links would go on naming it.
+      await db.shares.update(share.id, { name: "🔐" });
     }
     if (ids.size) await deleteForever([...ids]);
-    await db.queue.update(item.id, { moveFrom: undefined });
+    await forgetNames(names, ids);
+    await db.queue.delete(item.id);
     moved += ids.size;
   }
+  if (!isVaultUnlocked()) await forgetUploadedNames();
   if (moved) {
     await logActivity({ kind: "vault", text: "vaultMove", count: moved });
     await markDirty();

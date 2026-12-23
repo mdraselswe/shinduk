@@ -50,6 +50,7 @@ import {
 } from "@/features/files";
 import { libraryDb, syncFromOtherDevices, useLive, type FileEntry } from "@/features/library";
 import { ensureDeviceSource, queuePickedFiles, uploadEngine } from "@/features/uploader";
+import { notInVault } from "../move-to-vault";
 import { useT } from "@/i18n/client";
 import { telegram } from "@/infrastructure/telegram";
 import { cn } from "@/lib/utils";
@@ -60,7 +61,9 @@ import {
   lockVault,
   newRecoveryKey,
   setupVault,
+  severalVaults,
   unlockVault,
+  vaultAnywhere,
   vaultExists,
   vaultStore,
 } from "../vault-store";
@@ -247,8 +250,15 @@ function SetupFlow({ onCreated }: { onCreated: (code: string) => void }) {
     setBusy(true);
     try {
       // A vault set up on another device: use that one, never a second, separate vault.
-      await syncFromOtherDevices().catch(() => 0);
-      if (await vaultExists()) {
+      const there = await vaultAnywhere().catch((error: unknown) => {
+        console.warn("Looking for a vault failed:", error);
+        return null;
+      });
+      if (there === null) {
+        toast.error(t("vault.checkFailed"), { duration: 15_000 });
+        return;
+      }
+      if (there) {
         toast.info(t("vault.foundElsewhere"), { duration: 15_000 });
         return;
       }
@@ -405,6 +415,7 @@ function VaultFiles() {
   const [moreOpen, setMoreOpen] = useState(false);
   const [changing, setChanging] = useState(false);
   const [rotated, setRotated] = useState<string | null>(null);
+  const { data: several } = useLive("several-vaults", severalVaults, false);
   const confirm = useConfirm();
   const input = useRef<HTMLInputElement>(null);
   const actions = useFileActions();
@@ -415,7 +426,7 @@ function VaultFiles() {
     e.target.value = "";
     if (!files.length) return;
     const source = await ensureDeviceSource("vault", t("upload.source.vault"));
-    const count = await queuePickedFiles(source.id, files);
+    const count = await queuePickedFiles(source.id, await notInVault(files));
     uploadEngine.kick();
     toast.success(t("upload.queued", { count }));
   };
@@ -509,6 +520,7 @@ function VaultFiles() {
         </>
       )}
       <p className="mt-6 text-xs text-muted-foreground">{t("vault.autoLock")}</p>
+      {several ? <p className="mt-2 text-xs text-muted-foreground">{t("vault.several")}</p> : null}
 
       <ActionMenu
         open={moreOpen}

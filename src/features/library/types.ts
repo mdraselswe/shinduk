@@ -181,6 +181,8 @@ export interface IndexSnapshot {
   sources: Source[];
   files: FileEntry[];
   vault: VaultKeys | null;
+  /** Vaults made apart from that one, on a device that hadn't heard of it (rare; older backups have none). */
+  otherVaults?: VaultKeys[];
   /** The beta invite this account joined with, so a new device doesn't ask again. */
   inviteCode?: string;
   /** The device that wrote it (older backups have none). */

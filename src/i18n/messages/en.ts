@@ -363,6 +363,10 @@ export const en = {
   "vault.setupTitle": "Set up your vault",
   "vault.foundElsewhere":
     "You already set up a vault on another device. Unlock it here with that vault's password.",
+  "vault.checkFailed":
+    "Couldn't check whether you already have a vault on another device, so no new one was made. Check your internet and try again.",
+  "vault.several":
+    "You have more than one vault, each with its own password. Names that look like codes are in another one: lock this vault, then unlock with that one's password.",
   "vault.setupBody":
     "Choose a password you'll remember. Shinduk can't reset it, so you'll also get a recovery key.",
   "vault.password": "Vault password",

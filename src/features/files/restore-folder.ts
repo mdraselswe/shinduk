@@ -50,8 +50,27 @@ async function existing(dir: FileSystemDirectoryHandle, name: string): Promise<F
   }
 }
 
+/** The hash of a vault file, which is kept nowhere: read from the file itself, as it comes out of the vault. */
+async function vaultHash(entry: FileEntry, signal?: AbortSignal): Promise<string | null> {
+  const hasher = await runningHash();
+  let at = 0;
+  const reader = fileStream(entry, signal ? { signal } : {}).getReader();
+  for (;;) {
+    signal?.throwIfAborted();
+    const { done, value } = await reader.read();
+    if (done) break;
+    hasher?.add(at, value);
+    at += value.byteLength;
+  }
+  return hasher && at === entry.size ? hasher.end(at) : null;
+}
+
 async function sameContent(file: File, entry: FileEntry, signal?: AbortSignal): Promise<boolean> {
   if (file.size !== entry.size) return false;
+  if (entry.vault) {
+    const wanted = await vaultHash(entry, signal);
+    return wanted !== null && (await hashOffThread(file, signal ? { signal } : {})) === wanted;
+  }
   // Rebuilt from captions without a hash: the size is all there is to go by, and that is not enough.
   return entry.hash !== null && (await hashOffThread(file, signal ? { signal } : {})) === entry.hash;
 }

@@ -1,6 +1,13 @@
 "use client";
 
-import { forgetOnDisk, libraryDb, logActivity, markDirty, rememberDeleted } from "@/features/library";
+import {
+  forgetOnDisk,
+  libraryDb,
+  logActivity,
+  markDirty,
+  rememberDeleted,
+  syncFromOtherDevices,
+} from "@/features/library";
 import { telegram } from "@/infrastructure/telegram";
 import { forgetOpened } from "./opened-store";
 import { withEarlierVersions } from "./versions";
@@ -39,10 +46,13 @@ const partKey = (chatId: number, messageId: number) => `${String(chatId)}:${Stri
 /**
  * Removes files from the index and their messages from Telegram. A message
  * that another (kept) entry still points to, a deduplicated copy, stays.
- * A file's earlier versions go with it.
+ * A file's earlier versions go with it. Other devices are heard first: a file
+ * added there may use the very same message. When they can't be, it throws
+ * and nothing is deleted.
  */
 export async function deleteForever(ids: readonly string[]): Promise<{ deleted: number; kept: number }> {
   const db = libraryDb();
+  await syncFromOtherDevices();
   const doomed = await db.files
     .where("id")
     .anyOf(await withEarlierVersions(ids))

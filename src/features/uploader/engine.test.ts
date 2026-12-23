@@ -31,7 +31,8 @@ interface Sent {
   };
 }
 const sendDocument = vi.fn<(input: Sent) => Promise<{ messageId: number }>>();
-const { deleteMessages, reconnect, repairTopics, Expired } = vi.hoisted(() => ({
+const { deleteMessages, reconnect, repairTopics, stillOnTelegram, Expired } = vi.hoisted(() => ({
+  stillOnTelegram: vi.fn(() => Promise.resolve(true)),
   repairTopics: vi.fn(() => Promise.resolve(false)),
   reconnect: vi.fn(),
   deleteMessages: vi.fn(() => Promise.resolve()),
@@ -51,6 +52,7 @@ vi.mock("@/features/library", async (importOriginal) => ({
   ...(await importOriginal<typeof library>()),
   ensureSourceTopic: () => Promise.resolve(7),
   repairTopics,
+  stillOnTelegram,
   markDirty: () => Promise.resolve(),
   logActivity: () => Promise.resolve(),
 }));
@@ -504,7 +506,7 @@ describe("upload engine", () => {
 
   it("carries on a cut upload from its checkpoint, and forgets it once done", async () => {
     const db = await openLibrary();
-    const checkpoint = { fileId: "9", partSize: 1, size: 1, sentThrough: 3, at: 1 };
+    const checkpoint = { fileId: "9", partSize: 1, size: 1, sentThrough: 3, at: Date.now() };
     sendDocument.mockImplementationOnce(({ resume }) => {
       resume?.save(checkpoint);
       return Promise.reject(new Error("FILE_ODD"));
@@ -584,9 +586,9 @@ describe("upload engine", () => {
   it("uses smaller pieces for a half-sent file that is too old to carry on", async () => {
     const db = await openLibrary();
     let seen: { limit?: number | undefined; from?: unknown } = {};
-    sendDocument.mockImplementation(async ({ resume }) => {
-      seen = { limit: (await db.queue.get("day2.mp4"))?.resume?.limit, from: resume?.from };
-      return uploaded();
+    sendDocument.mockImplementation(async (sent) => {
+      seen = { limit: (await db.queue.get("day2.mp4"))?.resume?.limit, from: sent.resume?.from };
+      return sendParts(sent);
     });
     const queued = bigItem("day2.mp4", "x");
     const blob = queued.blob as File;
@@ -718,6 +720,20 @@ describe("upload engine", () => {
     ]);
     uploadEngine.kick();
     await vi.waitFor(async () => expect(await states()).toEqual({ "bad.bin": "failed", "good.jpg": "done" }));
+  });
+
+  it("sends a file again when its copy is no longer in Telegram", async () => {
+    const db = await openLibrary();
+    sendDocument.mockImplementation(uploaded);
+    const copy = (name: string) => new File(["the same content"], name, { lastModified: 1 });
+    await db.queue.put(item("first.bin", { blob: copy("first.bin"), size: copy("x").size }));
+    uploadEngine.kick();
+    await vi.waitFor(async () => expect((await states())["first.bin"]).toBe("done"));
+    stillOnTelegram.mockResolvedValueOnce(false);
+    await db.queue.put(item("second.bin", { blob: copy("second.bin"), size: copy("x").size }));
+    uploadEngine.kick();
+    await vi.waitFor(async () => expect((await states())["second.bin"]).toBe("done"));
+    expect(sendDocument).toHaveBeenCalledTimes(2);
   });
 
   it("sends a picture once when two copies of it are in work at the same time", async () => {

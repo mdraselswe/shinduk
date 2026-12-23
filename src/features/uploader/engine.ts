@@ -14,6 +14,7 @@ import {
   setMeta,
   mimeOf,
   lostIds,
+  stillOnTelegram,
   newVersion,
   repairTopics,
   replaceLost,
@@ -629,9 +630,11 @@ class UploadEngine {
         if (bytes.byteLength !== file.size) throw new Error("file-changed");
         held = bytes;
         hash = await step(bytesHash(bytes));
+      } else if (source.kind === "vault") {
+        // Never matched with anything, and its fingerprint is kept nowhere.
+        hash = null;
       } else {
         const whileSending =
-          source.kind !== "vault" &&
           !kept?.hash &&
           // The first pieces of a split file carry the hash too, long before the last one is read.
           planParts(file.size, (sameAsKept ? kept.limit : null) ?? maxPartSize(premium)).length === 1 &&
@@ -643,7 +646,7 @@ class UploadEngine {
       signal.throwIfAborted();
       const sameContent = (f: FileEntry | undefined) => hash !== null && f?.hash === hash;
       // Found missing on Telegram by a backup check: being in the library doesn't count for these.
-      const lost = await lostIds();
+      const lost = new Set(await lostIds());
       const safe = (f: FileEntry | undefined) => f !== undefined && !lost.has(f.id);
 
       // Same path, same content: nothing to do.
@@ -701,14 +704,23 @@ class UploadEngine {
       const id = resume?.id ?? crypto.randomUUID();
 
       // Same content elsewhere in the library: reuse its Telegram copy instead of uploading again.
-      const twin =
+      const findTwin = () =>
         source.kind === "vault" || hash === null
           ? undefined
-          : await db.files
+          : db.files
               .where("hash")
               .equals(hash)
               .filter((f) => !f.vault && !f.trashedAt && safe(f))
               .first();
+      let twin = await findTwin();
+      for (let there = false; twin && !there;) {
+        const candidate = twin;
+        there = await this.withRetry(() => stillOnTelegram(candidate), signal);
+        giveTime();
+        if (there) break;
+        lost.add(candidate.id);
+        twin = await findTwin();
+      }
       /** Lost files with this content: they get the new copy too. */
       const lostTwins = async (content: string) =>
         lost.size && source.kind !== "vault"
@@ -883,8 +895,9 @@ class UploadEngine {
         modifiedAt: item.lastModified,
         takenAt: info.takenAt,
         date: effectiveDate({ takenAt: info.takenAt, modifiedAt: item.lastModified }),
-        hash: contentHash(),
-        quick,
+        // The index is not encrypted: a vault file's fingerprint would let anyone confirm a known file.
+        hash: vault ? null : contentHash(),
+        quick: vault ? "" : quick,
         parts,
         vault: Boolean(vault),
         uploadedAt: Date.now(),
@@ -991,8 +1004,10 @@ class UploadEngine {
           updatedAt: Date.now(),
         });
         this.set({ lastError: message });
-        if (attempts >= MAX_ATTEMPTS || fatal)
-          await logActivity({ kind: "error", text: `upload.failed:${item.name}` });
+        if (attempts >= MAX_ATTEMPTS || fatal) {
+          const inVault = (await db.sources.get(item.sourceId))?.kind === "vault";
+          await logActivity({ kind: "error", text: `upload.failed:${inVault ? "🔐" : item.name}` });
+        }
         // Not the person's pause: signing in again starts the queue by itself.
         if (message === "auth") this.halt();
       }

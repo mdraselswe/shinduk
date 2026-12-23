@@ -1,12 +1,13 @@
 "use client";
 
 import {
+  allVaultKeys,
   backupIndex,
-  getMeta,
+  libraryDb,
   logActivity,
+  lookForVault,
   markDirty,
-  META,
-  setMeta,
+  storeVaultKeys,
   type VaultKeys,
 } from "@/features/library";
 import { decryptJson, encryptJson } from "@/lib/crypto";
@@ -28,6 +29,8 @@ const AUTO_LOCK_MS = 10 * 60 * 1000;
 type Listener = () => void;
 const listeners = new Set<Listener>();
 let key: CryptoKey | null = null;
+/** Which vault is open, by its salt: nearly always the only one there is. */
+let open: string | null = null;
 let timer: ReturnType<typeof setTimeout> | undefined;
 let version = 0;
 const names = new Map<string, string>();
@@ -62,17 +65,41 @@ export function isVaultUnlocked(): boolean {
 }
 
 export async function vaultExists(): Promise<boolean> {
-  return Boolean(await getMeta<VaultKeys>(META.vaultKeys));
+  return (await allVaultKeys()).length > 0;
 }
 
-function setKey(next: CryptoKey | null) {
+/** More than one: made apart, on a device that hadn't heard of the first. Each has its own password. */
+export async function severalVaults(): Promise<boolean> {
+  return (await allVaultKeys()).length > 1;
+}
+
+const LOOK_MS = 3 * 60_000;
+
+/** Is there a vault, on this device or any other? Throws when that can't be found out. */
+export async function vaultAnywhere(): Promise<boolean> {
+  if (await vaultExists()) return true;
+  if (!navigator.onLine) throw new Error("offline");
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error("timeout")), LOOK_MS);
+  });
+  try {
+    await Promise.race([lookForVault(), late]);
+  } finally {
+    clearTimeout(timer);
+  }
+  return vaultExists();
+}
+
+function setKey(next: CryptoKey | null, salt: string | null = null) {
   key = next;
+  open = salt;
   names.clear();
   touch();
   emit();
 }
 
-/** The wrapped keys live only in the index backup: without them no vault file opens again, so they never wait. */
+/** Without the wrapped keys no vault file opens again, so they never wait: the index backup and the Vault topic get them now. */
 function saveKeys() {
   // When this fails (offline), the index stays marked as changed and is saved later.
   void backupIndex().catch(() => undefined);
@@ -80,44 +107,76 @@ function saveKeys() {
 
 export async function setupVault(password: string): Promise<string> {
   const vault = await createVaultKeys(password);
-  await setMeta(META.vaultKeys, vault.keys);
+  await storeVaultKeys([vault.keys, ...(await allVaultKeys())]);
   await markDirty();
   saveKeys();
   await logActivity({ kind: "vault", text: "vault" });
-  setKey(vault.key);
+  setKey(vault.key, vault.keys.salt);
   return vault.recoveryCode;
 }
 
 export async function unlockVault(input: { password: string } | { recovery: string }): Promise<void> {
-  const keys = await getMeta<VaultKeys>(META.vaultKeys);
-  if (!keys) throw new Error("no-vault");
-  const unlocked =
-    "password" in input
-      ? await unlockWithPassword(keys, input.password)
-      : await unlockWithRecovery(keys, input.recovery);
-  setKey(unlocked);
+  let failure: unknown = new Error("no-vault");
+  for (const keys of await allVaultKeys()) {
+    try {
+      const unlocked =
+        "password" in input
+          ? await unlockWithPassword(keys, input.password)
+          : await unlockWithRecovery(keys, input.recovery);
+      return setKey(unlocked, keys.salt);
+    } catch (error) {
+      failure = error;
+    }
+  }
+  throw failure;
 }
 
 export function lockVault(): void {
   clearTimeout(timer);
-  if (key) setKey(null);
+  if (!key) return;
+  setKey(null);
+  void forgetUploadedNames().catch(() => undefined);
+}
+
+/** The upload list has vault files' real names: rows that are done don't outlive an open vault. */
+export async function forgetUploadedNames(): Promise<void> {
+  const db = libraryDb();
+  const vaults = await db.sources.where("kind").equals("vault").primaryKeys();
+  await db.queue
+    .where("[sourceId+state]")
+    .anyOf(
+      vaults.flatMap((id) => [
+        [id, "done"],
+        [id, "skipped"],
+      ]),
+    )
+    // Moves are finished first (finishMoves).
+    .filter((q) => !q.moveFrom?.length)
+    .delete();
+}
+
+/** The open vault's wrapped keys. */
+async function openKeys(): Promise<{ keys: VaultKeys; key: CryptoKey }> {
+  const keys = (await allVaultKeys()).find((k) => k.salt === open);
+  if (!keys || !key) throw new Error("vault-locked");
+  return { keys, key };
+}
+
+async function replaceKeys(next: VaultKeys): Promise<void> {
+  await storeVaultKeys((await allVaultKeys()).map((k) => (k.salt === next.salt ? next : k)));
+  await markDirty();
+  saveKeys();
 }
 
 export async function changeVaultPassword(password: string): Promise<void> {
-  const keys = await getMeta<VaultKeys>(META.vaultKeys);
-  if (!keys || !key) throw new Error("vault-locked");
-  await setMeta(META.vaultKeys, await rewrapPassword(keys, key, password));
-  await markDirty();
-  saveKeys();
+  const now = await openKeys();
+  await replaceKeys(await rewrapPassword(now.keys, now.key, password));
 }
 
 export async function newRecoveryKey(): Promise<string> {
-  const keys = await getMeta<VaultKeys>(META.vaultKeys);
-  if (!keys || !key) throw new Error("vault-locked");
-  const rotated = await rotateRecovery(keys, key);
-  await setMeta(META.vaultKeys, rotated.keys);
-  await markDirty();
-  saveKeys();
+  const now = await openKeys();
+  const rotated = await rotateRecovery(now.keys, now.key);
+  await replaceKeys(rotated.keys);
   return rotated.recoveryCode;
 }
 

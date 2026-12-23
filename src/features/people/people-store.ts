@@ -414,6 +414,24 @@ export async function regroupFaces(): Promise<void> {
   });
 }
 
+/**
+ * Faces (and what else was worked out about a photo here) of files that left
+ * the library: deleted for good, or moved into the vault, where nothing about
+ * a file may stay readable.
+ */
+export async function forgetGonePhotos(): Promise<void> {
+  const db = libraryDb();
+  const files = new Set(await db.files.toCollection().primaryKeys());
+  const scans = (await db.faceScans.toCollection().primaryKeys()).filter((id) => !files.has(id));
+  const looks = (await db.looks.toCollection().primaryKeys()).filter((id) => !files.has(id));
+  if (looks.length) await db.looks.bulkDelete(looks);
+  if (!scans.length) return;
+  await db.transaction("rw", [db.faces, db.people, db.faceScans], async () => {
+    await removeFaces(await db.faces.where("fileId").anyOf(scans).toArray());
+    await db.faceScans.bulkDelete(scans);
+  });
+}
+
 /** Takes faces out of their people; a person left with no faces is removed. */
 async function removeFaces(faces: readonly FaceEntry[]) {
   const db = libraryDb();

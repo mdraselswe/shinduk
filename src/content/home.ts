@@ -45,6 +45,14 @@ export const homeContent: Record<string, HomeContent> = {
         body: "ছবি, পিডিএফ আর টেক্সট দেখুন। ডাউনলোড চলতে চলতেই ভিডিও চলে। যেকোনো অ্যাপে ফাইল পাঠান, অথবা মেয়াদসহ লিংক বানান।",
       },
       {
+        title: "অন্যের কাছ থেকে ফাইল নিন",
+        body: "বিয়ের ছবি বা কাগজপত্র চাইলে একটা লিংক পাঠান। টেলিগ্রাম বা শিন্দুক ছাড়াই তারা ফাইল আপলোড করতে পারে, এনক্রিপ্ট হয়ে।",
+      },
+      {
+        title: "মানুষ ধরে ছবি",
+        body: "কে কোন ছবিতে আছে তা শিন্দুক আপনার নিজের ডিভাইসেই খুঁজে বের করে। মুখের তথ্য ডিভাইসের বাইরে যায় না।",
+      },
+      {
         title: "তালাবদ্ধ ভল্ট",
         body: "প্রাইভেট ফাইল আপলোডের আগেই আপনার ব্রাউজারে এনক্রিপ্ট হয়। টেলিগ্রামও শুধু অর্থহীন ডেটা দেখে। পাসওয়ার্ড ভুলে গেলে রিকভারি কি দিয়ে ঢুকতে পারবেন।",
       },
@@ -72,11 +80,11 @@ export const homeContent: Record<string, HomeContent> = {
       },
       {
         q: "শিন্দুক কি আমার টেলিগ্রাম চ্যাট পড়তে পারে?",
-        a: "শিন্দুক পুরোটাই আপনার ব্রাউজারে চলে। আপনার লগইন আপনার ডিভাইসেই থাকে, আমাদের কাছে কখনো আসে না। এটা শুধু নিজের লাইব্রেরি গ্রুপ নিয়ে কাজ করে।",
+        a: "শিন্দুক চলে আপনার নিজের ডিভাইসে। আপনার লগইন সেখানেই থাকে, আমাদের কাছে কখনো আসে না। শিন্দুক কাজ করে নিজের বানানো গ্রুপগুলো নিয়ে, আর যে চ্যাট থেকে আপনি নিজে ফাইল কপি করতে বলেন শুধু সেটা নিয়ে।",
       },
       {
         q: "ব্যাকগ্রাউন্ডে কি সিঙ্ক চলতে থাকে?",
-        a: "শিন্দুক খোলা থাকলে ফোল্ডারগুলোর দিকে নজর রাখে আর বদল আপলোড করে। বন্ধ থাকলে ব্রাউজার ওয়েব অ্যাপ থামিয়ে দেয়, তাই মাঝে মাঝে শিন্দুক খুললেই বাকিটা ধরে ফেলে।",
+        a: "অ্যান্ড্রয়েড অ্যাপে হ্যাঁ, অ্যাপ বন্ধ থাকলেও ফোন নিজে থেকে ব্যাকআপ করে। পিসির অ্যাপ জানালা বন্ধ করলেও ট্রেতে চালু থেকে ব্যাকআপ চালিয়ে যায়। ব্রাউজারে শুধু শিন্দুক খোলা থাকলেই ব্যাকআপ চলে; পরে খুললে বাকিটা ধরে ফেলে।",
       },
       {
         q: "পিসি বা ফোন থেকে কি ফাইল মুছে দেবে?",
@@ -113,6 +121,14 @@ export const homeContent: Record<string, HomeContent> = {
         body: "Preview photos, PDFs and text. Videos start playing while they download. Send files to any app, or make a link that expires.",
       },
       {
+        title: "Collect files from others",
+        body: "Need wedding photos or documents from someone? Send a link. They upload without Telegram or Shinduk, and everything is encrypted.",
+      },
+      {
+        title: "Photos by person",
+        body: "Shinduk works out who is in which photo on your own device. Face data never leaves it.",
+      },
+      {
         title: "A locked vault",
         body: "Private files are encrypted in your browser before upload. Telegram only sees scrambled data. A recovery key gets you back in if you forget the password.",
       },
@@ -140,11 +156,11 @@ export const homeContent: Record<string, HomeContent> = {
       },
       {
         q: "Can Shinduk read my Telegram chats?",
-        a: "Shinduk runs entirely in your browser. Your login stays on your device and is never sent to us. It only works with its own library group.",
+        a: "Shinduk runs on your own device. Your login stays there and is never sent to us. It works with the groups it makes itself, and with a chat only when you ask it to copy files from there.",
       },
       {
         q: "Does it keep syncing in the background?",
-        a: "While Shinduk is open, it watches your folders and uploads changes. Browsers pause web apps when they are closed, so open Shinduk now and then and it catches up.",
+        a: "In the Android app, yes: the phone backs up on its own, even with the app closed. The PC app keeps going in the tray after you close its window. In a browser it backs up only while Shinduk is open, and catches up the next time you open it.",
       },
       {
         q: "Will it delete files from my PC or phone?",

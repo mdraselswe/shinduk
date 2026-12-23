@@ -1,6 +1,6 @@
 # 0008. Library layout in Telegram, the local index, and the share relay
 
-**Status:** accepted · **Date:** 2026-12-17 · **Updated:** 2026-12-20 (backing up only changes, reading files once)
+**Status:** accepted · **Date:** 2026-12-17 · **Updated:** 2026-12-24 (vault keys in two places, no fingerprints of vault files, deleting shared copies, share links in Durable Objects)
 
 ## Context
 
@@ -25,15 +25,20 @@ Which files changed is written down by a Dexie middleware in the same transactio
 
 **Renaming folders.** A rename changes the index at once. The renamed files' captions are then edited in the background, one message about every second, so the path in `sk1:` stays true and a rebuild from captions keeps the new names. The waiting list lives in `meta.captionEdits` and survives a restart. A duplicate that shares another file's message keeps that file's caption. A PC backup folder can rename only itself (its topic gets the new title); folders inside it mirror the disk and are renamed on the PC.
 
-**Vault.** A random AES-256 key, stored only wrapped: by a PBKDF2-SHA256 (600 000 iterations) password key and by a random 160-bit recovery key shown once (Crockford base32). Files are encrypted in 1 MiB AES-GCM chunks (format SHK1) before upload.
+**Vault.** A random AES-256 key, stored only wrapped: by a PBKDF2-SHA256 (600 000 iterations) password key and by a random 160-bit recovery key shown once (Crockford base32). Files are encrypted in 1 MiB AES-GCM chunks (format SHK1) before upload. The index is not encrypted, so it holds no hash and no quick fingerprint of a vault file: either would let anyone who can read the group confirm that a known file is inside. A vault file picked again is recognised by its name (decrypted while the vault is open), size and date; a restore to disk compares with the decrypted file itself.
 
-**Share relay (Cloudflare Worker, free).** The browser encrypts the file with a random key (kept in the link's `#fragment`, never sent anywhere), splits the ciphertext into ≤ 19 MB pieces and sends them to the Shinduk bot with captions `shk-share:<id>:<n>`. The bot's webhook (the Worker) records the bot-side file ids in KV. Recipients' browsers fetch pieces through the Worker (Bot API `getFile`, 20 MB limit) and decrypt locally. Expiry and download limits are enforced with KV TTL and download tickets. The Worker also checks beta invite codes.
+**The vault's keys are kept in two places.** The wrapped keys are in every index backup and, since 2026-12-24, in their own message in the Vault topic (`shinduk-vault-keys-….json`, `#shinduk-vault-keys`, `src/features/library/vault-copies.ts`). A library rebuilt from captions finds them there; before, its vault files could be listed but never opened. A new vault is made only after the other devices' backups and the Vault topic were really read; when they can't be, setting up stops with a message. Should two vaults exist all the same, both sets of keys are kept (`otherVaults`), and a password opens the one it fits.
+
+**Deleting for good** first merges what other devices backed up, because a file added there may use the same Telegram message; without an answer nothing is deleted. Two devices can still cross: when a merge brings in a deletion, files here that used the same message are looked up on Telegram, and those whose copy is gone join the missing files, to be sent again. Before a new file is pointed at an existing copy, that copy is looked up too (at most once in 10 minutes for each).
+
+**Share relay (Cloudflare Worker, free).** The browser encrypts the file with a random key (kept in the link's `#fragment`, never sent anywhere), splits the ciphertext into ≤ 19 MB pieces and sends them to the Shinduk bot with captions `shk-share:<id>:<n>`. The bot's webhook (the Worker) records the bot-side file ids in the share's own Durable Object (`relay/src/shares.ts`, `ShareObject`). Recipients' browsers fetch pieces through the Worker (Bot API `getFile`, 20 MB limit) and decrypt locally. Expiry is an alarm that deletes the object's records; downloads are counted with tickets that last 6 hours, so a broken download carries on without counting twice. The app says a link is ready only when the relay has every piece. The app deletes the encrypted pieces of ended links from the bot chat. The Worker also checks beta invite codes (KV). Links made before 2026-12-24 are still read from KV; that code can go after 2027-01-31.
 
 ## Consequences
 
 - Telegram alone is enough to restore everything; the relay only matters for links.
 - A shared file exists twice in Telegram (library + encrypted bot copy) until the link expires.
-- KV's free write quota (1 000/day) bounds how many shares a day the beta can create; fine for invite-only use.
+- KV's free quota (1 000 writes a day) counted one write for each piece, so one big file could use it up; share records moved to Durable Objects, KV keeps the invites.
 - Dexie is used directly in `src/features/library/db.ts`: it is the feature's own on-device store, not an outside service, so it doesn't need an `infrastructure/` door.
-- Share pieces are recorded under their own KV keys (`piece:<id>:<n>`). KV is eventually consistent, so a read-modify-write of one record per share could lose pieces. Download limits are counted the same eventually-consistent way, so they are approximate within about a minute.
+- A Durable Object handles one request at a time, so pieces are never lost and download limits are exact.
+- A device that is never updated keeps its old index backup, with old fingerprints of vault files, in the System topic until somebody deletes that message.
 - In static builds the service worker may serve `/app/*` shells from its cache when offline (`SHELL_PRIVATE`). These shells hold no personal data, because everything personal lives in IndexedDB. Sign-out still clears every cache.

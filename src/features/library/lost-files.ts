@@ -63,6 +63,27 @@ export async function setLostIds(ids: Iterable<string>): Promise<void> {
   await setMeta(META.lostFiles, [...ids]);
 }
 
+/** Files whose copy was just seen on Telegram, and when. */
+const seen = new Map<string, number>();
+const SEEN_FOR_MS = 10 * 60_000;
+
+/**
+ * Is this file's copy still on Telegram? Asked before another file is pointed
+ * at it: another device may have deleted it for good and not been heard yet.
+ * One that is gone joins the list of missing files. Throws when Telegram can't be asked.
+ */
+export async function stillOnTelegram(file: Pick<FileEntry, "id" | "parts">): Promise<boolean> {
+  if (Date.now() - (seen.get(file.id) ?? 0) < SEEN_FOR_MS) return true;
+  const gone = await lostOnTelegram([file]);
+  if (gone.size) {
+    await setLostIds(new Set([...(await lostIds()), ...gone]));
+    return false;
+  }
+  if (seen.size > 5000) seen.clear();
+  seen.set(file.id, Date.now());
+  return true;
+}
+
 /** The files found missing that are still in the library. */
 export async function lostFiles(): Promise<FileEntry[]> {
   const ids = [...(await lostIds())];
