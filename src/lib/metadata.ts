@@ -1,7 +1,14 @@
 import type { Metadata } from "next";
 import { LOCALES, localePath } from "@/config/locale";
 import { pageUrl } from "@/config/routes";
+import type { MessageKey } from "@/i18n";
+import { getT } from "@/i18n/server";
 import { stripAccent } from "./rich-text";
+
+/** A screen of the signed-in app: its name in the page's language. The rest comes from the app layout. */
+export async function screenMetadata(name: MessageKey): Promise<Metadata> {
+  return { title: (await getT())(name) };
+}
 
 /**
  * Per-page metadata with a canonical URL and hreflang links to the same page

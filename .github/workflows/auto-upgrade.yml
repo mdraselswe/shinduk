@@ -10,11 +10,10 @@ on:
     - cron: "0 1 * * 1" # Mondays 01:00 UTC
   workflow_dispatch:
 
+# The new packages run in the first job, which can only read. The second job may
+# write, and runs none of their code: it takes over the version files and nothing else.
 permissions:
-  contents: write
-  actions: write
-  issues: write
-  pull-requests: write
+  contents: read
 
 concurrency: auto-upgrade
 
@@ -24,9 +23,10 @@ jobs:
     timeout-minutes: 120
     env:
       HUSKY: "0"
-      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       - uses: pnpm/action-setup@v6
       - uses: actions/setup-node@v7
         with:
@@ -34,33 +34,76 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm auto-upgrade
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: upgraded
+          include-hidden-files: true
+          path: |
+            package.json
+            pnpm-lock.yaml
+            .nvmrc
+            version-holds.json
+            .github/dependabot.yml
+            auto-upgrade-report.md
+
+  ship:
+    needs: upgrade
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    permissions:
+      contents: write
+      actions: write
+      issues: write
+      pull-requests: write
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        # Nothing to take when the first job broke down early: only the issue is left to do.
+        continue-on-error: true
+        with:
+          name: upgraded
+          path: ${{ runner.temp }}/upgraded
 
       - name: Ship through CI
         id: ship
+        env:
+          FROM: ${{ runner.temp }}/upgraded
+          UPGRADE: ${{ needs.upgrade.result }}
+          BRANCH: auto-upgrade/${{ github.run_id }}
         run: |
+          if [ "$UPGRADE" != "success" ]; then echo "The upgrade itself failed."; exit 1; fi
+          for file in package.json pnpm-lock.yaml .nvmrc version-holds.json .github/dependabot.yml; do
+            if [ -f "$FROM/$file" ] && [ ! -L "$FROM/$file" ]; then cp "$FROM/$file" "$file"; fi
+          done
           if git diff --quiet; then echo "Nothing changed."; exit 0; fi
-          branch="auto-upgrade/${{ github.run_id }}"
+          # The commands "pnpm run" and an install carry out are not the upgrade's to change.
+          same='const f=require("fs"),c=require("child_process");const pick=(t)=>{const{dependencies,devDependencies,optionalDependencies,engines,packageManager,...rest}=JSON.parse(t);return JSON.stringify(rest)};if(pick(f.readFileSync("package.json","utf8"))!==pick(c.execSync("git show HEAD:package.json").toString()))process.exit(1)'
+          node -e "$same" || { echo "package.json changed beyond its versions."; exit 1; }
           git config user.name "github-actions[bot]"
           git config user.email "41898163+github-actions[bot]@users.noreply.github.com"
-          git switch -c "$branch"
-          git add -A
-          git commit -q -m "build(deps): weekly auto-upgrade" -m "$(cat auto-upgrade-report.md)"
-          git push -q origin "$branch"
-          echo "branch=$branch" >> "$GITHUB_OUTPUT"
+          git switch -c "$BRANCH"
+          git add package.json pnpm-lock.yaml .nvmrc version-holds.json .github/dependabot.yml
+          { echo "build(deps): weekly auto-upgrade"; echo; cat "$FROM/auto-upgrade-report.md"; } > "$RUNNER_TEMP/message.txt"
+          git commit -q -F "$RUNNER_TEMP/message.txt"
+          git push -q origin "$BRANCH"
+          echo "branch=$BRANCH" >> "$GITHUB_OUTPUT"
 
           # Pushes made with GITHUB_TOKEN don't start workflows, but a dispatch does.
-          gh workflow run ci.yml --ref "$branch"
+          gh workflow run ci.yml --ref "$BRANCH"
           for _ in $(seq 1 30); do
             sleep 10
-            run=$(gh run list --workflow ci.yml --branch "$branch" --limit 1 --json databaseId -q '.[0].databaseId')
+            run=$(gh run list --workflow ci.yml --branch "$BRANCH" --limit 1 --json databaseId -q '.[0].databaseId')
             [ -n "$run" ] && break
           done
           if [ -n "$run" ] && gh run watch "$run" --exit-status > /dev/null; then
-            git push -q origin "$branch:main"   # fast-forward; allowed because "check" passed on this commit
-            git push -q origin --delete "$branch"
+            git push -q origin "$BRANCH:main"   # fast-forward; allowed because "check" passed on this commit
+            git push -q origin --delete "$BRANCH"
             echo "Merged into main."
           else
-            echo "failed=true" >> "$GITHUB_OUTPUT"
             exit 1
           fi
 
@@ -86,7 +129,7 @@ jobs:
             echo "The weekly auto-upgrade could not finish: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
             echo
             [ -n "${{ steps.ship.outputs.branch }}" ] && echo "Its changes are on branch \`${{ steps.ship.outputs.branch }}\` (CI failed there)." && echo
-            [ -f auto-upgrade-report.md ] && cat auto-upgrade-report.md
+            [ -f "$RUNNER_TEMP/upgraded/auto-upgrade-report.md" ] && cat "$RUNNER_TEMP/upgraded/auto-upgrade-report.md"
             echo
             echo "To fix with any AI tool: open this repo and say \"Read AGENTS.md, then fix the auto-upgrade issue (.claude/skills/update-dependencies).\""
           } > issue.md

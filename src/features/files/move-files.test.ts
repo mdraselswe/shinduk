@@ -2,7 +2,17 @@
 import "fake-indexeddb/auto";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { getMeta, libraryDb, META, setMeta, type FileEntry, type Source } from "@/features/library";
-import { canMoveIn, foldersOf, moveFiles, planMove, sharedSource, undoMove } from "./move-files";
+import {
+  canMoveIn,
+  foldersOf,
+  moveFiles,
+  moveFolder,
+  planFolderMove,
+  planMove,
+  renameFile,
+  sharedSource,
+  undoMove,
+} from "./move-files";
 
 vi.mock("@/infrastructure/telegram", () => ({ telegram: () => ({}) }));
 
@@ -47,6 +57,68 @@ const file = (path: string, patch: Partial<FileEntry> = {}): FileEntry => ({
 
 beforeEach(() => {
   user += 1;
+});
+
+describe("moving a whole folder", () => {
+  it("keeps the folders inside it, and joins a folder of the same name", () => {
+    const all = [
+      file("Trip/a.jpg"),
+      file("Trip/Day 1/b.jpg"),
+      file("Trips/c.jpg"),
+      file("2024/Trip/a.jpg"),
+      file("Trip/old.jpg", { trashedAt: 5 }),
+    ];
+    expect(planFolderMove(all, "Trip", "2024").map((m) => m.to)).toEqual([
+      "2024/Trip/a (2).jpg",
+      "2024/Trip/Day 1/b.jpg",
+    ]);
+  });
+
+  it("never goes into itself, and stays when it is there already", () => {
+    const all = [file("Trip/a.jpg")];
+    expect(() => planFolderMove(all, "Trip", "Trip/Day 1")).toThrow("inside-itself");
+    expect(planFolderMove(all, "Trip", "")).toEqual([]);
+  });
+
+  it("moves, and comes back with Undo", async () => {
+    const db = await library();
+    await db.files.bulkAdd([file("Trip/a.jpg"), file("Trip/Day 1/b.jpg")]);
+    const moved = await moveFolder("s", "Trip", "2024");
+    expect((await db.files.toArray()).map((f) => f.path).sort()).toEqual([
+      "2024/Trip/Day 1/b.jpg",
+      "2024/Trip/a.jpg",
+    ]);
+    await undoMove("s", moved);
+    expect((await db.files.toArray()).map((f) => f.path).sort()).toEqual(["Trip/Day 1/b.jpg", "Trip/a.jpg"]);
+  });
+});
+
+describe("renameFile", () => {
+  it("keeps the ending, and refuses a name that is taken", async () => {
+    const db = await library();
+    const bill = file("Home/bill.pdf");
+    await db.files.bulkAdd([bill, file("Home/tax.pdf")]);
+    await expect(renameFile(bill, "tax")).rejects.toThrow("exists");
+    await expect(renameFile(bill, "a/b")).rejects.toThrow("slash");
+    await renameFile(bill, "Power bill");
+    expect(await db.files.get(bill.id)).toMatchObject({
+      path: "Home/Power bill.pdf",
+      name: "Power bill.pdf",
+    });
+    expect(await getMeta(META.captionEdits)).toEqual([bill.id]);
+  });
+
+  it("remembers where a PC folder's file is on the disk", async () => {
+    const db = await library("folder");
+    const bill = file("Home/bill.pdf");
+    await db.files.add(bill);
+    await renameFile(bill, "Power.pdf");
+    expect(await db.files.get(bill.id)).toMatchObject({
+      path: "Home/Power.pdf",
+      originPath: "Home/bill.pdf",
+    });
+    expect(await getMeta(META.captionEdits)).toBeUndefined();
+  });
 });
 
 describe("planMove", () => {

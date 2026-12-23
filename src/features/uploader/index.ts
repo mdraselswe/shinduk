@@ -21,4 +21,5 @@ export { onPausedElsewhere, useUploadPrefs } from "./upload-prefs";
 export { takeSharedFiles } from "./inbox";
 export { filesStillHere, sendAgain } from "./send-again";
 export { runningHash } from "./hashing";
-export { hashOffThread } from "./media-worker-client";
+export { hashOffThread, imageInfoOffThread } from "./media-worker-client";
+export { lightSize } from "./media-info";

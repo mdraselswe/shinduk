@@ -1,4 +1,6 @@
+import { changedNow } from "./changed";
 import { libraryDb } from "./db";
+import { withRemovals } from "./merge";
 import type { FileEntry } from "./types";
 
 /**
@@ -10,11 +12,13 @@ export async function newVersion(old: FileEntry, id: string, at: number): Promis
   const db = libraryDb();
   await db.transaction("rw", [db.files, db.albums, db.albumItems], async () => {
     // Read again: it may have been starred while the new copy was on its way.
-    const favorite = (await db.files.get(old.id))?.favorite ?? old.favorite;
-    await db.files.update(
-      old.id,
-      old.vault ? { trashedAt: at, changedAt: at } : { trashedAt: at, changedAt: at, replacedBy: id },
-    );
+    const latest = (await db.files.get(old.id)) ?? old;
+    const { favorite } = latest;
+    await db.files.update(old.id, {
+      trashedAt: at,
+      ...changedNow(latest, ["trash"], at),
+      ...(old.vault ? {} : { replacedBy: id }),
+    });
     if (favorite) await db.files.update(id, { favorite: true });
     const items = await db.albumItems.where("fileId").equals(old.id).toArray();
     await db.albumItems.where("fileId").equals(old.id).delete();
@@ -23,7 +27,8 @@ export async function newVersion(old: FileEntry, id: string, at: number): Promis
       const album = await db.albums.get(albumId);
       await db.albums.update(albumId, {
         updatedAt: at,
-        ...(album?.coverFileId === old.id ? { coverFileId: id } : {}),
+        ...(album?.coverFileId === old.id ? { coverFileId: id, coverAt: at } : {}),
+        ...(album?.namedAt ? { removed: withRemovals(album.removed, [{ fileId: old.id, at }]) } : {}),
       });
     }
   });

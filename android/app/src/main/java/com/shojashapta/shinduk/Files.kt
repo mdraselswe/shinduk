@@ -251,23 +251,34 @@ class Files(private val context: Context) {
         return out.array().copyOf(out.position())
     }
 
-    /** Date, size in pixels and a small JPEG of a photo or video. Whatever can't be read is left out. */
-    fun info(uri: Uri, kind: String): JSONObject {
+    /**
+     * Date, size in pixels and a small JPEG of a photo or video, and with
+     * `light` a copy of a photo that many pixels long. Whatever can't be read is left out.
+     */
+    fun info(uri: Uri, kind: String, light: Int = 0): JSONObject {
         val out = JSONObject()
         if (kind == "photo") {
             runCatching { photoDate(uri)?.let { out.put("takenAt", it) } }
-            runCatching { out.put("thumb", jpeg(smallPhoto(uri, out))) }
+            runCatching {
+                val longest = max(THUMB, light.coerceAtMost(MAX_LIGHT))
+                val photo = smallPhoto(uri, out, longest)
+                out.put("thumb", jpeg(photo))
+                // Clearly smaller than the photo, or it would save nothing.
+                if (longest > THUMB && max(out.getInt("width"), out.getInt("height")) > longest * 5 / 4) {
+                    out.put("light", encoded(photo))
+                }
+            }
         } else if (kind == "video") {
             runCatching { video(uri, out) }
         }
         return out
     }
 
-    private fun smallPhoto(uri: Uri, out: JSONObject): Bitmap =
+    private fun smallPhoto(uri: Uri, out: JSONObject, longest: Int): Bitmap =
         ImageDecoder.decodeBitmap(ImageDecoder.createSource(resolver, uri)) { decoder, info, _ ->
             val (width, height) = info.size.width to info.size.height
             out.put("width", width).put("height", height)
-            val scale = THUMB / max(width, height).toFloat()
+            val scale = longest / max(width, height).toFloat()
             if (scale < 1) {
                 decoder.setTargetSize(max(1, (width * scale).roundToInt()), max(1, (height * scale).roundToInt()))
             }
@@ -318,8 +329,12 @@ class Files(private val context: Context) {
         } else {
             image
         }
+        return encoded(small)
+    }
+
+    private fun encoded(image: Bitmap): String {
         val bytes = ByteArrayOutputStream()
-        small.compress(Bitmap.CompressFormat.JPEG, 80, bytes)
+        image.compress(Bitmap.CompressFormat.JPEG, 80, bytes)
         return Base64.encodeToString(bytes.toByteArray(), Base64.NO_WRAP)
     }
 
@@ -339,6 +354,8 @@ class Files(private val context: Context) {
 
         /** Telegram takes thumbnails up to 320 pixels. */
         const val THUMB = 320
+        /** The longest light copy the page may ask for, in pixels. */
+        const val MAX_LIGHT = 2560
 
         val COLUMNS = arrayOf(
             Document.COLUMN_DOCUMENT_ID,

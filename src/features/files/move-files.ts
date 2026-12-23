@@ -2,15 +2,23 @@
 
 import {
   baseName,
+  changedNow,
   diskPathOf,
+  extension,
+  getMeta,
+  isInside,
   joinPath,
   libraryDb,
   markDirty,
+  META,
   parentPath,
+  setMeta,
   uniqueName,
   type FileEntry,
   type Source,
 } from "@/features/library";
+
+import { folderNameProblem, movedPath, syncCaptions } from "./rename-folder";
 
 /**
  * Moving files to another folder of the same backup source (ADR 0010). Only
@@ -104,6 +112,65 @@ export async function moveFiles(
   );
 }
 
+/**
+ * New paths for a whole folder going into `to`, with the folders inside it. Into
+ * a folder that has one of the same name, the two become one. Pure, for tests.
+ */
+export function planFolderMove(
+  all: readonly Pick<FileEntry, "id" | "path" | "trashedAt" | "vault">[],
+  folder: string,
+  to: string,
+): MovedFile[] {
+  const target = joinPath(to, baseName(folder));
+  if (!folder || target === folder) return [];
+  if (isInside(to, folder)) throw new Error("inside-itself");
+  const moving = (f: Pick<FileEntry, "path" | "trashedAt" | "vault">) =>
+    !f.trashedAt && !f.vault && f.path !== folder && isInside(f.path, folder);
+  const taken = new Set(all.filter((f) => !f.trashedAt && !moving(f)).map((f) => f.path));
+  return all.filter(moving).map((f) => {
+    const path = movedPath(f.path, folder, target);
+    const dir = parentPath(path);
+    let name = baseName(path);
+    if (taken.has(path)) {
+      const names = new Set([...taken].filter((p) => parentPath(p) === dir).map(baseName));
+      name = uniqueName(name, names);
+    }
+    const free = joinPath(dir, name);
+    taken.add(free);
+    return { id: f.id, from: f.path, to: free };
+  });
+}
+
+/** Moves a folder with everything in it into `to`. Returns what moved, for Undo. */
+export async function moveFolder(sourceId: string, folder: string, to: string): Promise<MovedFile[]> {
+  return writeMoves(sourceId, (all) => planFolderMove(all, folder, joinPath(to)));
+}
+
+/** A new name for one file; an ending that was left out is put back ("Bill" → "Bill.pdf"). */
+export async function renameFile(entry: Pick<FileEntry, "id" | "sourceId">, name: string): Promise<void> {
+  const clean = name.trim();
+  const problem = folderNameProblem(clean);
+  if (problem) throw new Error(problem);
+  const moved = await writeMoves(entry.sourceId, (all) => {
+    const file = all.find((f) => f.id === entry.id);
+    if (!file || file.vault) return [];
+    const old = baseName(file.path);
+    const dot = old.lastIndexOf(".");
+    const full = dot > 0 && !extension(clean) ? clean + old.slice(dot) : clean;
+    const to = joinPath(parentPath(file.path), full);
+    if (to === file.path) return [];
+    if (all.some((f) => f.id !== file.id && !f.trashedAt && f.path === to)) throw new Error("exists");
+    return [{ id: file.id, from: file.path, to }];
+  });
+  if (!moved.length) return;
+  // A PC folder's files keep their name on the disk, and in Telegram's caption: a rebuild meets the scan there.
+  const source = await libraryDb().sources.get(entry.sourceId);
+  if (source?.kind === "folder") return;
+  const waiting = (await getMeta<string[]>(META.captionEdits)) ?? [];
+  await setMeta(META.captionEdits, [...new Set([...waiting, ...moved.map((m) => m.id)])]);
+  void syncCaptions();
+}
+
 /** Undo for moveFiles: each file goes back to its old path (numbered if that name was taken since). */
 export async function undoMove(sourceId: string, moved: readonly MovedFile[]): Promise<MovedFile[]> {
   const back = new Map(moved.map((m) => [m.id, m]));
@@ -144,8 +211,12 @@ async function writeMoves(sourceId: string, plan: (all: FileEntry[]) => MovedFil
     for (const m of result) {
       const f = byId.get(m.id);
       if (!f) continue;
-      // changedAt: other devices take the newer folder when they merge this backup.
-      const patch: Partial<FileEntry> = { path: m.to, name: baseName(m.to), changedAt: now };
+      // Other devices take the newer folder when they merge this backup.
+      const patch: Partial<FileEntry> = {
+        path: m.to,
+        name: baseName(m.to),
+        ...changedNow(f, ["place"], now),
+      };
       if (source?.kind === "folder") {
         // Still at its old place on the PC: remembered until it is moved back there.
         const disk = diskPathOf(f);

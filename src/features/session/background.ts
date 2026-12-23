@@ -1,7 +1,14 @@
 "use client";
 
+import { features } from "@/config";
 import { startBackupCheck } from "@/features/backup-check";
-import { dropOldVersions, listenForRangeRequests, syncCaptions, tidyOpened } from "@/features/files";
+import {
+  dropOldVersions,
+  listenForRangeRequests,
+  setLightMaker,
+  syncCaptions,
+  tidyOpened,
+} from "@/features/files";
 import {
   backupIndex,
   getMeta,
@@ -9,6 +16,7 @@ import {
   libraryDb,
   META,
   repairTopics,
+  sendLights,
   setMeta,
   syncFromOtherDevices,
 } from "@/features/library";
@@ -17,6 +25,8 @@ import { cleanShareChat } from "@/features/share";
 import {
   dropOldFinished,
   finishTakeouts,
+  imageInfoOffThread,
+  lightSize,
   onPausedElsewhere,
   startFolderSync,
   syncFoldersNow,
@@ -136,6 +146,27 @@ export function startBackground(): () => void {
   }, 30_000);
   stops.push(() => clearInterval(backupTimer));
 
+  // Light copies of new photos: joined and sent now and then, while uploads may use this connection.
+  let lights: Promise<unknown> | null = null;
+  const sendWaitingLights = (now = false): Promise<unknown> => {
+    const { paused, holding } = uploadEngine.getSnapshot();
+    if (!features.media.lightCopy.enabled || !navigator.onLine || paused || holding !== null)
+      return Promise.resolve();
+    lights ??= sendLights({ now })
+      .catch((error: unknown) => console.warn("Light copies:", error))
+      .finally(() => (lights = null));
+    return lights;
+  };
+  const lightTimer = setInterval(() => void sendWaitingLights(), 60_000);
+  setLightMaker(async (entry, picture) => {
+    const size = lightSize(entry.name, entry.size);
+    return size ? (await imageInfoOffThread(picture, size)).light : undefined;
+  });
+  stops.push(() => {
+    clearInterval(lightTimer);
+    setLightMaker(null);
+  });
+
   // Files backed up from the person's other devices: look on start, every few minutes, and on return.
   let lastLook = 0;
   const lookAround = () => {
@@ -237,6 +268,7 @@ export function startBackground(): () => void {
         const unsettled = await syncFoldersNow();
         if (unsettled === null) return;
         await uploadsSettled();
+        await sendWaitingLights(true);
         // The usual minute before saving the index would come after the page is gone.
         if (navigator.onLine && (await getMeta<number | null>(META.dirtySince)))
           await backupIndex().catch(failed);

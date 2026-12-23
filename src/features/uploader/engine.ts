@@ -4,6 +4,7 @@ import {
   ensureSourceTopic,
   baseName,
   fileAtDiskPath,
+  keepLight,
   kindOf,
   placeDiskFile,
   libraryDb,
@@ -38,6 +39,7 @@ import {
 import { AndroidFile, inMemory } from "@/infrastructure/native";
 import { encryptBlob, encryptedSize } from "@/lib/crypto";
 import { bytesHash, quickFingerprint, readBytes, runningHash, type RunningHash } from "./hashing";
+import { followOnDisk, movedOnDisk } from "./disk-moves";
 import { hashOffThread } from "./media-worker-client";
 import { readMediaInfo } from "./media-info";
 import { nextQueued } from "./next-item";
@@ -691,6 +693,27 @@ class UploadEngine {
         }
       }
 
+      // Renamed or moved on the PC: the file it was follows, instead of a second one beside it.
+      if (source.kind === "folder" && !samePath && hash !== null) {
+        const was = await movedOnDisk(item.sourceId, path, hash, safe);
+        if (was && (await this.withRetry(() => stillOnTelegram(was), signal))) {
+          await followOnDisk(was, path, item.lastModified);
+          await db.queue.update(item.id, {
+            state: "skipped",
+            skipReason: "unchanged",
+            fileId: was.id,
+            blob: undefined,
+            resume: undefined,
+            updatedAt: Date.now(),
+          });
+          dropPieces(item.resume);
+          releaseFile(item.id);
+          await markDirty();
+          return;
+        }
+        giveTime();
+      }
+
       // In a PC folder: a new version stays where its file was moved to; a new file never takes a moved file's place.
       const placed = source.kind === "folder" ? await placeDiskFile(item.sourceId, path, samePath) : { path };
       path = placed.path;
@@ -936,6 +959,7 @@ class UploadEngine {
           error: null,
         });
       });
+      if (info.light && !vault && !entry.light) await keepLight(id, info.light).catch(() => undefined);
       releaseFile(item.id);
       await markDirty();
       if (source.kind === "device") await setMeta(META.lastPhoneBackupAt, Date.now());

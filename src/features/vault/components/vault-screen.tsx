@@ -40,10 +40,13 @@ import {
   FileListSkeleton,
   FileViewer,
   SelectionBar,
+  SortButton,
+  sortFiles,
   useFileActions,
   useFileMenu,
   useSelection,
   useSelectionKeys,
+  useSort,
   useViewMode,
   ViewToggle,
   usePages,
@@ -407,7 +410,8 @@ function VaultFiles() {
     async () => (await libraryDb().files.toArray()).filter((f) => f.vault && !f.trashedAt),
     [],
   );
-  const items = [...data].sort((a, b) => b.uploadedAt - a.uploadedAt);
+  const [sort, setSort] = useSort("vault", { key: "recent", reverse: false });
+  const items = sortFiles(data, sort);
   const pages = usePages(items);
   const [view, setView] = useViewMode();
   const [viewing, setViewing] = useState<string | null>(null);
@@ -469,6 +473,8 @@ function VaultFiles() {
           <div className="hidden rounded-(--control-radius) bg-card shadow-(--shadow-control) md:block">
             <ViewToggle view={view} onChange={setView} />
           </div>
+          {/* Not by name: the names are encrypted. */}
+          <SortButton keys={["recent", "date", "size"]} sort={sort} onSort={setSort} />
           <Button
             variant="outline"
             size="icon"

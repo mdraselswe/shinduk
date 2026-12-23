@@ -10,6 +10,7 @@ export {
 export { FileViewer } from "./components/file-viewer";
 export { usePages } from "./components/load-more";
 export { LibraryReady } from "./library-ready";
+export { setLightMaker } from "./opened";
 export { clearOpened, tidyOpened } from "./opened-store";
 export * from "./file-io";
 export { zipSize, zipStream, type ZipItem } from "@/lib/zip-write";
@@ -20,6 +21,9 @@ export { canRenameFolder, renameFolder, syncCaptions } from "./rename-folder";
 export { FileList, FileListSkeleton, type ViewMode } from "./components/file-list";
 export { useBulkActions, useEntryActions, useFileMenu } from "./components/file-menu";
 export { SelectionBar } from "./components/selection-bar";
+export { SortButton } from "./components/sort-control";
+export { sortFiles } from "./sort";
+export { useSort } from "./sort-store";
 export { useSelection, useSelectionKeys, type Selection } from "./use-selection";
 export { FilesScreen, useViewMode, ViewToggle } from "./components/files-screen";
 export { PhotosScreen } from "./components/photos-screen";

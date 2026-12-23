@@ -415,3 +415,22 @@ describe("names from another device", () => {
     expect(await readPeopleMarks()).toEqual({ people: [] });
   });
 });
+
+describe("photos that left the library", () => {
+  it("leave no face, and a person seen only there goes too", async () => {
+    const db = library();
+    await db.files.bulkPut([photo("p1"), photo("p2")]);
+    await saveFaces("p1", [face(1)]);
+    await saveFaces("p2", [face(2)]);
+    await db.looks.bulkPut([
+      { fileId: "p1", hash: "x", at: 1 },
+      { fileId: "p2", hash: "y", at: 1 },
+    ]);
+    await db.files.delete("p1");
+    await forgetGonePhotos();
+    expect((await db.faces.toArray()).map((f) => f.fileId)).toEqual(["p2"]);
+    expect(await db.faceScans.toCollection().primaryKeys()).toEqual(["p2"]);
+    expect(await db.looks.toCollection().primaryKeys()).toEqual(["p2"]);
+    expect(await db.people.count()).toBe(1);
+  });
+});

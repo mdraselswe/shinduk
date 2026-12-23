@@ -43,7 +43,6 @@ const site: SiteConfig = {
   },
   socials: [{ kind: "github", url: "https://github.com/mdraselswe/shinduk" }],
   seo: {
-    title: "Shinduk — your files, safe in your own Telegram cloud",
     keywords: ["telegram backup", "telegram cloud storage", "photo backup", "file backup", "শিন্দুক", "ব্যাকআপ"],
   },
 };

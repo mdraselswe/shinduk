@@ -2,6 +2,7 @@
 
 import {
   buildCaption,
+  changedNow,
   getMeta,
   isInside,
   joinPath,
@@ -85,7 +86,7 @@ export async function renameFolder(sourceId: string, folder: string, newName: st
       .filter((f) => isInside(f.path, folder) && f.path !== folder)
       .modify((f) => {
         f.path = movedPath(f.path, folder, to);
-        f.changedAt = now;
+        Object.assign(f, changedNow(f, ["place"], now));
         if (!f.vault) moved.push(f.id);
       });
     // Files still waiting to upload land in the new folder too.

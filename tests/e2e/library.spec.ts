@@ -3,7 +3,8 @@ import { expect, test, type Page } from "@playwright/test";
 import { site } from "../../src/config/index.ts";
 import { localePath } from "../../src/config/locale.ts";
 import { CATALOGUE } from "../../src/i18n/messages/index.ts";
-import { openDemoLibrary } from "./support/demo-library.ts";
+import { createVaultKeys } from "../../src/features/vault/vault-keys.ts";
+import { DB_NAME, openDemoLibrary } from "./support/demo-library.ts";
 
 /**
  * The signed-in app with a demo library (no Telegram): every screen opens on a
@@ -27,16 +28,16 @@ const axe = async (page: Page) => {
 };
 
 const SCREENS = [
-  ["/app", m["app.home"]],
-  ["/app/photos", m["photos.title"]],
-  ["/app/albums", m["albums.title"]],
-  ["/app/people", m["people.title"]],
-  ["/app/files", m["files.title"]],
-  ["/app/upload", m["upload.title"]],
-  ["/app/vault", m["vault.title"]],
-  ["/app/shares", m["shares.title"]],
-  ["/app/trash", m["trash.title"]],
-  ["/app/settings", m["settings.title"]],
+  ["/app", m["app.home"], "app.home"],
+  ["/app/photos", m["photos.title"], "app.photos"],
+  ["/app/albums", m["albums.title"], "app.albums"],
+  ["/app/people", m["people.title"], "app.people"],
+  ["/app/files", m["files.title"], "app.files"],
+  ["/app/upload", m["upload.title"], "app.upload"],
+  ["/app/vault", m["vault.title"], "app.vault"],
+  ["/app/shares", m["shares.title"], "app.shares"],
+  ["/app/trash", m["trash.title"], "app.trash"],
+  ["/app/settings", m["settings.title"], "app.settings"],
 ] as const;
 
 test.describe("library", () => {
@@ -45,12 +46,13 @@ test.describe("library", () => {
     await openDemoLibrary(page, { media: 60 });
   });
 
-  for (const [route, title] of SCREENS) {
+  for (const [route, title, name] of SCREENS) {
     test(`${route} opens with no accessibility violations`, async ({ page }) => {
       const errors: string[] = [];
       page.on("pageerror", (error) => errors.push(error.message));
       await page.goto(url(route));
       await expect(page.getByRole("heading", { level: 1, name: title })).toBeVisible();
+      await expect(page).toHaveTitle(`${m[name]} · ${site.name}`);
       await page.waitForTimeout(600);
       expect(await axe(page)).toEqual([]);
       expect(errors).toEqual([]);
@@ -130,27 +132,51 @@ test.describe("library", () => {
     expect(await axe(page)).toEqual([]);
   });
 
-  test("the vault is made, locked and opened again with its password", async ({ page }) => {
-    // Headless browsers have no GPU: People's face models would share the CPU with the password key.
-    await page.addInitScript(() => localStorage.setItem("shinduk.people", JSON.stringify("off")));
+  test("no vault is made while nobody can say whether there is one already", async ({ page, context }) => {
     await page.goto(url("/app/vault"));
     await page.getByLabel(m["vault.password"], { exact: true }).fill("correct horse 12");
     await page.getByLabel(m["vault.passwordAgain"]).fill("correct horse 12");
+    await context.setOffline(true);
     await page.getByRole("button", { name: m["vault.create"] }).click();
-    await page.getByText(m["vault.savedConfirm"]).click();
-    await page.getByRole("button", { name: m["vault.done"] }).click();
-    const lock = page.getByRole("button", { name: m["vault.lock"], exact: true });
-    await lock.click();
-    await page.getByLabel(m["vault.password"]).fill("correct horse 12");
-    await page.getByRole("button", { name: m["vault.unlock"], exact: true }).click();
-    // The password key takes a moment on purpose.
-    await expect(lock).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByText(m["vault.checkFailed"])).toBeVisible();
+    await expect(page.getByText(m["vault.savedConfirm"])).toBeHidden();
   });
 
-  test("a folder on the phone can be renamed", async ({ page }) => {
+  test("the vault is opened with its password, locked and opened again", async ({ page }) => {
+    // Headless browsers have no GPU: People's face models would share the CPU with the password key.
+    await page.addInitScript(() => localStorage.setItem("shinduk.people", JSON.stringify("off")));
+    // Making one asks Telegram first, which the demo doesn't have: this one is there already.
+    const { keys } = await createVaultKeys("correct horse 12");
+    await page.evaluate(
+      async ({ name, value }) => {
+        const db = await new Promise<IDBDatabase>((resolve, reject) => {
+          const req = indexedDB.open(name);
+          req.onsuccess = () => resolve(req.result);
+          req.onerror = () => reject(new Error("open failed"));
+        });
+        const tx = db.transaction("meta", "readwrite");
+        tx.objectStore("meta").put({ key: "vaultKeys", value });
+        await new Promise((resolve) => (tx.oncomplete = resolve));
+        db.close();
+      },
+      { name: DB_NAME, value: keys },
+    );
+    await page.goto(url("/app/vault"));
+    const lock = page.getByRole("button", { name: m["vault.lock"], exact: true });
+    for (let time = 0; time < 2; time += 1) {
+      await page.getByLabel(m["vault.password"]).fill("correct horse 12");
+      await page.getByRole("button", { name: m["vault.unlock"], exact: true }).click();
+      // The password key takes a moment on purpose.
+      await expect(lock).toBeVisible({ timeout: 15_000 });
+      if (time === 0) await lock.click();
+    }
+  });
+
+  test("a folder on the phone can be renamed", async ({ page, isMobile }) => {
     const year = String(new Date().getUTCFullYear());
     await page.goto(`${url("/app/files")}?source=phone&path=${year}`);
     await expect(page.getByRole("heading", { level: 1, name: year })).toBeVisible();
+    if (isMobile) await page.getByRole("button", { name: m["files.folderMenu"] }).click();
     await page.getByRole("button", { name: m["files.rename"] }).click();
     const dialog = page.getByRole("dialog", { name: m["files.rename"] });
     await dialog.getByRole("textbox", { name: m["files.renameLabel"] }).fill(`Photos ${year}`);
@@ -160,11 +186,12 @@ test.describe("library", () => {
     await expect(page).toHaveURL(/path=Photos/);
   });
 
-  test("a folder can go to the disk as a folder or a ZIP, and asks first", async ({ page }) => {
+  test("a folder can go to the disk as a folder or a ZIP, and asks first", async ({ page, isMobile }) => {
     const year = String(new Date().getUTCFullYear());
     await page.goto(`${url("/app/files")}?source=phone&path=${year}`);
+    if (isMobile) await page.getByRole("button", { name: m["files.folderMenu"] }).click();
     await page.getByRole("button", { name: m["files.downloadFolder"] }).click();
-    const dialog = page.getByRole("dialog");
+    const dialog = page.getByRole("dialog").filter({ hasText: m["restore.choose"] });
     await expect(dialog.getByRole("heading")).toContainText(year);
     await expect(dialog).toContainText(/\d+ files?, /);
     await expect(dialog.getByText(m["restore.choose"], { exact: true })).toBeVisible();

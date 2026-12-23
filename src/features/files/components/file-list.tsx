@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowDown, ArrowUp, ChevronRight, Ellipsis, Folder, Star } from "lucide-react";
+import { ArrowDown, ArrowUp, Ellipsis, Folder, Star } from "lucide-react";
 import type { MouseEvent, ReactNode } from "react";
 import { IconTile, toneAt } from "@/components/app/icon-tile";
 import { Button } from "@/components/ui/button";
@@ -233,14 +233,31 @@ export function FolderList({
   folders,
   view,
   onOpen,
+  onMenu,
 }: {
   folders: readonly FolderSummary[];
   view: ViewMode;
   onOpen: (path: string) => void;
+  onMenu: (folder: FolderSummary, anchor: MenuAnchor) => void;
 }) {
   const t = useT();
   const fmt = useFormatter();
   if (!folders.length) return null;
+  const more = (f: FolderSummary, className: string) => (
+    <Button
+      variant="ghost"
+      size="icon"
+      aria-label={`${t("common.more")}: ${f.name}`}
+      onClick={(e) => onMenu(f, e.currentTarget)}
+      className={cn("absolute top-1/2 -translate-y-1/2 text-muted-foreground", className)}
+    >
+      <Ellipsis aria-hidden="true" />
+    </Button>
+  );
+  const onContextMenu = (f: FolderSummary) => (e: MouseEvent) => {
+    e.preventDefault();
+    onMenu(f, { x: e.clientX, y: e.clientY });
+  };
   if (view === "grid") {
     return (
       <ul
@@ -248,11 +265,11 @@ export function FolderList({
         className="mb-7 grid grid-cols-1 gap-3 sm:grid-cols-2 md:grid-cols-[repeat(auto-fill,minmax(16rem,1fr))] md:gap-4"
       >
         {folders.map((f, i) => (
-          <li key={f.path}>
+          <li key={f.path} className="group relative" onContextMenu={onContextMenu(f)}>
             <button
               type="button"
               onClick={() => onOpen(f.path)}
-              className="flex w-full items-center gap-4 rounded-3xl bg-card p-3.5 text-left shadow-(--shadow-card) transition-[translate,box-shadow,scale] duration-(--motion-base) ease-(--ease-ui) outline-none focus-visible:ring-2 focus-visible:ring-ring active:scale-[0.98] md:p-4 md:hover:-translate-y-0.5 md:hover:shadow-(--shadow-card-hover)"
+              className="flex w-full items-center gap-4 rounded-3xl bg-card p-3.5 pr-14 text-left shadow-(--shadow-card) transition-[translate,box-shadow,scale] duration-(--motion-base) ease-(--ease-ui) outline-none focus-visible:ring-2 focus-visible:ring-ring active:scale-[0.98] md:p-4 md:hover:-translate-y-0.5 md:hover:shadow-(--shadow-card-hover)"
             >
               <IconTile
                 icon={Folder}
@@ -266,8 +283,8 @@ export function FolderList({
                   {t("files.items", { count: f.fileCount })}, {formatBytes(f.totalSize)}
                 </span>
               </span>
-              <ChevronRight aria-hidden="true" className="size-4.5 shrink-0 text-muted-foreground" />
             </button>
+            {more(f, "right-2.5 md:transition-[translate] md:group-hover:-translate-y-[calc(50%+2px)]")}
           </li>
         ))}
       </ul>
@@ -276,7 +293,7 @@ export function FolderList({
   return (
     <ul aria-label={t("files.folders")} className="-mx-4 md:-mx-3">
       {folders.map((f, i) => (
-        <li key={f.path}>
+        <li key={f.path} className="relative" onContextMenu={onContextMenu(f)}>
           <button
             type="button"
             onClick={() => onOpen(f.path)}
@@ -296,11 +313,8 @@ export function FolderList({
             <span className={cn(CELL, "md:hidden lg:block")}>{t("files.items", { count: f.fileCount })}</span>
             <span className={CELL}>{f.latest ? fmt.date(f.latest, { dateStyle: "medium" }) : ""}</span>
             <span className={cn(CELL, "text-right")}>{formatBytes(f.totalSize)}</span>
-            <ChevronRight
-              aria-hidden="true"
-              className="size-4 justify-self-end text-muted-foreground/60 md:justify-self-center"
-            />
           </button>
+          {more(f, "right-2 md:right-2.5 md:size-8")}
         </li>
       ))}
     </ul>

@@ -2,8 +2,8 @@
 # Exact versions in package.json; updates come through Dependabot PRs.
 saveExact: true
 savePrefix: ""
-# Supply-chain safety: skip versions published less than 1 day ago (Dependabot waits 3 days).
-minimumReleaseAge: 1440
+# Supply-chain safety: skip versions published less than 3 days ago, like Dependabot.
+minimumReleaseAge: 4320
 allowBuilds:
   sharp: false
   unrs-resolver: false

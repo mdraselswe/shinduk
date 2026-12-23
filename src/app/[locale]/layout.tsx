@@ -19,10 +19,12 @@ export function generateStaticParams() {
 
 export async function generateMetadata(): Promise<Metadata> {
   const locale = await getLocale();
-  const description = (await getT())("meta.description");
+  const t = await getT();
+  const title = t("meta.title");
+  const description = t("meta.description");
   return {
     metadataBase: new URL(site.url),
-    title: { default: site.seo.title, template: `%s · ${site.name}` },
+    title: { default: title, template: `%s · ${site.name}` },
     description,
     keywords: site.seo.keywords,
     applicationName: site.name,
@@ -33,11 +35,11 @@ export async function generateMetadata(): Promise<Metadata> {
     openGraph: {
       type: "website",
       siteName: site.name,
-      title: site.seo.title,
+      title,
       description,
       locale,
     },
-    twitter: { card: "summary_large_image", title: site.seo.title, description },
+    twitter: { card: "summary_large_image", title, description },
     // Icons and the manifest are generated from config by scripts/generate-assets.ts.
     icons: {
       icon: [

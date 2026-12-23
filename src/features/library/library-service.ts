@@ -19,6 +19,7 @@ import { baseName, joinPath, parentPath, uniqueName } from "./paths";
 import { readPeopleMarks, savePeopleMarks, sharesPeople } from "./people-marks";
 import { allVaultKeys, readVaultKeys, saveVaultKeys, takeVaultKeys } from "./vault-copies";
 import type {
+  AlbumItem,
   AlbumsSnapshot,
   AlbumTombstone,
   FileEntry,
@@ -633,7 +634,7 @@ async function takeNewerChanges(
   deleted: ReadonlySet<string>,
 ): Promise<number> {
   const db = libraryDb();
-  const candidates = incoming.filter((f) => f.changedAt && have.has(f.id) && !deleted.has(f.id));
+  const candidates = incoming.filter((f) => (f.changedAt || f.light) && have.has(f.id) && !deleted.has(f.id));
   if (!candidates.length) return 0;
   const locals = await db.files.bulkGet(candidates.map((f) => f.id));
   let changed = 0;
@@ -642,16 +643,18 @@ async function takeNewerChanges(
     if (!local) continue;
     const patch = newerFileChanges(local, remote);
     if (!patch) continue;
+    const { path } = patch;
+    const trashed = "trashedAt" in patch ? patch.trashedAt : local.trashedAt;
     const clash =
-      patch.path !== local.path && !patch.trashedAt
+      path !== undefined && path !== local.path && !trashed
         ? await db.files
             .where("[sourceId+path]")
-            .equals([local.sourceId, patch.path])
+            .equals([local.sourceId, path])
             .filter((f) => f.id !== local.id && !f.trashedAt)
             .first()
         : undefined;
-    if (clash) {
-      const dir = parentPath(patch.path);
+    if (clash && path !== undefined) {
+      const dir = parentPath(path);
       const taken = new Set<string>();
       await db.files
         .where("sourceId")
@@ -659,8 +662,8 @@ async function takeNewerChanges(
         .each((f) => {
           if (f.id !== local.id && !f.trashedAt && parentPath(f.path) === dir) taken.add(baseName(f.path));
         });
-      const name = uniqueName(baseName(patch.path), taken);
-      if (name !== baseName(patch.path)) {
+      const name = uniqueName(baseName(path), taken);
+      if (name !== baseName(path)) {
         const disk = patch.originPath ?? remote.path;
         patch.path = joinPath(dir, name);
         patch.name = name;
@@ -679,17 +682,20 @@ async function takeNewerChanges(
 async function mergeAlbums(incoming: AlbumsSnapshot | undefined, deletedFiles: ReadonlySet<string>) {
   if (!incoming) return 0;
   const db = libraryDb();
+  // A file deleted for good is in no album: left in, it would look like a change at every merge.
+  const alive = (i: AlbumItem) => !deletedFiles.has(i.fileId);
   const plan = planAlbumMerge(
     {
       albums: await db.albums.toArray(),
+      items: await db.albumItems.toArray(),
       tombstones: (await getMeta<AlbumTombstone[]>(META.deletedAlbums)) ?? [],
     },
-    incoming,
+    { ...incoming, items: incoming.items.filter(alive) },
   );
   for (const { album, items } of plan.put) {
     await db.albums.put(album);
     await db.albumItems.where("albumId").equals(album.id).delete();
-    await db.albumItems.bulkPut(items.filter((i) => !deletedFiles.has(i.fileId)));
+    await db.albumItems.bulkPut(items);
   }
   if (plan.drop.length) {
     await db.albums.bulkDelete(plan.drop);

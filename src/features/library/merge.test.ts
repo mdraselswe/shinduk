@@ -1,6 +1,7 @@
 // @vitest-environment node
 import "fake-indexeddb/auto";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { changedNow } from "./changed";
 import { getMeta, libraryDb, META, setMeta } from "./db";
 import { mergeSnapshot } from "./library-service";
 import { mergeTombstones, newerFileChanges, planAlbumMerge } from "./merge";
@@ -64,7 +65,10 @@ describe("newerFileChanges", () => {
       originPath: undefined,
       trashedAt: null,
       favorite: true,
+      takenAt: null,
+      date: moved.date,
       changedAt: 6,
+      changed: { place: 6, trash: 6, star: 6, date: 6 },
     });
     expect(newerFileChanges(here, file("a", { path: "Old/a.jpg", changedAt: 4 }))).toBeNull();
     expect(newerFileChanges(here, file("a", { path: "x.jpg" }))).toBeNull();
@@ -75,7 +79,7 @@ describe("newerFileChanges", () => {
 describe("planAlbumMerge", () => {
   it("lets the newer album win, with its items", () => {
     const plan = planAlbumMerge(
-      { albums: [album("x", 5, "Mine"), album("y", 9, "Mine")], tombstones: [] },
+      { albums: [album("x", 5, "Mine"), album("y", 9, "Mine")], items: [], tombstones: [] },
       {
         albums: [album("x", 6, "Theirs"), album("y", 8, "Theirs"), album("z", 1)],
         items: [
@@ -93,7 +97,7 @@ describe("planAlbumMerge", () => {
 
   it("keeps deleted albums deleted, unless changed after the deletion", () => {
     const plan = planAlbumMerge(
-      { albums: [album("old", 3), album("edited", 20)], tombstones: [{ id: "gone", at: 10 }] },
+      { albums: [album("old", 3), album("edited", 20)], items: [], tombstones: [{ id: "gone", at: 10 }] },
       {
         albums: [album("gone", 4)],
         items: [],
@@ -182,5 +186,77 @@ describe("mergeSnapshot with moves and albums", () => {
     expect((await db.albums.get("x"))?.name).toBe("Cox's Bazar");
     expect((await db.albumItems.toArray()).map((i) => i.fileId)).toEqual(["b"]);
     expect(await db.files.count()).toBe(2);
+  });
+});
+
+describe("two devices changing the same thing while apart", () => {
+  it("keeps a move from one and a star from the other", () => {
+    const base = file("a");
+    const here = { ...base, path: "Trip/a.jpg", ...changedNow(base, ["place"], 10) };
+    const there = { ...base, favorite: true, ...changedNow(base, ["star"], 20) };
+    expect(newerFileChanges(here, there)).toEqual({
+      favorite: true,
+      changedAt: 20,
+      changed: { place: 10, trash: 0, star: 20, date: 0 },
+    });
+    expect(newerFileChanges(there, here)).toMatchObject({ path: "Trip/a.jpg", changedAt: 20 });
+    const both = { ...here, ...newerFileChanges(here, there) };
+    expect(newerFileChanges(both, there)).toBeNull();
+  });
+
+  it("takes an older app's one time for everything", () => {
+    const here = { ...file("a"), ...changedNow(file("a"), ["star"], 10) };
+    // It wrote changedAt only and left `changed` as it was.
+    const there = { ...here, trashedAt: 30, changedAt: 30 };
+    expect(newerFileChanges(here, there)).toMatchObject({ trashedAt: 30, changedAt: 30 });
+  });
+
+  it("learns where another device put the light copy", () => {
+    const light = { chatId: 1, messageId: 2, offset: 0, length: 5 };
+    expect(newerFileChanges(file("a"), file("a", { light }))).toEqual({ light });
+    expect(newerFileChanges(file("a", { light }), file("a", { light }))).toBeNull();
+  });
+
+  const joined = (id: string, patch: Partial<AlbumEntry>): AlbumEntry => ({
+    id,
+    name: "Trip",
+    createdAt: 1,
+    updatedAt: 1,
+    namedAt: 1,
+    ...patch,
+  });
+  const item = (fileId: string, addedAt: number) => ({ albumId: "x", fileId, addedAt });
+
+  it("joins an album: files from both, the later name, and what was taken out stays out", () => {
+    const mine = {
+      albums: [joined("x", { updatedAt: 9, removed: [{ fileId: "out", at: 9 }] })],
+      items: [item("a", 1), item("mine", 8)],
+      tombstones: [],
+    };
+    const theirs = {
+      albums: [joined("x", { updatedAt: 7, name: "Cox's Bazar", namedAt: 7 })],
+      items: [item("a", 1), item("out", 2), item("theirs", 7)],
+    };
+    const [put] = planAlbumMerge(mine, theirs).put;
+    expect(put?.album).toMatchObject({ name: "Cox's Bazar", updatedAt: 9 });
+    expect(put?.items.map((i) => i.fileId).sort()).toEqual(["a", "mine", "theirs"]);
+    // And the other way round it comes to the same, after which nothing changes any more.
+    const [other] = planAlbumMerge({ ...theirs, tombstones: [] }, mine).put;
+    expect(other?.items.map((i) => i.fileId).sort()).toEqual(["a", "mine", "theirs"]);
+    if (!put || !other) throw new Error("not joined");
+    expect(
+      planAlbumMerge(
+        { albums: [put.album], items: put.items, tombstones: [] },
+        { albums: [other.album], items: other.items },
+      ).put,
+    ).toEqual([]);
+  });
+
+  it("brings back a file put in again after it was taken out", () => {
+    const [put] = planAlbumMerge(
+      { albums: [joined("x", { removed: [{ fileId: "f", at: 5 }] })], items: [], tombstones: [] },
+      { albums: [joined("x", { updatedAt: 6 })], items: [item("f", 6)] },
+    ).put;
+    expect(put?.items.map((i) => i.fileId)).toEqual(["f"]);
   });
 });

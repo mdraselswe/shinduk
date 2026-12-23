@@ -42,6 +42,8 @@ export class LibraryDb extends Dexie {
   looks!: EntityTable<LookEntry, "fileId">;
   /** Guest upload folders (src/features/drops): part of the index backup. */
   drops!: EntityTable<DropEntry, "id">;
+  /** Light copies of new photos until they are sent (light-copies.ts). */
+  lights!: EntityTable<{ fileId: string; blob: Blob; at: number }, "fileId">;
 
   constructor(name: string) {
     super(name);
@@ -77,6 +79,7 @@ export class LibraryDb extends Dexie {
         "id, sourceId, [sourceId+path], [sourceId+originPath], name, hash, quick, kind, date, size, uploadedAt, trashedAt, favorite, vault, replacedBy",
     });
     this.version(8).stores({ looks: "fileId", drops: "id, createdAt" });
+    this.version(9).stores({ lights: "fileId, at" });
     this.use(noteFileChanges);
   }
 }

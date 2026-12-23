@@ -9,7 +9,7 @@ import { imageInfo } from "./image-thumb";
 
 export type MediaRequest =
   | { id: number; type: "hash"; file: Blob }
-  | { id: number; type: "thumb"; file: Blob }
+  | { id: number; type: "thumb"; file: Blob; heic: boolean; light: number }
   | { id: number; type: "abort" };
 
 export type MediaResponse =
@@ -42,7 +42,10 @@ scope.addEventListener("message", (event) => {
     aborted.add(request.id);
     return;
   }
-  const work = request.type === "hash" ? hash(request.id, request.file) : imageInfo(request.file);
+  const work =
+    request.type === "hash"
+      ? hash(request.id, request.file)
+      : imageInfo(request.file, request.heic, request.light);
   work
     .then(
       (value) => scope.postMessage({ id: request.id, type: "result", value }),

@@ -1,5 +1,6 @@
 import { AndroidFile } from "@/infrastructure/native";
 import { fullHash } from "./hashing";
+import { isHeic } from "./heic";
 import { imageInfo } from "./image-thumb";
 import type { MediaInfo } from "./media-info";
 import type { MediaRequest, MediaResponse } from "./media.worker";
@@ -21,6 +22,8 @@ import type { MediaRequest, MediaResponse } from "./media.worker";
  */
 export const HASH_SILENCE_MS = 50_000;
 export const THUMB_LIMIT_MS = 20_000;
+/** A HEIC photo is decoded by a program inside the worker, one after the other. */
+export const HEIC_LIMIT_MS = 90_000;
 
 /** A worker that was given this many photos, or this many bytes of them, makes room for a new one. */
 export const PHOTOS_PER_WORKER = 40;
@@ -97,8 +100,14 @@ function giveUp() {
   current = null;
 }
 
+type Job = MediaRequest extends infer R
+  ? R extends { type: "hash" | "thumb" }
+    ? Omit<R, "id">
+    : never
+  : never;
+
 function ask<T>(
-  request: Omit<Extract<MediaRequest, { type: "hash" | "thumb" }>, "id">,
+  request: Job,
   silenceMs: number,
   options: { signal?: AbortSignal; onProgress?: (done: number) => void } = {},
 ): Promise<T> | null {
@@ -162,10 +171,17 @@ export async function hashOffThread(
   }
 }
 
+/** A phone has too little memory for it (and an iPhone reads HEIC by itself). */
+const mayDecodeHeic = () => typeof matchMedia === "function" && !matchMedia("(pointer: coarse)").matches;
+
 /** Size, thumbnail and tint of a photo, in the media worker when it can. */
-export async function imageInfoOffThread(file: Blob): Promise<Omit<MediaInfo, "takenAt">> {
-  const job = ask<Omit<MediaInfo, "takenAt">>({ type: "thumb", file }, THUMB_LIMIT_MS);
-  if (!job) return imageInfo(file);
+export async function imageInfoOffThread(file: Blob, light = 0): Promise<Omit<MediaInfo, "takenAt">> {
+  const heic = mayDecodeHeic() && (await isHeic(file).catch(() => false));
+  const job = ask<Omit<MediaInfo, "takenAt">>(
+    { type: "thumb", file, heic, light },
+    heic ? HEIC_LIMIT_MS : THUMB_LIMIT_MS,
+  );
+  if (!job) return imageInfo(file, false, light);
   try {
     return await job;
   } catch {

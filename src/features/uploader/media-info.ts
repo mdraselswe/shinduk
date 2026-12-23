@@ -1,3 +1,4 @@
+import { features } from "@/config";
 import { isPlausibleDate, mp4CreationTime } from "@/features/library/dates";
 import type { FileKind } from "@/features/library/kinds";
 import { AndroidFile } from "@/infrastructure/native";
@@ -18,7 +19,18 @@ export interface MediaInfo {
   thumb?: Blob;
   /** The photo's average colour ("#rrggbb"), shown while its thumbnail loads. */
   tint?: string;
+  /** A copy to look at, much smaller than the photo (light-copies.ts). */
+  light?: Blob;
 }
+
+/** How long a light copy of this photo is to be, in pixels; 0 for none. A PNG may be see-through, so it has none. */
+export function lightSize(name: string, size: number): number {
+  const { enabled, px, fromMB } = features.media.lightCopy;
+  return enabled && size > fromMB * 1024 * 1024 && /\.(jpe?g|heic|heif)$/i.test(name) ? px : 0;
+}
+
+const jpegOf = (encoded: string) =>
+  new Blob([Uint8Array.from(atob(encoded), (c) => c.charCodeAt(0))], { type: "image/jpeg" });
 
 async function imageDate(file: Blob): Promise<number | null> {
   try {
@@ -88,11 +100,15 @@ function videoInfo(file: Blob): Promise<Omit<MediaInfo, "takenAt">> {
 /** In the Android app the phone reads all this; only the colour is taken from its thumbnail here. */
 async function androidInfo(file: AndroidFile, kind: FileKind): Promise<MediaInfo> {
   if (kind !== "photo" && kind !== "video") return { takenAt: null };
-  const { takenAt, thumb: encoded, ...size } = await file.info(kind);
-  const info: MediaInfo = { takenAt: takenAt && isPlausibleDate(takenAt) ? takenAt : null, ...size };
+  const longest = kind === "photo" ? lightSize(file.name, file.size) : 0;
+  const { takenAt, thumb: encoded, light, ...size } = await file.info(kind, longest);
+  const info: MediaInfo = {
+    takenAt: takenAt && isPlausibleDate(takenAt) ? takenAt : null,
+    ...size,
+    ...(light ? { light: jpegOf(light) } : {}),
+  };
   if (!encoded) return info;
-  const bytes = Uint8Array.from(atob(encoded), (c) => c.charCodeAt(0));
-  const thumb = new Blob([bytes], { type: "image/jpeg" });
+  const thumb = jpegOf(encoded);
   const bitmap = await createImageBitmap(thumb).catch(() => null);
   const tint = bitmap ? tintOf(bitmap) : undefined;
   bitmap?.close();
@@ -128,7 +144,10 @@ async function mediaInfo(file: File | Blob, name: string, kind: FileKind): Promi
   if (file instanceof AndroidFile) return androidInfo(file, kind);
   if (kind === "photo") {
     // Decoding a 12-megapixel photo takes the main thread a while: do it in the media worker.
-    const [takenAt, info] = await Promise.all([imageDate(file), imageInfoOffThread(file)]);
+    const [takenAt, info] = await Promise.all([
+      imageDate(file),
+      imageInfoOffThread(file, lightSize(name, file.size)),
+    ]);
     return { takenAt, ...info };
   }
   if (kind === "video") {

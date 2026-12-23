@@ -7,6 +7,7 @@ import {
   mergeTombstones,
   META,
   setMeta,
+  withRemovals,
   type AlbumEntry,
   type AlbumItem,
   type AlbumTombstone,
@@ -70,7 +71,7 @@ export async function createAlbum(name: string, fileIds: readonly string[] = [])
   const now = Date.now();
   const id = crypto.randomUUID();
   await db.transaction("rw", [db.albums, db.albumItems, db.files], async () => {
-    await db.albums.add({ id, name: cleanName(name), createdAt: now, updatedAt: now });
+    await db.albums.add({ id, name: cleanName(name), createdAt: now, updatedAt: now, namedAt: now });
     await putItems(id, fileIds, now);
   });
   await markDirty();
@@ -83,7 +84,8 @@ export async function renameAlbum(id: string, name: string): Promise<void> {
   const album = await db.albums.get(id);
   if (!album) throw new Error("missing");
   if (album.name === clean) return;
-  await db.albums.update(id, { name: clean, updatedAt: Date.now() });
+  const now = Date.now();
+  await db.albums.update(id, { name: clean, updatedAt: now, namedAt: now });
   await markDirty();
 }
 
@@ -116,9 +118,10 @@ export async function addToAlbum(albumId: string, fileIds: readonly string[]): P
   const db = libraryDb();
   const now = Date.now();
   const added = await db.transaction("rw", [db.albums, db.albumItems, db.files], async () => {
-    if (!(await db.albums.get(albumId))) throw new Error("missing");
+    const album = await db.albums.get(albumId);
+    if (!album) throw new Error("missing");
     const n = await putItems(albumId, fileIds, now);
-    if (n) await db.albums.update(albumId, { updatedAt: now });
+    if (n) await db.albums.update(albumId, { updatedAt: now, ...joinable(album) });
     return n;
   });
   if (added) await markDirty();
@@ -134,17 +137,30 @@ export async function removeFromAlbum(albumId: string, fileIds: readonly string[
     if (!items.length) return items;
     await db.albumItems.bulkDelete(items.map((i): [string, string] => [i.albumId, i.fileId]));
     const album = await db.albums.get(albumId);
-    const patch: Partial<AlbumEntry> = { updatedAt: Date.now() };
-    if (album?.coverFileId && items.some((i) => i.fileId === album.coverFileId))
-      patch.coverFileId = undefined;
-    if (album) await db.albums.update(albumId, patch);
+    const now = Date.now();
+    if (album)
+      await db.albums.update(albumId, {
+        updatedAt: now,
+        ...joinable(album),
+        removed: withRemovals(
+          album.removed,
+          // Never before it was put in, even when this device's clock is behind.
+          items.map((i) => ({ fileId: i.fileId, at: Math.max(now, i.addedAt) })),
+        ),
+        ...(album.coverFileId && items.some((i) => i.fileId === album.coverFileId)
+          ? { coverFileId: undefined, coverAt: now }
+          : {}),
+      });
     return items;
   });
   if (removed.length) await markDirty();
   return removed;
 }
 
-/** Undo for removeFromAlbum: puts the same items back (with their old dates). */
+/** From its first change here, an album from an older version of the app is joined like a new one. */
+const joinable = (album: AlbumEntry) => ({ namedAt: album.namedAt ?? album.createdAt });
+
+/** Undo for removeFromAlbum: puts the same files back, later than their removal. */
 export async function restoreAlbumItems(items: readonly AlbumItem[]): Promise<void> {
   if (!items.length) return;
   const db = libraryDb();
@@ -152,17 +168,32 @@ export async function restoreAlbumItems(items: readonly AlbumItem[]): Promise<vo
     const albums = new Set(items.map((i) => i.albumId));
     const live = (await db.albums.bulkGet([...albums])).filter((a): a is AlbumEntry => !!a);
     const liveIds = new Set(live.map((a) => a.id));
-    await db.albumItems.bulkPut(items.filter((i) => liveIds.has(i.albumId)));
+    const back = items.filter((i) => liveIds.has(i.albumId));
     const now = Date.now();
-    for (const a of live) await db.albums.update(a.id, { updatedAt: now });
+    await db.albumItems.bulkPut(back.map((i) => ({ ...i, addedAt: Math.max(now, i.addedAt) })));
+    for (const a of live) {
+      const here = new Set(back.filter((i) => i.albumId === a.id).map((i) => i.fileId));
+      await db.albums.update(a.id, {
+        updatedAt: now,
+        ...joinable(a),
+        removed: a.removed?.filter((r) => !here.has(r.fileId)),
+      });
+    }
   });
   await markDirty();
 }
 
 export async function setAlbumCover(albumId: string, fileId: string): Promise<void> {
   const db = libraryDb();
-  if (!(await db.albumItems.get([albumId, fileId]))) throw new Error("missing");
-  await db.albums.update(albumId, { coverFileId: fileId, updatedAt: Date.now() });
+  const album = await db.albums.get(albumId);
+  if (!album || !(await db.albumItems.get([albumId, fileId]))) throw new Error("missing");
+  const now = Date.now();
+  await db.albums.update(albumId, {
+    coverFileId: fileId,
+    updatedAt: now,
+    coverAt: now,
+    ...joinable(album),
+  });
   await markDirty();
 }
 

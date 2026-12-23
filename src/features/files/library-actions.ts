@@ -1,7 +1,9 @@
 "use client";
 
 import {
+  changedNow,
   forgetOnDisk,
+  giveUpLights,
   libraryDb,
   logActivity,
   markDirty,
@@ -18,7 +20,9 @@ export async function setFavorite(ids: readonly string[], favorite: boolean): Pr
   await libraryDb()
     .files.where("id")
     .anyOf([...ids])
-    .modify({ favorite, changedAt: Date.now() });
+    .modify((f) => {
+      Object.assign(f, changedNow(f, ["star"], Date.now()), { favorite });
+    });
   await markDirty();
 }
 
@@ -27,7 +31,9 @@ export async function moveToTrash(ids: readonly string[]): Promise<void> {
   await libraryDb()
     .files.where("id")
     .anyOf([...ids])
-    .modify({ trashedAt: now, changedAt: now });
+    .modify((f) => {
+      Object.assign(f, changedNow(f, ["trash"], now), { trashedAt: now });
+    });
   await logActivity({ kind: "delete", text: "trash", count: ids.length });
   await markDirty();
 }
@@ -36,7 +42,9 @@ export async function restoreFromTrash(ids: readonly string[]): Promise<void> {
   await libraryDb()
     .files.where("id")
     .anyOf([...ids])
-    .modify({ trashedAt: null, changedAt: Date.now() });
+    .modify((f) => {
+      Object.assign(f, changedNow(f, ["trash"], Date.now()), { trashedAt: null });
+    });
   await logActivity({ kind: "restore", text: "restore", count: ids.length });
   await markDirty();
 }
@@ -78,6 +86,9 @@ export async function deleteForever(ids: readonly string[]): Promise<{ deleted: 
     }
     if (shared) kept += 1;
   }
+  // A small copy of a deleted photo must not stay behind either.
+  for (const { chatId, messageId } of await giveUpLights(doomed))
+    byChat.set(chatId, [...(byChat.get(chatId) ?? []), messageId]);
   for (const [chatId, messageIds] of byChat) await telegram().deleteMessages(chatId, messageIds);
   await db.transaction("rw", [db.files, db.thumbs, db.albumItems], async () => {
     await db.files.bulkDelete([...doomedIds]);

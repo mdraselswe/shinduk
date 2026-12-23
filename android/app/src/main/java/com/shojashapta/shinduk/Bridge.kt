@@ -137,7 +137,7 @@ class Bridge(private val context: Context, private val page: Page, private val s
         "list" -> io { files.list(tree(args), args.getString("doc")) }
         "stat" -> io { files.stat(document(args)) }
         "hash" -> io { files.hash(document(args)) }
-        "info" -> io { files.info(document(args), args.getString("kind")) }
+        "info" -> io { files.info(document(args), args.getString("kind"), args.optInt("light")) }
         "read" -> io { files.read(document(args), args.getLong("start"), args.getInt("length"), id) }
         "save" -> io { saves.open(args.getString("name"), args.optString("type"), args.optBoolean("share")) }
         "saved" -> io { saves.finish(args.getInt("save"), args.optBoolean("cancelled")) }

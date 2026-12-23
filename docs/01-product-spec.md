@@ -14,8 +14,8 @@ Shinduk turns a person's own Telegram account into an organised, private backup 
 ## MVP (beta) — user stories + acceptance criteria
 
 1. **Sign in with Telegram.** Phone number → code sent to the Telegram app → two-step password if set; or scan a QR code from the Telegram app.
-   - Session is stored only in the browser (IndexedDB, encrypted at rest with a device key). Our server never receives it.
-   - Sign-out ends the Telegram session and wipes local data.
+   - Session is stored only in the browser (IndexedDB, not encrypted: whoever can open the browser profile can use it; the app lock hides the screen). Our server never receives it.
+   - Sign-out ends the Telegram session. Erasing what is kept on the device is a choice in the dialog, which says what stays.
 2. **Invite-only beta.** A valid invite code is needed before sign-in. Codes are checked offline (signed codes); the owner can mint codes.
 3. **Library setup.** On first sign-in Shinduk creates one private "Shinduk Library" supergroup with Topics, plus a System topic for the index backup. Nothing else in the account is touched.
 4. **Back up PC folders (Chrome/Edge desktop).** Pick one or more folders, or one folder and tick which of the folders in it are backed up; Shinduk remembers them (persistent permission), scans them, and uploads every file as a document (original quality). While it is open it rescans and uploads new and changed files automatically; the desktop app does so in the tray, from the moment the computer starts.
@@ -24,14 +24,14 @@ Shinduk turns a person's own Telegram account into an organised, private backup 
 5. **Upload from phone.** The Android app backs up chosen folders by itself, also when it is closed ([ADR 0012](adr/0012-auto-sync.md)). In the browser: pick photos, videos or files (or a folder where supported); share from the gallery into Shinduk (Android share target). Reminder on open: "new files since last backup".
 6. **Resumable, reliable uploads.** Queue with pause/resume/cancel, parallel parts, live speed and time left, retry with back-off, flood-wait handling, resume after reload. Files over the account's limit are split into parts and shown as one file.
 7. **No duplicates.** Same content is never uploaded twice (size + quick fingerprint, then SHA-256).
-8. **Organised two ways.** Folder view mirrors the original folder tree; Date view groups by year → month → day using EXIF/video metadata, then file modified time.
+8. **Organised two ways.** Folder view mirrors the original folder tree; Date view groups by month, with a jump to any month, using EXIF/video metadata, then file modified time.
 9. **Browse, search, sort, filter.** Grid and list; filter by type (photo, video, audio, document, archive, other); sort by name, date, size; instant search across names and paths; ⌘K command palette.
 10. **Preview and stream.** Images (including HEIC), video and audio streaming with seeking, PDF and text preview; thumbnails cached locally.
 11. **Download.** Single files and multi-select; large files stream straight to disk where the browser allows. A whole folder goes back where it was or into a chosen folder, with the folders in it, or as a ZIP.
 12. **Share anywhere.** Native share sheet with the actual file (Facebook, WhatsApp, Messenger, email…); or a share link: end-to-end encrypted (key in the URL fragment), optional password, expiry 1/7/30 days (default 7), optional download limit. Recipients need no Telegram account.
 13. **Private vault.** Password-locked folder; files encrypted on the device (AES-256-GCM) before upload. Recovery key shown once at setup; optional copy to Saved Messages with a warning.
 14. **Linked chats.** Browse files of any of your chats, groups or channels read-only and copy them into the library.
-15. **Trash.** Deleting moves to Trash; auto-purge after 30 days; restore any time before.
+15. **Trash.** Deleting moves to Trash. It never empties itself: files stay until the person deletes them for good, and can be restored any time before.
 16. **Restore on a new device.** Signing in on another device restores the full folder tree from the index backup in Telegram.
     **Backup check.** Once a week, and on request, every file's message is looked up on Telegram; missing files are listed and sent again when they are still on the device.
 17. **Dashboard.** Totals by type, recent activity, backup sources and their status.
@@ -46,7 +46,7 @@ Shinduk turns a person's own Telegram account into an organised, private backup 
 ## Non-goals
 
 - Hosting files on our own servers
-- Collaboration, version history, document editing
+- Collaboration, document editing (earlier versions of a file are kept: [ADR 0013](adr/0013-lock-versions-imports.md))
 - Automatically deleting the user's local files
 
 ## Non-functional requirements

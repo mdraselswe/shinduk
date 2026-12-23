@@ -1,8 +1,11 @@
+import { asMarks, CHANGE_GROUPS, changeTimes } from "./changed";
 import type {
   AlbumEntry,
   AlbumItem,
+  AlbumRemoval,
   AlbumsSnapshot,
   AlbumTombstone,
+  ChangeGroup,
   DropEntry,
   FileEntry,
   ForgottenFile,
@@ -17,27 +20,34 @@ import type {
  * it shows (folder, name, trash, favourite) can change, the newer side winning.
  */
 
-/** What of a file to take from another device's copy: its newer folder, name, trash and favourite. */
-export function newerFileChanges(
-  local: FileEntry,
-  remote: FileEntry,
-): Pick<
-  FileEntry,
-  "path" | "name" | "originPath" | "trashedAt" | "replacedBy" | "favorite" | "changedAt"
-> | null {
-  const theirs = remote.changedAt ?? 0;
-  if (theirs <= (local.changedAt ?? 0)) return null;
+/** The fields that go with each group of changes. */
+const GROUP_FIELDS: Record<ChangeGroup, (f: FileEntry) => Partial<FileEntry>> = {
+  place: (f) => ({ path: f.path, name: f.name, originPath: f.originPath }),
+  trash: (f) => ({ trashedAt: f.trashedAt, replacedBy: f.replacedBy }),
+  star: (f) => ({ favorite: f.favorite }),
+  date: (f) => ({ takenAt: f.takenAt, date: f.date }),
+};
+
+/**
+ * What of a file to take from another device's copy: its place, trash, star
+ * and date, each if it changed there later than here. Null when nothing did.
+ */
+export function newerFileChanges(local: FileEntry, remote: FileEntry): Partial<FileEntry> | null {
   // The vault's paths are encrypted with its key: both copies share it, but a vault file never moves.
   if (local.vault !== remote.vault || local.sourceId !== remote.sourceId) return null;
-  return {
-    path: remote.path,
-    name: remote.name,
-    originPath: remote.originPath,
-    trashedAt: remote.trashedAt,
-    replacedBy: remote.replacedBy,
-    favorite: remote.favorite,
-    changedAt: theirs,
-  };
+  const here = changeTimes(local);
+  const there = changeTimes(remote);
+  const newer = CHANGE_GROUPS.filter((g) => there[g] > here[g]);
+  // Its light copy was sent after the file itself.
+  const light = !local.light && !local.vault && remote.light ? { light: remote.light } : null;
+  if (!newer.length) return light;
+  const times = { ...here };
+  let patch: Partial<FileEntry> = { ...light };
+  for (const g of newer) {
+    times[g] = there[g];
+    patch = { ...patch, ...GROUP_FIELDS[g](remote) };
+  }
+  return { ...patch, ...asMarks(times) };
 }
 
 const MAX_FORGOTTEN = 20_000;
@@ -202,21 +212,87 @@ export interface AlbumMergePlan {
   tombstones: AlbumTombstone[];
 }
 
-/** Albums by id: the newer `updatedAt` wins, with its items; a deletion wins over older changes. */
+/** Kept per album; an old removal matters only while a device that never heard of it is still away. */
+export const MAX_ALBUM_REMOVALS = 500;
+
+/** An album's removals with new ones, the later time kept for each file. */
+export function withRemovals(
+  before: readonly AlbumRemoval[] = [],
+  more: readonly AlbumRemoval[],
+): AlbumRemoval[] {
+  const at = new Map<string, number>();
+  for (const r of [...before, ...more]) at.set(r.fileId, Math.max(at.get(r.fileId) ?? 0, r.at));
+  return [...at]
+    .map(([fileId, when]) => ({ fileId, at: when }))
+    .sort((a, b) => a.at - b.at || (a.fileId < b.fileId ? -1 : 1))
+    .slice(-MAX_ALBUM_REMOVALS);
+}
+
+/** One album from two devices: the newer name and cover, and every file not taken out after it was put in. */
+function joinAlbums(
+  here: { album: AlbumEntry; items: readonly AlbumItem[] },
+  there: { album: AlbumEntry; items: readonly AlbumItem[] },
+): { album: AlbumEntry; items: AlbumItem[] } | null {
+  const name = (there.album.namedAt ?? 0) > (here.album.namedAt ?? 0) ? there.album : here.album;
+  const cover = (there.album.coverAt ?? 0) > (here.album.coverAt ?? 0) ? there.album : here.album;
+  const removed = withRemovals(here.album.removed, there.album.removed ?? []);
+  const outAt = new Map(removed.map((r) => [r.fileId, r.at]));
+  const items = new Map<string, AlbumItem>();
+  for (const item of [...here.items, ...there.items]) {
+    if ((outAt.get(item.fileId) ?? 0) >= item.addedAt) continue;
+    const had = items.get(item.fileId);
+    if (!had || had.addedAt < item.addedAt) items.set(item.fileId, item);
+  }
+  const mine = new Map(here.items.map((i) => [i.fileId, i.addedAt]));
+  const same =
+    name === here.album &&
+    cover === here.album &&
+    JSON.stringify(removed) === JSON.stringify(withRemovals(here.album.removed, [])) &&
+    items.size === mine.size &&
+    [...items.values()].every((i) => mine.get(i.fileId) === i.addedAt);
+  if (same) return null;
+  const { coverFileId: _, ...rest } = here.album;
+  return {
+    album: {
+      ...rest,
+      name: name.name,
+      namedAt: name.namedAt,
+      ...(cover.coverFileId ? { coverFileId: cover.coverFileId } : {}),
+      ...(cover.coverAt ? { coverAt: cover.coverAt } : {}),
+      ...(removed.length ? { removed } : {}),
+      updatedAt: Math.max(here.album.updatedAt, there.album.updatedAt),
+    },
+    items: [...items.values()],
+  };
+}
+
+/** Albums by id, joined file by file (AlbumEntry.namedAt says when); a deletion wins over older changes. */
 export function planAlbumMerge(
-  local: { albums: readonly AlbumEntry[]; tombstones: readonly AlbumTombstone[] },
+  local: {
+    albums: readonly AlbumEntry[];
+    items: readonly AlbumItem[];
+    tombstones: readonly AlbumTombstone[];
+  },
   remote: AlbumsSnapshot | undefined,
 ): AlbumMergePlan {
   const tombstones = mergeTombstones(local.tombstones, remote?.deleted ?? []);
   const deletedAt = new Map(tombstones.map((t) => [t.id, t.at]));
   const mine = new Map(local.albums.map((a) => [a.id, a]));
+  const ours = Map.groupBy(local.items, (i) => i.albumId);
+  const theirs = Map.groupBy(remote?.items ?? [], (i) => i.albumId);
   const put: AlbumMergePlan["put"] = [];
   for (const album of remote?.albums ?? []) {
     const gone = deletedAt.get(album.id);
     if (gone !== undefined && gone >= album.updatedAt) continue;
     const here = mine.get(album.id);
+    const items = theirs.get(album.id) ?? [];
+    if (here?.namedAt && album.namedAt) {
+      const joined = joinAlbums({ album: here, items: ours.get(album.id) ?? [] }, { album, items });
+      if (joined) put.push(joined);
+      continue;
+    }
     if (here && here.updatedAt >= album.updatedAt) continue;
-    put.push({ album, items: (remote?.items ?? []).filter((i) => i.albumId === album.id) });
+    put.push({ album, items });
   }
   const drop = local.albums
     .filter((a) => {

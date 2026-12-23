@@ -9,6 +9,7 @@ const features: FeaturesConfig = {
   people: true,
   media: {
     keepOpened: { enabled: true, phoneMB: 200, desktopMB: 500 },
+    lightCopy: { enabled: true, px: 1280, fromMB: 1 },
     nextPhoto: true,
     thumbBatches: true,
     videoAhead: true,

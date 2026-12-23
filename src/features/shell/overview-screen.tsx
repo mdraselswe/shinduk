@@ -32,12 +32,12 @@ import {
   storageReport,
   useDisplayName,
   VideoMark,
-  type StorageReport,
 } from "@/features/files";
 import {
   getMeta,
   libraryDb,
   META,
+  useFileList,
   useLive,
   type ActivityEntry,
   type FileEntry,
@@ -60,29 +60,24 @@ const ACTIVITY = 5;
 const BIGGEST = 5;
 
 interface Overview {
-  report: StorageReport;
   sources: Source[];
-  recent: FileEntry[];
   activity: ActivityEntry[];
-  health: BackupHealth;
+  queue: Pick<BackupHealth, "waiting" | "failed">;
   indexAt: number | null;
   lastPhone: number | null;
 }
 
 const EMPTY: Overview = {
-  report: storageReport([]),
   sources: [],
-  recent: [],
   activity: [],
-  health: { waiting: 0, failed: 0, lastFinishedAt: null },
+  queue: { waiting: 0, failed: 0 },
   indexAt: null,
   lastPhone: null,
 };
 
 async function loadOverview(): Promise<Overview> {
   const db = libraryDb();
-  const [files, sources, indexAt, lastPhone, activity] = await Promise.all([
-    db.files.toArray(),
+  const [sources, indexAt, lastPhone, activity] = await Promise.all([
     db.sources.filter((s) => s.kind !== "vault" && !s.removedAt).toArray(),
     getMeta<number>(META.lastBackupAt),
     getMeta<number>(META.lastPhoneBackupAt),
@@ -95,20 +90,20 @@ async function loadOverview(): Promise<Overview> {
       .toArray(),
   ]);
   const { waiting, failed } = await countQueue();
-  const recent = files
-    .filter((f) => !f.trashedAt && !f.vault)
-    .sort((a, b) => b.uploadedAt - a.uploadedAt)
-    .slice(0, RECENT);
   return {
-    report: storageReport(files, BIGGEST),
     sources: sources.sort((a, b) => a.createdAt - b.createdAt),
-    recent,
     activity,
-    health: { waiting, failed, lastFinishedAt: recent[0]?.uploadedAt ?? null },
+    queue: { waiting, failed },
     indexAt: indexAt ?? null,
     lastPhone: lastPhone ?? null,
   };
 }
+
+const newestFiles = (files: readonly FileEntry[]) =>
+  files
+    .filter((f) => !f.trashedAt && !f.vault)
+    .sort((a, b) => b.uploadedAt - a.uploadedAt)
+    .slice(0, RECENT);
 
 /** Opens the file on the Files screen, in its own folder. */
 function RecentTile({ entry, index }: { entry: FileEntry; index: number }) {
@@ -244,11 +239,20 @@ export function OverviewScreen() {
   const t = useT();
   const locale = useLocale();
   const ago = useRelativeTime();
-  const { data, loading } = useLive("overview", loadOverview, EMPTY, {
-    tables: ["files", "sources", "queue", "meta", "activity"],
+  const all = useFileList();
+  const rest = useLive("overview", loadOverview, EMPTY, {
+    tables: ["sources", "queue", "meta", "activity"],
     throttleMs: 1500,
     keep: true,
   });
+  const loading = all.loading || rest.loading;
+  const recent = newestFiles(all.files);
+  const data = {
+    ...rest.data,
+    report: storageReport(all.files, BIGGEST),
+    recent,
+    health: { ...rest.data.queue, lastFinishedAt: recent[0]?.uploadedAt ?? null },
+  };
   const empty = !loading && data.report.files === 0 && data.health.waiting === 0;
   const now = useNow();
   const phoneDays =

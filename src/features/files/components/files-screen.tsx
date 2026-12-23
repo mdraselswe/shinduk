@@ -3,35 +3,30 @@
 import {
   ChevronRight,
   CloudUpload,
+  Ellipsis,
   FolderDown,
+  FolderInput,
   LayoutGrid,
   List,
   ListFilter,
-  Loader2,
   Pencil,
   Search,
+  Share2,
   Star,
+  Trash2,
   X,
 } from "lucide-react";
 import type { Route } from "next";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useDeferredValue, useState, type ReactNode } from "react";
-import { toast } from "sonner";
 import { EmptyState } from "@/components/app/empty-state";
 import { Screen } from "@/components/app/screen";
 import { EmptyBox } from "@/components/illustrations/empty-box";
+import { ActionMenu, type Action, type MenuAnchor } from "@/components/ui/action-menu";
 import { Button } from "@/components/ui/button";
 import { ButtonLink } from "@/components/ui/button-link";
 import { Chip, ChipRow } from "@/components/ui/chip";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
+import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Segmented } from "@/components/ui/segmented";
 import { ROUTES } from "@/config/routes";
@@ -39,6 +34,9 @@ import {
   FILE_KINDS,
   libraryDb,
   listFolder,
+  matchesWords,
+  searchWords,
+  useFileList,
   useLive,
   type FileEntry,
   type FolderSummary,
@@ -52,8 +50,11 @@ import { localeHref } from "@/lib/locale-href";
 import { readStorage, writeStorage } from "@/lib/storage";
 import { cn } from "@/lib/utils";
 import { AGE_FILTERS, matchesFilters, SIZE_FILTERS, type AgeFilter, type SizeFilter } from "../filters";
-import { SORT_KEYS, sortFiles, type Sort } from "../sort";
-import { canRenameFolder, folderNameProblem, renameFolder } from "../rename-folder";
+import { useSelectionTools } from "../selection-tools";
+import { sortFiles, type Sort } from "../sort";
+import { useSort } from "../sort-store";
+import { canMoveIn } from "../move-files";
+import { canRenameFolder, renameFolder } from "../rename-folder";
 import { useSelection, useSelectionKeys } from "../use-selection";
 import { useFileActions } from "./file-actions";
 import { FileList, FileListSkeleton, FolderList, type ViewMode } from "./file-list";
@@ -62,7 +63,9 @@ import { FolderDownloadDialog, type FolderDownload } from "./folder-download-dia
 import { useMoveTo } from "./move-dialog";
 import { FileViewer } from "./file-viewer";
 import { LoadMore } from "./load-more";
+import { RenameDialog } from "./rename-dialog";
 import { SelectionBar } from "./selection-bar";
+import { SortControl } from "./sort-control";
 
 const PAGE = 120;
 const RECENT = 30;
@@ -99,14 +102,12 @@ export function ViewToggle({ view, onChange }: { view: ViewMode; onChange: (v: V
   );
 }
 
-async function loadAll(): Promise<{ files: FileEntry[]; sources: Source[] }> {
-  const db = libraryDb();
-  const [files, sources] = await Promise.all([
-    db.files.toArray(),
-    db.sources.filter((s) => s.kind !== "vault").toArray(),
-  ]);
-  return { files: files.filter((f) => !f.trashedAt && !f.vault), sources };
-}
+const loadSources = (): Promise<Source[]> =>
+  Promise.resolve(
+    libraryDb()
+      .sources.filter((s) => s.kind !== "vault")
+      .toArray(),
+  );
 
 /** Every source as a folder, counted in one pass. */
 function sourceFolders(
@@ -132,6 +133,13 @@ function sourceFolders(
   return [...totals.values()].filter((f) => f.fileCount > 0 || !stopped.has(f.path));
 }
 
+/** A folder of a backup; path "" is the backup itself. */
+interface Place {
+  source: Source;
+  path: string;
+  name: string;
+}
+
 interface Filters {
   age: AgeFilter;
   size: SizeFilter;
@@ -146,15 +154,13 @@ export function FilesScreen() {
   const params = useSearchParams();
   const sourceId = params.get("source") ?? "";
   const path = params.get("path") ?? "";
-  const { data, loading } = useLive(
-    "files-screen",
-    loadAll,
-    { files: [], sources: [] },
-    { tables: ["files", "sources"], throttleMs: 800, keep: true },
-  );
+  const all = useFileList();
+  const sources = useLive<Source[]>("files-sources", loadSources, [], { keep: true });
+  const loading = all.loading || sources.loading;
+  const data = { files: all.files.filter((f) => !f.trashedAt && !f.vault), sources: sources.data };
   const [query, setQuery] = useState("");
   const [show, setShow] = useState<Show>(() => CHIPS.find((c) => c === params.get("show")) ?? "all");
-  const [sort, setSort] = useState<Sort>({ key: "name", reverse: false });
+  const [sort, setSort] = useSort("files", { key: "name", reverse: false });
   const [filters, setFilters] = useState<Filters>(NO_FILTERS);
   const [view, setView] = useViewMode();
   const [limit, setLimit] = useState(PAGE);
@@ -169,7 +175,11 @@ export function FilesScreen() {
   const actions = useFileActions();
   const now = useNow();
 
+  /** The folder a menu or a dialog is about: this one, or one in the list. */
+  const [folder, setFolder] = useState<Place | null>(null);
   const [renaming, setRenaming] = useState(false);
+  const [menuAt, setMenuAt] = useState<MenuAnchor | null>(null);
+  const tools = useSelectionTools();
   /** The folder to download, while it asks how. */
   const [downloading, setDownloading] = useState<FolderDownload | null>(null);
   const go = (next: { source?: string; path?: string }, options: { replace?: boolean } = {}) => {
@@ -185,10 +195,10 @@ export function FilesScreen() {
   };
 
   const source = data.sources.find((s) => s.id === sourceId);
-  const q = useDeferredValue(query.trim().toLowerCase());
+  const words = searchWords(useDeferredValue(query));
   const filtering = filters.age !== "any" || filters.size !== "any";
   // Anything that narrows the list looks through every folder below this one.
-  const searching = q.length > 0 || filtering || show !== "all";
+  const searching = words.length > 0 || filtering || show !== "all";
   const atRoot = !source && !searching;
   const prefix = path ? `${path}/` : "";
 
@@ -199,8 +209,8 @@ export function FilesScreen() {
       (f) =>
         (!source || (f.sourceId === source.id && f.path.startsWith(prefix))) &&
         (show === "all" || (show === "favorites" ? f.favorite : f.kind === show)) &&
-        (!q || f.path.toLowerCase().includes(q)) &&
-        (!filtering || matchesFilters(f, filters, now)),
+        (!filtering || matchesFilters(f, filters, now)) &&
+        matchesWords(f.path, words),
     );
   } else if (source) {
     const listing = listFolder(
@@ -233,7 +243,82 @@ export function FilesScreen() {
     ? () => go(crumbs.length ? { source: source.id, path: crumbs.slice(0, -1).join("/") } : {})
     : undefined;
 
-  const inFolder = () => data.files.filter((f) => f.sourceId === source?.id && f.path.startsWith(prefix));
+  const inPlace = (place: Place) =>
+    data.files.filter(
+      (f) => f.sourceId === place.source.id && (!place.path || f.path.startsWith(`${place.path}/`)),
+    );
+  /** What can be done with a whole folder. The files are looked up only when one is chosen. */
+  const placeActions = (place: Place): Action[] => {
+    const here = place.source.id === source?.id && place.path === path;
+    const files = inPlace(place);
+    const gone = () => {
+      if (here) up?.();
+    };
+    return [
+      {
+        key: "share",
+        label: t("files.share"),
+        icon: Share2,
+        disabled: !files.length,
+        onSelect: () => actions.share(files, place.name),
+      },
+      {
+        key: "download",
+        label: t("files.downloadFolder"),
+        icon: FolderDown,
+        disabled: !files.length,
+        onSelect: () =>
+          setDownloading({
+            source: place.source,
+            title: place.name,
+            files,
+            prefix: place.path ? `${place.path}/` : "",
+          }),
+      },
+      ...(files.length ? (tools?.(files, () => undefined) ?? []) : []),
+      ...(place.path && canMoveIn(place.source)
+        ? [
+            {
+              key: "move",
+              label: t("files.moveShort"),
+              icon: FolderInput,
+              onSelect: () => move.folder(place.source, place.path, files, gone),
+            },
+          ]
+        : []),
+      ...(canRenameFolder(place.source, place.path)
+        ? [
+            {
+              key: "rename",
+              label: t("files.rename"),
+              icon: Pencil,
+              onSelect: () => setRenaming(true),
+            },
+          ]
+        : []),
+      // Not for a whole backup: that is stopped on the Backup screen.
+      ...(place.path
+        ? [
+            {
+              key: "trash",
+              label: t("files.trash"),
+              icon: Trash2,
+              destructive: true,
+              divide: true,
+              onSelect: () => {
+                actions.trash(files);
+                gone();
+              },
+            },
+          ]
+        : []),
+    ];
+  };
+  const openMenu = (place: Place, anchor: MenuAnchor) => {
+    setFolder(place);
+    setMenuAt(anchor);
+  };
+  const current: Place | null = source ? { source, path, name: title } : null;
   const downloadZip = ({ title, files, prefix }: FolderDownload) => {
     void actions.downloadZip(
       files,
@@ -259,6 +344,10 @@ export function FilesScreen() {
       view={atRoot ? "grid" : view}
       folders={folders}
       onOpen={(p) => (source ? go({ source: source.id, path: p }) : go({ source: p }))}
+      onMenu={(f, anchor) => {
+        const of = source ?? data.sources.find((s) => s.id === f.path);
+        if (of) openMenu({ source: of, path: source ? f.path : "", name: f.name }, anchor);
+      }}
     />
   );
 
@@ -270,33 +359,55 @@ export function FilesScreen() {
       actions={
         empty ? undefined : (
           <>
-            {source && !searching && canRenameFolder(source, path) ? (
+            {/* On a phone these two are in the folder's menu: the title needs the room. */}
+            {current && !searching && canRenameFolder(current.source, path) ? (
               <Button
                 variant="outline"
                 size="icon"
-                onClick={() => setRenaming(true)}
+                className="max-md:hidden"
+                onClick={() => {
+                  setFolder(current);
+                  setRenaming(true);
+                }}
                 aria-label={t("files.rename")}
                 title={t("files.rename")}
               >
                 <Pencil aria-hidden="true" className="size-4.5" />
               </Button>
             ) : null}
-            {source && !searching && data.files.length ? (
+            {current && !searching && data.files.length ? (
               <Button
                 variant="outline"
                 size="icon"
-                onClick={() => setDownloading({ source, title, files: inFolder(), prefix })}
+                className="max-md:hidden"
+                onClick={() =>
+                  setDownloading({ source: current.source, title, files: inPlace(current), prefix })
+                }
                 aria-label={t("files.downloadFolder")}
                 title={t("files.downloadFolder")}
               >
                 <FolderDown aria-hidden="true" className="size-5" />
               </Button>
             ) : null}
+            {current && !searching ? (
+              <Button
+                variant="outline"
+                size="icon"
+                onClick={(e) => openMenu(current, e.currentTarget)}
+                aria-label={t("files.folderMenu")}
+                title={t("files.folderMenu")}
+                aria-haspopup="menu"
+              >
+                <Ellipsis aria-hidden="true" className="size-5" />
+              </Button>
+            ) : null}
             <FilterButton active={filtering} phone={phone}>
               <FilterPanel
                 filters={filters}
                 onFilters={(f) => narrow(() => setFilters(f))}
-                {...(phone ? { sort, onSort: setSort, view, onView: setView } : {})}
+                sort={sort}
+                onSort={setSort}
+                {...(phone ? { view, onView: setView } : {})}
               />
             </FilterButton>
             <div className="hidden rounded-(--control-radius) bg-card shadow-(--shadow-control) md:block">
@@ -392,15 +503,24 @@ export function FilesScreen() {
       {move.dialog}
       {menu.menu}
       <FolderDownloadDialog folder={downloading} onClose={() => setDownloading(null)} onZip={downloadZip} />
-      {source ? (
-        <RenameFolderDialog
+      <ActionMenu
+        open={menuAt !== null}
+        anchor={menuAt}
+        onClose={() => setMenuAt(null)}
+        title={folder?.name ?? ""}
+        actions={folder && menuAt ? placeActions(folder) : []}
+      />
+      {folder ? (
+        <RenameDialog
           open={renaming}
           onOpenChange={setRenaming}
-          current={title}
-          note={path ? t("files.renameNote") : null}
+          kind="folder"
+          current={folder.name}
+          note={folder.path ? t("files.renameNote") : null}
           onRename={async (name) => {
-            const to = await renameFolder(source.id, path, name);
-            if (path) go({ source: source.id, path: to }, { replace: true });
+            const to = await renameFolder(folder.source.id, folder.path, name);
+            if (folder.path && folder.source.id === source?.id && folder.path === path)
+              go({ source: folder.source.id, path: to }, { replace: true });
           }}
         />
       ) : null}
@@ -453,7 +573,7 @@ function SearchField({ value, onChange }: { value: string; onChange: (value: str
 function FilterButton({ active, phone, children }: { active: boolean; phone: boolean; children: ReactNode }) {
   const t = useT();
   const [open, setOpen] = useState(false);
-  const label = t(phone ? "files.sortAndFilter" : "files.filters");
+  const label = t("files.sortAndFilter");
   const face = (
     <>
       <ListFilter aria-hidden="true" className="size-5" />
@@ -512,8 +632,8 @@ function FilterPanel({
 }: {
   filters: Filters;
   onFilters: (f: Filters) => void;
-  sort?: Sort;
-  onSort?: (s: Sort) => void;
+  sort: Sort;
+  onSort: (s: Sort) => void;
   view?: ViewMode;
   onView?: (v: ViewMode) => void;
 }) {
@@ -533,16 +653,9 @@ function FilterPanel({
           />
         </Field>
       ) : null}
-      {sort && onSort ? (
-        <Field label={t("files.sort")}>
-          <Segmented
-            label={t("files.sort")}
-            value={sort.key}
-            onChange={(key) => onSort({ key, reverse: false })}
-            options={SORT_KEYS.map((k) => ({ value: k, label: t(`files.sort.${k}`) }))}
-          />
-        </Field>
-      ) : null}
+      <Field label={t("files.sort")}>
+        <SortControl sort={sort} onSort={onSort} />
+      </Field>
       <Field label={t("files.age")}>
         <div role="group" aria-label={t("files.age")} className="flex flex-wrap gap-2">
           {AGE_FILTERS.map((a) => (
@@ -620,97 +733,5 @@ function Breadcrumb({
         })}
       </ol>
     </nav>
-  );
-}
-
-function RenameFolderDialog({
-  open,
-  onOpenChange,
-  current,
-  note,
-  onRename,
-}: {
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
-  current: string;
-  note: string | null;
-  onRename: (name: string) => Promise<void>;
-}) {
-  const t = useT();
-  const [name, setName] = useState(current);
-  const [problem, setProblem] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [wasOpen, setWasOpen] = useState(open);
-  if (open !== wasOpen) {
-    setWasOpen(open);
-    if (open) {
-      setName(current);
-      setProblem(null);
-    }
-  }
-
-  const submit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const clean = name.trim();
-    if (clean === current) return onOpenChange(false);
-    const local = folderNameProblem(clean);
-    if (local) return setProblem(t(`files.renameErr.${local}`));
-    setBusy(true);
-    try {
-      await onRename(clean);
-      toast.success(t("files.renamed"));
-      onOpenChange(false);
-    } catch (error) {
-      const code = error instanceof Error ? error.message : "";
-      setProblem(
-        code === "exists" || code === "empty" || code === "slash" || code === "long"
-          ? t(`files.renameErr.${code}`)
-          : t("common.error", { error: code }),
-      );
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle>{t("files.rename")}</DialogTitle>
-          {note ? <DialogDescription>{note}</DialogDescription> : null}
-        </DialogHeader>
-        <form className="grid gap-4" onSubmit={(e) => void submit(e)}>
-          <div className="grid gap-1.5">
-            <Input
-              autoFocus
-              value={name}
-              maxLength={120}
-              aria-label={t("files.renameLabel")}
-              aria-invalid={problem ? true : undefined}
-              aria-describedby={problem ? "rename-problem" : undefined}
-              onChange={(e) => {
-                setName(e.target.value);
-                setProblem(null);
-              }}
-              onFocus={(e) => e.currentTarget.select()}
-            />
-            {problem ? (
-              <p id="rename-problem" role="alert" className="text-sm text-destructive">
-                {problem}
-              </p>
-            ) : null}
-          </div>
-          <DialogFooter>
-            <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
-              {t("common.cancel")}
-            </Button>
-            <Button type="submit" disabled={busy || !name.trim()}>
-              {busy ? <Loader2 aria-hidden="true" className="animate-spin" /> : null}
-              {t("common.save")}
-            </Button>
-          </DialogFooter>
-        </form>
-      </DialogContent>
-    </Dialog>
   );
 }

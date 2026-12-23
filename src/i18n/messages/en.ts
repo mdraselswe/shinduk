@@ -6,6 +6,7 @@
  */
 export const en = {
   "a11y.skip": "Skip to content",
+  "meta.title": "Shinduk — your files, safe in your own Telegram cloud",
   "meta.description":
     "Back up your PC and phone files to your own Telegram cloud, organised by folder and date, in original quality.",
   "nav.main": "Main",
@@ -299,6 +300,13 @@ export const en = {
   "files.sort.name": "Name",
   "files.sort.date": "Date",
   "files.sort.size": "Size",
+  "files.sort.recent": "Latest first",
+  "files.sort.reverse": "Reverse the order",
+  "files.folderMenu": "Folder actions",
+  "files.renameFile": "Rename",
+  "files.renameFileLabel": "File name",
+  "files.renamedFile": "File renamed",
+  "files.renameErr.existsFile": "A file with this name is already here.",
   "files.filter": "Kind",
   "files.kind.all": "All",
   "files.kind.photo": "Photos",
@@ -942,7 +950,7 @@ export const en = {
   "files.renameNote":
     "Its files move with it. Telegram's copy is updated in the background, so keep Shinduk open for a while if the folder is big.",
   "files.renameErr.empty": "Type a name.",
-  "files.renameErr.slash": "A folder name can't contain / or \\.",
+  "files.renameErr.slash": "A name can't contain / or \\.",
   "files.renameErr.long": "Use 120 characters or fewer.",
   "files.renameErr.exists": "A folder with this name is already here.",
   "app.albums": "Albums",
@@ -1053,7 +1061,7 @@ export const en = {
   "files.unfavoriteShort": "Unfavourite",
   "files.trashShort": "Trash",
   "files.sortAndFilter": "Sort and filter",
-  "files.filters": "Filters",
+
   "files.view": "View",
   "files.view.listShort": "List",
   "files.view.gridShort": "Grid",

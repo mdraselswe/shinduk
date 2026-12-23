@@ -3,6 +3,7 @@ import type { Messages } from "./en";
 /** ✏️ বাংলা UI text. Same keys as en.ts (a missing key is a type error). */
 export const bn = {
   "a11y.skip": "মূল অংশে যান",
+  "meta.title": "শিন্দুক — আপনার ফাইল, আপনার নিজের টেলিগ্রাম ক্লাউডে নিরাপদ",
   "meta.description":
     "আপনার পিসি আর ফোনের ফাইল নিজের টেলিগ্রাম ক্লাউডে ব্যাকআপ রাখুন — ফোল্ডার আর তারিখ ধরে সাজানো, আসল কোয়ালিটিতে।",
   "nav.main": "প্রধান",
@@ -290,6 +291,13 @@ export const bn = {
   "files.sort.name": "নাম",
   "files.sort.date": "তারিখ",
   "files.sort.size": "সাইজ",
+  "files.sort.recent": "নতুনগুলো আগে",
+  "files.sort.reverse": "উল্টো করে সাজান",
+  "files.folderMenu": "ফোল্ডারের কাজ",
+  "files.renameFile": "নাম বদলান",
+  "files.renameFileLabel": "ফাইলের নাম",
+  "files.renamedFile": "ফাইলের নাম বদলানো হয়েছে",
+  "files.renameErr.existsFile": "এই নামে একটা ফাইল এখানে আগেই আছে।",
   "files.filter": "ধরন",
   "files.kind.all": "সব",
   "files.kind.photo": "ছবি",
@@ -914,7 +922,7 @@ export const bn = {
   "files.renameNote":
     "ভেতরের ফাইলগুলোও সাথে যাবে। টেলিগ্রামের কপি পেছনে বদলায়, তাই বড় ফোল্ডার হলে কিছুক্ষণ শিন্দুক খোলা রাখুন।",
   "files.renameErr.empty": "একটা নাম লিখুন।",
-  "files.renameErr.slash": "ফোল্ডারের নামে / বা \\ রাখা যায় না।",
+  "files.renameErr.slash": "নামে / বা \\ রাখা যায় না।",
   "files.renameErr.long": "১২০ অক্ষরের মধ্যে রাখুন।",
   "files.renameErr.exists": "এই নামে একটা ফোল্ডার এখানে আগেই আছে।",
   "app.albums": "অ্যালবাম",
@@ -1024,7 +1032,7 @@ export const bn = {
   "files.unfavoriteShort": "প্রিয় নয়",
   "files.trashShort": "ট্র্যাশ",
   "files.sortAndFilter": "সাজান ও ফিল্টার করুন",
-  "files.filters": "ফিল্টার",
+
   "files.view": "দেখার ধরন",
   "files.view.listShort": "তালিকা",
   "files.view.gridShort": "গ্রিড",

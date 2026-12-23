@@ -239,6 +239,15 @@ function Tile({
       >
         <FileThumb entry={entry} near className="size-full" />
         <VideoMark entry={entry} />
+        {/* An album also holds documents: their icon alone doesn't say which one it is. */}
+        {entry.kind === "photo" || entry.kind === "video" ? null : (
+          <span
+            aria-hidden="true"
+            className="absolute inset-x-0 bottom-0 line-clamp-2 bg-card/90 px-2 py-1 text-left text-[0.6875rem] leading-snug font-semibold break-words text-foreground md:text-xs"
+          >
+            {entry.name}
+          </span>
+        )}
         {entry.favorite ? (
           <Star
             aria-hidden="true"

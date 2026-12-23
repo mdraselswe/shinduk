@@ -78,6 +78,7 @@ export async function restoreVersion(version: FileEntry, current: FileEntry): Pr
     trashedAt: null,
     favorite: false,
   };
+  delete copy.changed;
   delete copy.replacedBy;
   delete copy.originPath;
   await db.transaction("rw", [db.files, db.thumbs], async () => {

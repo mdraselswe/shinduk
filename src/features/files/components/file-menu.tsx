@@ -1,6 +1,6 @@
 "use client";
 
-import { CircleCheck, Download, Info, Share2, Star, Trash2 } from "lucide-react";
+import { CircleCheck, Download, Info, Pencil, Share2, Star, Trash2 } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { ActionMenu, type Action, type MenuAnchor } from "@/components/ui/action-menu";
 import { formatBytes, type FileEntry } from "@/features/library";
@@ -41,6 +41,16 @@ export function useEntryActions(actions: FileActions): (entry: FileEntry) => Act
       checked: entry.favorite ?? false,
       onSelect: () => void starOf(actions)([entry], !entry.favorite),
     },
+    ...(entry.vault
+      ? []
+      : [
+          {
+            key: "rename",
+            label: t("files.renameFile"),
+            icon: Pencil,
+            onSelect: () => actions.rename(entry),
+          },
+        ]),
     { key: "info", label: t("files.info"), icon: Info, onSelect: () => actions.info(entry) },
     {
       key: "trash",

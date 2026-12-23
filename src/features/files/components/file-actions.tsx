@@ -8,8 +8,10 @@ import { ShareDialog, type ShareTarget } from "@/features/share";
 import { useFormatter, useT } from "@/i18n/client";
 import { missingOnTelegram, saveFile, saveZip, zipItems } from "../file-io";
 import { forgetMissing, moveToTrash, restoreFromTrash } from "../library-actions";
+import { renameFile } from "../move-files";
 import { EarlierVersions } from "./earlier-versions";
 import { displayNameOf, useDisplayName } from "./file-thumb";
+import { RenameDialog } from "./rename-dialog";
 
 /**
  * The common file actions with their dialogs and toasts. Render `dialogs`
@@ -22,12 +24,15 @@ export function useFileActions(): {
   /** `group`: the album or person these files are; it names the link and its ZIP. */
   share: (entries: readonly FileEntry[], group?: string) => void;
   info: (entry: FileEntry) => void;
+  rename: (entry: FileEntry) => void;
   trash: (entries: readonly FileEntry[]) => void;
   dialogs: ReactNode;
 } {
   const t = useT();
   const [shareTarget, setShareTarget] = useState<ShareTarget | null>(null);
   const [infoEntry, setInfoEntry] = useState<FileEntry | null>(null);
+  const [renamed, setRenamed] = useState<FileEntry | null>(null);
+  const [renaming, setRenaming] = useState(false);
 
   const downloadZip = async (entries: readonly FileEntry[], zipName: string, paths?: readonly string[]) => {
     const id = toast.loading(t("files.zipping", { count: entries.length }));
@@ -109,11 +114,24 @@ export function useFileActions(): {
     downloadZip,
     share,
     info: setInfoEntry,
+    rename: (entry) => {
+      setRenamed(entry);
+      setRenaming(true);
+    },
     trash,
     dialogs: (
       <>
         <ShareDialog target={shareTarget} onClose={() => setShareTarget(null)} />
         <InfoDialog entry={infoEntry} onClose={() => setInfoEntry(null)} download={download} />
+        {renamed ? (
+          <RenameDialog
+            open={renaming}
+            onOpenChange={setRenaming}
+            kind="file"
+            current={renamed.name}
+            onRename={(name) => renameFile(renamed, name)}
+          />
+        ) : null}
       </>
     ),
   };

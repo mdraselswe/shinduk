@@ -1,7 +1,7 @@
 "use client";
 
 import { addToAlbum, createAlbum } from "@/features/albums";
-import { effectiveDate, getMeta, libraryDb, markDirty, setMeta } from "@/features/library";
+import { changedNow, effectiveDate, getMeta, libraryDb, markDirty, setMeta } from "@/features/library";
 import { planTakeout, readSidecar, type TakeoutFile, type TakeoutPlan } from "./takeout-plan";
 
 /**
@@ -68,7 +68,7 @@ export async function finishTakeout(
       takenAt,
       date: effectiveDate({ takenAt, modifiedAt: file.modifiedAt }),
       favorite: file.favorite || facts.favorite,
-      changedAt: Date.now(),
+      ...changedNow(file, facts.favorite && !file.favorite ? ["date", "star"] : ["date"], Date.now()),
     });
     changed += 1;
   }

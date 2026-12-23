@@ -30,7 +30,7 @@ type Listener = () => void;
 const listeners = new Set<Listener>();
 let key: CryptoKey | null = null;
 /** Which vault is open, by its salt: nearly always the only one there is. */
-let open: string | null = null;
+let openSalt: string | null = null;
 let timer: ReturnType<typeof setTimeout> | undefined;
 let version = 0;
 const names = new Map<string, string>();
@@ -93,7 +93,7 @@ export async function vaultAnywhere(): Promise<boolean> {
 
 function setKey(next: CryptoKey | null, salt: string | null = null) {
   key = next;
-  open = salt;
+  openSalt = salt;
   names.clear();
   touch();
   emit();
@@ -157,7 +157,7 @@ export async function forgetUploadedNames(): Promise<void> {
 
 /** The open vault's wrapped keys. */
 async function openKeys(): Promise<{ keys: VaultKeys; key: CryptoKey }> {
-  const keys = (await allVaultKeys()).find((k) => k.salt === open);
+  const keys = (await allVaultKeys()).find((k) => k.salt === openSalt);
   if (!keys || !key) throw new Error("vault-locked");
   return { keys, key };
 }

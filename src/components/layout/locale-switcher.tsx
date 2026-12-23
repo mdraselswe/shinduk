@@ -2,20 +2,16 @@
 
 import { Languages } from "lucide-react";
 import type { Route } from "next";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { buttonVariants } from "@/components/ui/button";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
-import { Button } from "@/components/ui/button";
 import { LOCALES, localeName, localePath, splitLocale } from "@/config/locale";
 import { useLocale, useT } from "@/i18n/client";
 import { STORAGE_KEYS, writeStorage } from "@/lib/storage";
 import { cn } from "@/lib/utils";
+
+const LocaleMenu = dynamic(() => import("./locale-menu"));
 
 /**
  * Links to the current page in the other languages. Hidden with one language,
@@ -48,33 +44,5 @@ export function LocaleSwitcher() {
     );
   }
 
-  return (
-    <DropdownMenu>
-      <DropdownMenuTrigger
-        render={
-          <Button variant="ghost" size="icon" aria-label={t("locale.switch")}>
-            <Languages aria-hidden="true" />
-          </Button>
-        }
-      />
-      <DropdownMenuContent align="end" className="w-40">
-        {LOCALES.map((l) => (
-          <DropdownMenuItem
-            key={l}
-            render={
-              <Link
-                href={hrefFor(l)}
-                hrefLang={l}
-                lang={l}
-                onClick={() => writeStorage(STORAGE_KEYS.locale, l)}
-              />
-            }
-            aria-current={l === locale ? "true" : undefined}
-          >
-            {localeName(l)}
-          </DropdownMenuItem>
-        ))}
-      </DropdownMenuContent>
-    </DropdownMenu>
-  );
+  return <LocaleMenu hrefFor={hrefFor} />;
 }

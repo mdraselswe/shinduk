@@ -1,20 +1,35 @@
 "use client";
 
-import { CornerDownLeft, Search } from "lucide-react";
+import { BookImage, CornerDownLeft, Search, UsersRound, type LucideIcon } from "lucide-react";
 import type { Route } from "next";
 import { useRouter } from "next/navigation";
+
 import { type ReactNode, type RefObject, useDeferredValue, useId, useRef, useState } from "react";
 import { IconTile } from "@/components/app/icon-tile";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
-import { ROUTES } from "@/config/routes";
+import { features } from "@/config";
+import { ROUTES, type AppRoute } from "@/config/routes";
 import { FileThumb } from "@/features/files";
-import { formatBytes, libraryDb, useLive, type FileEntry } from "@/features/library";
+import {
+  formatBytes,
+  libraryDb,
+  matchesWords,
+  searchText,
+  searchWords,
+  useLive,
+  type AlbumEntry,
+  type FileEntry,
+  type PersonEntry,
+} from "@/features/library";
+import { peopleEnabled } from "@/features/people";
 import { useFormatter, useLocale, useT } from "@/i18n/client";
 import { localeHref } from "@/lib/locale-href";
 import { cn } from "@/lib/utils";
 import { ALL_NAV } from "./nav";
 
 const MAX_FILES = 12;
+/** Albums, and people, shown at most. */
+const MAX_NAMES = 5;
 
 interface Hit {
   key: string;
@@ -25,19 +40,40 @@ interface Hit {
 }
 
 /** Newest files whose name or folder contains every word. */
-async function findFiles(query: string): Promise<FileEntry[]> {
-  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
-  if (words.length === 0) return [];
+async function findFiles(words: readonly string[]): Promise<FileEntry[]> {
   return libraryDb()
     .files.orderBy("date")
     .reverse()
-    .filter((f) => {
-      if (f.trashedAt || f.vault) return false;
-      const text = f.path.toLowerCase();
-      return words.every((w) => text.includes(w));
-    })
+    .filter((f) => !f.trashedAt && !f.vault && matchesWords(f.path, words))
     .limit(MAX_FILES)
     .toArray();
+}
+
+interface Found {
+  files: FileEntry[];
+  albums: AlbumEntry[];
+  people: PersonEntry[];
+}
+const NOTHING: Found = { files: [], albums: [], people: [] };
+
+async function find(query: string): Promise<Found> {
+  const words = searchWords(query);
+  if (words.length === 0) return NOTHING;
+  const db = libraryDb();
+  const [files, albums, people] = await Promise.all([
+    findFiles(words),
+    db.albums
+      .filter((a) => matchesWords(a.name, words))
+      .limit(MAX_NAMES)
+      .toArray(),
+    features.people && peopleEnabled()
+      ? db.people
+          .filter((p) => !p.hidden && !!p.name && matchesWords(p.name, words))
+          .limit(MAX_NAMES)
+          .toArray()
+      : [],
+  ]);
+  return { files, albums, people };
 }
 
 export function PaletteDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
@@ -67,15 +103,23 @@ function Body({ input, onClose }: { input: RefObject<HTMLInputElement | null>; o
   const [query, setQuery] = useState("");
   const [at, setAt] = useState(0);
   const text = useDeferredValue(query.trim());
-  const { data: files, loading } = useLive(`palette:${text}`, () => findFiles(text), []);
+  const { data: found, loading } = useLive(`palette:${text}`, () => find(text), NOTHING);
 
   const to = (path: string) => {
     onClose();
     router.push(path as Route);
   };
-  const lower = text.toLowerCase();
+  const byName =
+    (route: AppRoute, icon: LucideIcon, kind: string) => (item: { id: string; name: string | null }) => ({
+      key: item.id,
+      label: item.name ?? "",
+      detail: kind,
+      lead: <IconTile icon={icon} className="size-9" iconClassName="size-4.5" />,
+      go: () => to(`${localeHref(locale, route)}?id=${encodeURIComponent(item.id)}`),
+    });
+  const wanted = searchText(text);
   const hits: Hit[] = [
-    ...ALL_NAV.filter((n) => !lower || t(n.label).toLowerCase().includes(lower)).map((n) => {
+    ...ALL_NAV.filter((n) => !wanted || searchText(t(n.label)).includes(wanted)).map((n) => {
       return {
         key: n.href,
         label: t(n.label),
@@ -83,7 +127,9 @@ function Body({ input, onClose }: { input: RefObject<HTMLInputElement | null>; o
         go: () => to(localeHref(locale, n.href)),
       };
     }),
-    ...(text ? files : []).map((f) => ({
+    ...found.albums.map(byName(ROUTES.albums, BookImage, t("app.albums"))),
+    ...found.people.map(byName(ROUTES.people, UsersRound, t("app.people"))),
+    ...found.files.map((f) => ({
       key: f.id,
       label: f.name,
       detail: `${fmt.date(f.date, { dateStyle: "medium" })}, ${formatBytes(f.size)}`,

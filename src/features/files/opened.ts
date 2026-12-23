@@ -1,5 +1,5 @@
 import { features } from "@/config";
-import { previewMode, type FileEntry } from "@/features/library";
+import { keepLight, lightCopy, previewMode, type FileEntry } from "@/features/library";
 import { fileBlob } from "./file-io";
 import { canKeep, isKept, isPhone, keepOpened, openedCopy } from "./opened-store";
 
@@ -18,6 +18,30 @@ export function mayFetchAhead(on: { type: string | undefined; saveData: boolean;
   return on.type !== undefined || !on.phone;
 }
 
+/** Makes a light copy of a photo that has none, on a computer that opened it anyway. */
+type LightMaker = (entry: FileEntry, picture: Blob) => Promise<Blob | undefined>;
+let lightMaker: LightMaker | null = null;
+/** Set from outside: making pictures smaller is the uploader's (src/features/session/background.ts). */
+export function setLightMaker(maker: LightMaker | null): void {
+  lightMaker = maker;
+}
+
+async function makeLight(entry: FileEntry, picture: Blob): Promise<void> {
+  if (entry.light || entry.vault || isPhone()) return;
+  const blob = await lightMaker?.(entry, picture);
+  if (blob) await keepLight(entry.id, blob);
+}
+
+/** The photo's light copy: from this device if it was opened before, else from Telegram. Null when it has none. */
+export async function lightPicture(entry: FileEntry): Promise<Blob | null> {
+  if (!features.media.lightCopy.enabled || entry.vault) return null;
+  const kept = await openedCopy(entry, true);
+  if (kept) return kept;
+  const blob = await lightCopy(entry).catch(() => null);
+  if (blob && entry.light) void keepOpened(entry, blob, true);
+  return blob;
+}
+
 async function fetchPicture(entry: FileEntry, signal: AbortSignal, onProgress: Report): Promise<Blob> {
   let blob = await fileBlob(entry, { signal, onProgress });
   // A download that was stopped can end early without an error: never keep half a picture.
@@ -27,7 +51,10 @@ async function fetchPicture(entry: FileEntry, signal: AbortSignal, onProgress: R
     const { heicTo } = await import("heic-to");
     blob = await heicTo({ blob, type: "image/jpeg", quality: 0.9 });
   }
-  if (whole) void keepOpened(entry, blob);
+  if (whole) {
+    void keepOpened(entry, blob);
+    void makeLight(entry, blob).catch(() => undefined);
+  }
   return blob;
 }
 
@@ -61,11 +88,16 @@ export async function pictureBlob(
 
 /** Fetches the next photo while the person looks at this one, so a swipe shows it at once. */
 export async function fetchAhead(entry: FileEntry): Promise<void> {
-  if (!features.media.nextPhoto || !canKeep(entry) || entry.size > AHEAD_LIMIT) return;
-  if (previewMode(entry.name, entry.mime) !== "image" || ahead?.id === entry.id) return;
+  if (!features.media.nextPhoto || !canKeep(entry) || isKept(entry.id)) return;
   const net = (navigator as Navigator & { connection?: { type?: string; saveData?: boolean } }).connection;
-  if (!mayFetchAhead({ type: net?.type, saveData: net?.saveData ?? false, phone: isPhone() })) return;
-  if (isKept(entry.id)) return;
+  const on = { type: net?.type, saveData: net?.saveData ?? false };
+  // So small that a phone which can't tell its connection may have it too.
+  if (isPhone() && entry.light) {
+    if (mayFetchAhead({ ...on, phone: false })) await lightPicture(entry);
+    return;
+  }
+  if (entry.size > AHEAD_LIMIT || previewMode(entry.name, entry.mime) !== "image") return;
+  if (ahead?.id === entry.id || !mayFetchAhead({ ...on, phone: isPhone() })) return;
   stopAhead();
   const controller = new AbortController();
   const mine = {

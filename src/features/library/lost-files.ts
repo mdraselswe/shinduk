@@ -1,4 +1,5 @@
 import { telegram } from "@/infrastructure/telegram";
+import { changedNow } from "./changed";
 import { getMeta, libraryDb, markDirty, META, setMeta } from "./db";
 import { rememberDeleted } from "./library-service";
 import type { FileEntry } from "./types";
@@ -115,7 +116,12 @@ export async function replaceLost(
       await db.files.delete(old.id);
       await db.files.put({ ...old, ...copy, id, changedAt: now });
       // Its earlier versions stay its own.
-      await db.files.where("replacedBy").equals(old.id).modify({ replacedBy: id, changedAt: now });
+      await db.files
+        .where("replacedBy")
+        .equals(old.id)
+        .modify((f) => {
+          Object.assign(f, changedNow(f, ["trash"], now), { replacedBy: id });
+        });
       const thumb = await db.thumbs.get(old.id);
       if (thumb) {
         await db.thumbs.delete(old.id);
@@ -128,7 +134,7 @@ export async function replaceLost(
         const album = await db.albums.get(albumId);
         await db.albums.update(albumId, {
           updatedAt: now,
-          ...(album?.coverFileId === old.id ? { coverFileId: id } : {}),
+          ...(album?.coverFileId === old.id ? { coverFileId: id, coverAt: now } : {}),
         });
       }
       await db.faces.where("fileId").equals(old.id).modify({ fileId: id });

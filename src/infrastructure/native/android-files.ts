@@ -110,9 +110,12 @@ export class AndroidFile extends File {
     return app().call("hash", this.place);
   }
 
-  /** Date, size in pixels and thumbnail, read by Android, which also opens HEIC and any video. */
-  info(kind: string): Promise<AndroidMediaInfo> {
-    return app().call("info", { ...this.place, kind });
+  /**
+   * Date, size in pixels and thumbnail, read by Android, which also opens HEIC and any video.
+   * `light`: also a copy this many pixels long; 0 for none.
+   */
+  info(kind: string, light = 0): Promise<AndroidMediaInfo> {
+    return app().call("info", { ...this.place, kind, light });
   }
 }
 

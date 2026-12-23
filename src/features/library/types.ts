@@ -11,6 +11,9 @@ export interface RemotePart {
   size: number;
 }
 
+/** What of a file can change after its backup: where it is, trash and versions, the star, its date. */
+export type ChangeGroup = "place" | "trash" | "star" | "date";
+
 export interface FileEntry {
   id: string;
   sourceId: string;
@@ -27,6 +30,8 @@ export interface FileEntry {
    * Merging another device's backup, the newer of the two wins for those.
    */
   changedAt?: number;
+  /** The same for each group on its own (changed.ts). Unset: `changedAt` counts for all of them. */
+  changed?: Partial<Record<ChangeGroup, number>>;
   name: string;
   size: number;
   mime: string;
@@ -56,6 +61,16 @@ export interface FileEntry {
   duration?: number;
   /** Average colour of a photo or video frame ("#rrggbb"), shown while the thumbnail loads. */
   tint?: string;
+  /** Where its light copy is (light-copies.ts). Never on a vault file. */
+  light?: LightPlace;
+}
+
+/** A piece of a file on Telegram that joins many light copies. */
+export interface LightPlace {
+  chatId: number;
+  messageId: number;
+  offset: number;
+  length: number;
 }
 
 export interface Source {
@@ -288,8 +303,23 @@ export interface AlbumEntry {
   /** The photo shown on the album; the newest photo when unset or gone. */
   coverFileId?: string;
   createdAt: number;
-  /** Changes on every rename, add and remove: across devices the newer album wins. */
+  /** Changes on every rename, add and remove. */
   updatedAt: number;
+  /**
+   * When its name last changed. With it set on both sides, two devices' albums
+   * are joined (name, cover and each file on its own); without it, on an album
+   * from an older version of the app, the newer album wins as a whole.
+   */
+  namedAt?: number;
+  /** When its cover was last chosen. */
+  coverAt?: number;
+  /** Files taken out of it lately, so another device doesn't bring them back. */
+  removed?: AlbumRemoval[];
+}
+
+export interface AlbumRemoval {
+  fileId: string;
+  at: number;
 }
 
 /** One file in one album. */

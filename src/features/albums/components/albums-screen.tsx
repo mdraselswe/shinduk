@@ -30,6 +30,7 @@ import {
   useFileActions,
   useFileMenu,
   useSelection,
+  useSelectionKeys,
 } from "@/features/files";
 import { groupByMonth, type FileEntry } from "@/features/library";
 import { useT } from "@/i18n/client";
@@ -182,6 +183,11 @@ function AlbumView({ id }: { id: string }) {
       action: { label: t("albums.undo"), onClick: () => void restoreAlbumItems(removed) },
     });
   };
+  // Ctrl A, Esc and Delete, as in Photos; here Delete only takes them out of the album.
+  useSelectionKeys(selection, (entries) => {
+    selection.clear();
+    void remove(entries);
+  });
   const toolsFor = (entry: FileEntry): Action[] => [
     {
       key: "cover",

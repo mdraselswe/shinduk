@@ -110,8 +110,6 @@ export const siteSchema = z.object({
   }),
   socials: z.array(z.object({ kind: z.enum(SOCIAL_KINDS), url: z.url() })),
   seo: z.object({
-    /** Default page title (home page). */
-    title: z.string().min(1),
     keywords: z.array(z.string()),
   }),
 });
@@ -149,6 +147,15 @@ export const featuresSchema = z.object({
       enabled: z.boolean(),
       phoneMB: z.number().int().positive(),
       desktopMB: z.number().int().positive(),
+    }),
+    /**
+     * A copy of each new photo this many pixels long (JPEG, about 200 KB) to look at; the original
+     * comes when zooming in, on a big screen, and for downloads. Only for photos above `fromMB`.
+     */
+    lightCopy: z.object({
+      enabled: z.boolean(),
+      px: z.number().int().min(640).max(2560),
+      fromMB: z.number().positive(),
     }),
     /** Fetch the next photo while this one is on screen (not on mobile data). Needs `keepOpened`. */
     nextPhoto: z.boolean(),

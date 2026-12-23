@@ -63,6 +63,7 @@ vi.mock("./media-worker-client", { spy: true });
 vi.mock("./media-info", () => ({ readMediaInfo }));
 vi.mock("./sources", () => ({
   fileFromSource: () => Promise.resolve(null),
+  folderHandle: () => Promise.resolve(null),
   folderPermission: () => Promise.resolve("prompt"),
 }));
 

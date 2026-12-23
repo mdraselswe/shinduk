@@ -16,6 +16,8 @@ interface Handlers {
   onNext: () => void;
   onClose: () => void;
   onTap: () => void;
+  /** Zoomed in: the picture is looked at closely. */
+  onZoom: () => void;
 }
 
 /**
@@ -46,6 +48,7 @@ export function useViewerGestures(
     z.y = Math.max(-limitY, Math.min(limitY, z.y));
     el.style.transition = smooth ? SETTLE : "none";
     el.style.transform = `translate(${String(z.x)}px, ${String(z.y)}px) scale(${String(z.scale)})`;
+    if (z.scale > 1.1) handlers.onZoom();
   };
   /** Zooms around a point of the stage (its centre is 0, 0). */
   const zoomAt = (scale: number, px: number, py: number, smooth: boolean) => {

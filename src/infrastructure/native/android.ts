@@ -35,6 +35,8 @@ export interface AndroidMediaInfo {
   duration?: number;
   /** A small JPEG, base64. */
   thumb?: string;
+  /** A JPEG as long as was asked with `light`, base64. Older apps never send it. */
+  light?: string;
 }
 
 interface Calls {
@@ -94,7 +96,7 @@ interface Calls {
   list: [AndroidPlace, AndroidEntry[]];
   stat: [AndroidPlace, AndroidEntry | null];
   hash: [AndroidPlace, string];
-  info: [AndroidPlace & { kind: string }, AndroidMediaInfo];
+  info: [AndroidPlace & { kind: string; light: number }, AndroidMediaInfo];
   save: [{ name: string; type: string; share: boolean }, number];
   saved: [{ save: number; cancelled?: boolean }, string | null];
   share: [{ text: string; files: string[] }, null];

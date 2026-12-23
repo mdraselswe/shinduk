@@ -23,7 +23,8 @@ import { toast } from "sonner";
 import { features } from "@/config";
 import { fileBlob, forgetBlocks, missingOnTelegram, streamUrl } from "../file-io";
 import { forgetMissing } from "../library-actions";
-import { fetchAhead, pictureBlob, stopAhead } from "../opened";
+import { fetchAhead, lightPicture, pictureBlob, stopAhead } from "../opened";
+import { isKept, isPhone } from "../opened-store";
 import { FileThumb, KIND_ICONS, useDisplayName } from "./file-thumb";
 import { useViewerGestures } from "./use-viewer-gestures";
 
@@ -39,12 +40,50 @@ type Loaded =
   | { kind: "big" }
   | { kind: "error" };
 
-/** `attempt`: tried again after a failure. `whole`: music that didn't play as a stream is downloaded first. */
-function usePreview(entry: FileEntry, force: boolean, attempt: number, whole: boolean): Loaded {
+/**
+ * The address of a photo's light copy; null when there is none or none is
+ * needed (the photo itself is on this device), undefined while it is looked for.
+ */
+function useLight(entry: FileEntry): string | null | undefined {
+  const [wanted] = useState(
+    () => ["image", "heic"].includes(previewMode(entry.name, entry.mime)) && !isKept(entry.id),
+  );
+  const [url, setUrl] = useState<string | null>();
+  useEffect(() => {
+    if (!wanted) return;
+    let made: string | null = null;
+    let live = true;
+    void lightPicture(entry)
+      .catch(() => null)
+      .then((blob) => {
+        if (!live) return;
+        made = blob ? URL.createObjectURL(blob) : null;
+        setUrl(made);
+      });
+    return () => {
+      live = false;
+      if (made) URL.revokeObjectURL(made);
+    };
+  }, [entry, wanted]);
+  return wanted ? url : null;
+}
+
+/**
+ * `attempt`: tried again after a failure. `whole`: music that didn't play as a stream is downloaded first.
+ * `wait`: not now; a light copy may be enough.
+ */
+function usePreview(
+  entry: FileEntry,
+  force: boolean,
+  attempt: number,
+  whole: boolean,
+  wait: boolean,
+): Loaded {
   const [state, setState] = useState<{ id: string; loaded: Loaded }>({ id: "", loaded: { kind: "idle" } });
   const mode = previewMode(entry.name, entry.mime);
 
   useEffect(() => {
+    if (wait) return;
     const controller = new AbortController();
     let objectUrl: string | null = null;
     const set = (loaded: Loaded) => !controller.signal.aborted && setState({ id: entry.id, loaded });
@@ -78,7 +117,7 @@ function usePreview(entry: FileEntry, force: boolean, attempt: number, whole: bo
       controller.abort();
       if (objectUrl) URL.revokeObjectURL(objectUrl);
     };
-  }, [entry, mode, force, attempt, whole]);
+  }, [entry, mode, force, attempt, whole, wait]);
 
   return state.id === entry.id ? state.loaded : { kind: "idle" };
 }
@@ -177,6 +216,8 @@ function Viewer({
   const fmt = useFormatter();
   const name = useDisplayName(entry);
   const [bare, setBare] = useState(false);
+  /** The photo that was zoomed into: its original is worth its download. */
+  const [zoomed, setZoomed] = useState<string | null>(null);
   const stage = useRef<HTMLDivElement>(null);
   const track = useRef<HTMLDivElement>(null);
   const picture = useRef<HTMLDivElement>(null);
@@ -191,6 +232,7 @@ function Viewer({
     onNext: () => go(next),
     onClose: () => onView(null),
     onTap: () => image && setBare((b) => !b),
+    onZoom: () => setZoomed(entry.id),
   });
 
   const onKey = useEffectEvent((e: KeyboardEvent) => {
@@ -243,7 +285,13 @@ function Viewer({
           ref={picture}
           className="absolute inset-x-0 top-(--bar) bottom-0 grid place-items-center"
         >
-          <Preview entry={entry} name={name} next={next} onDownload={onDownload} />
+          <Preview
+            entry={entry}
+            name={name}
+            next={next}
+            zoomed={zoomed === entry.id}
+            onDownload={onDownload}
+          />
         </div>
         {next ? <Neighbour key={next.id} entry={next} side="next" /> : null}
       </div>
@@ -363,9 +411,10 @@ function Preview(props: {
   entry: FileEntry;
   name: string;
   next: FileEntry | undefined;
+  zoomed: boolean;
   onDownload: () => void;
 }) {
-  const { name, next, onDownload } = props;
+  const { name, next, zoomed, onDownload } = props;
   const t = useT();
   const confirm = useConfirm();
   // The first version of this file: marking it a favourite must not load the picture again.
@@ -374,11 +423,15 @@ function Preview(props: {
   const [playFailed, setPlayFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const [whole, setWhole] = useState(false);
-  const preview = usePreview(entry, force, attempt, whole);
+  const light = useLight(entry);
+  // On a phone's screen the light copy looks the same as the original, until it is zoomed.
+  const enough = light === undefined || (light !== null && !zoomed && isPhone());
+  const preview = usePreview(entry, force, attempt, whole, enough);
   const loaded: Loaded = playFailed ? { kind: "error" } : preview;
   const gone = useGone(entry, loaded.kind === "error");
   // This one is on screen: time to fetch the next.
-  const ready = loaded.kind === "url" && loaded.mode === "image";
+  const sharp = loaded.kind === "url" && loaded.mode === "image";
+  const ready = sharp || (light !== null && light !== undefined && enough);
   const nextId = next?.id;
   const getNext = useEffectEvent(() => {
     if (next) void fetchAhead(next);
@@ -389,23 +442,39 @@ function Preview(props: {
   const Icon = KIND_ICONS[entry.kind];
   const inset = "size-full pt-[calc(var(--safe-t)+3.25rem)] pb-[calc(var(--safe-b)+3.25rem)] md:py-0";
 
-  if (loaded.kind === "url") {
-    if (loaded.mode === "image") {
-      return (
-        <>
-          <span className="absolute inset-0 grid place-items-center">
-            <Placeholder entry={entry} />
+  if (sharp || light) {
+    const picture = sharp ? loaded.url : null;
+    return (
+      <>
+        <span className="absolute inset-0 grid place-items-center">
+          <Placeholder entry={entry} />
+        </span>
+        {/* The light copy stays under the original, so nothing flickers when that arrives. */}
+        {[light, picture].map((url, i) =>
+          url ? (
+            // eslint-disable-next-line @next/next/no-img-element -- a blob: URL decoded in the browser
+            <img
+              key={i === 0 ? "light" : "original"}
+              src={url}
+              alt={i === 0 && picture ? "" : name}
+              draggable={false}
+              className="absolute inset-0 size-full appear object-contain"
+            />
+          ) : null,
+        )}
+        {light && loaded.kind === "loading" ? (
+          <span
+            role="status"
+            className="absolute right-4 bottom-[calc(var(--safe-b)+5.5rem)] rounded-full bg-scrim/60 p-1.5 md:bottom-4"
+          >
+            <ProgressRing value={loaded.percent ? loaded.percent / 100 : null} size={22} stroke={2.5} />
+            <span className="sr-only">{t("viewer.loading", { percent: loaded.percent })}</span>
           </span>
-          {/* eslint-disable-next-line @next/next/no-img-element -- a blob: URL decoded in the browser */}
-          <img
-            src={loaded.url}
-            alt={name}
-            draggable={false}
-            className="absolute inset-0 size-full appear object-contain"
-          />
-        </>
-      );
-    }
+        ) : null}
+      </>
+    );
+  }
+  if (loaded.kind === "url") {
     if (loaded.mode === "video")
       return (
         <video

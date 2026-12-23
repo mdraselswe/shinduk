@@ -12,6 +12,8 @@ import { Button } from "@/components/ui/button";
 import { libraryDb, useLive, type FileEntry } from "@/features/library";
 import { useT } from "@/i18n/client";
 import { deleteForever, restoreFromTrash } from "../library-actions";
+import { LIST_SORT_KEYS, sortFiles } from "../sort";
+import { useSort } from "../sort-store";
 import { useSelection, useSelectionKeys } from "../use-selection";
 import { useFileActions } from "./file-actions";
 import { FileList, FileListSkeleton } from "./file-list";
@@ -20,17 +22,20 @@ import { FileViewer } from "./file-viewer";
 import { usePages } from "./load-more";
 import { useViewMode, ViewToggle } from "./files-screen";
 import { SelectionBar } from "./selection-bar";
+import { SortButton } from "./sort-control";
 
 async function loadTrash(): Promise<FileEntry[]> {
   // Only files in the trash have a number here, so only they are in this index.
   const items = await libraryDb().files.where("trashedAt").above(0).toArray();
   // Earlier versions of files are listed with the file (its details), not here.
-  return items.filter((f) => !f.replacedBy).sort((a, b) => (b.trashedAt ?? 0) - (a.trashedAt ?? 0));
+  return items.filter((f) => !f.replacedBy);
 }
 
 export function TrashScreen() {
   const t = useT();
-  const { data: items, loading } = useLive("trash", loadTrash, [], { keep: true });
+  const { data, loading } = useLive("trash", loadTrash, [], { keep: true });
+  const [sort, setSort] = useSort("trash", { key: "recent", reverse: false });
+  const items = sortFiles(data, sort);
   const { shown, more } = usePages(items);
   const [view, setView] = useViewMode();
   const [viewing, setViewing] = useState<string | null>(null);
@@ -95,6 +100,7 @@ export function TrashScreen() {
             <Button variant="destructive" onClick={() => setDoomed(items)}>
               {t("trash.emptyAll")}
             </Button>
+            <SortButton keys={LIST_SORT_KEYS} sort={sort} onSort={setSort} />
             <div className="hidden rounded-(--control-radius) bg-card shadow-(--shadow-control) md:block">
               <ViewToggle view={view} onChange={setView} />
             </div>

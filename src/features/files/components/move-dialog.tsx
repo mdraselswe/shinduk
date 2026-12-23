@@ -16,6 +16,7 @@ import {
 import { Input } from "@/components/ui/input";
 import {
   baseName,
+  isInside,
   joinPath,
   libraryDb,
   sourceLabel,
@@ -25,7 +26,7 @@ import {
 } from "@/features/library";
 import { useT } from "@/i18n/client";
 import { cn } from "@/lib/utils";
-import { canMoveIn, foldersOf, moveFiles, sharedSource, undoMove } from "../move-files";
+import { canMoveIn, foldersOf, moveFiles, moveFolder, sharedSource, undoMove } from "../move-files";
 import { folderNameProblem } from "../rename-folder";
 
 async function loadSources(): Promise<Source[]> {
@@ -39,6 +40,8 @@ async function loadSources(): Promise<Source[]> {
  */
 export function useMoveTo(): {
   action: (entries: readonly FileEntry[], clear: () => void) => Action | null;
+  /** The same for a whole folder: it keeps the folders inside it. `done` runs once it has moved. */
+  folder: (source: Source, path: string, entries: readonly FileEntry[], done: () => void) => void;
   dialog: React.ReactNode;
 } {
   const t = useT();
@@ -46,8 +49,9 @@ export function useMoveTo(): {
     tables: ["sources"],
     throttleMs: 1000,
   });
-  const [moving, setMoving] = useState<{ source: Source; entries: readonly FileEntry[] } | null>(null);
+  const [moving, setMoving] = useState<Moving | null>(null);
   return {
+    folder: (source, folder, entries, done) => setMoving({ source, entries, folder, done }),
     action: (entries, clear) => {
       const id = sharedSource(entries);
       const source = sources.find((s) => s.id === id);
@@ -64,6 +68,8 @@ export function useMoveTo(): {
     },
     dialog: (
       <MoveDialog
+        folder={moving?.folder ?? null}
+        onMoved={moving?.done}
         source={moving?.source ?? null}
         entries={moving?.entries ?? []}
         open={moving !== null}
@@ -73,12 +79,24 @@ export function useMoveTo(): {
   };
 }
 
+interface Moving {
+  source: Source;
+  entries: readonly FileEntry[];
+  /** Set when a whole folder moves. */
+  folder?: string;
+  done?: () => void;
+}
+
 function MoveDialog({
+  folder: whole,
+  onMoved,
   source,
   entries,
   open,
   onClose,
 }: {
+  folder: string | null;
+  onMoved: (() => void) | undefined;
   source: Source | null;
   entries: readonly FileEntry[];
   open: boolean;
@@ -114,9 +132,10 @@ function MoveDialog({
     }
   }
 
-  const folders = [...new Set([...foldersOf(paths), ...made])].sort((a, b) =>
-    a.localeCompare(b, undefined, { numeric: true }),
-  );
+  const folders = [...new Set([...foldersOf(paths), ...made])]
+    // A folder can't go into itself.
+    .filter((f) => whole === null || !isInside(f, whole))
+    .sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
   const top = source ? sourceLabel(source, t) : "";
   const label = (folder: string) => (folder ? folder.split("/").join(" / ") : top);
 
@@ -135,16 +154,20 @@ function MoveDialog({
     if (!source) return;
     setBusy(true);
     try {
-      const moved = await moveFiles(
-        source.id,
-        entries.map((f) => f.id),
-        target,
-      );
+      const moved =
+        whole === null
+          ? await moveFiles(
+              source.id,
+              entries.map((f) => f.id),
+              target,
+            )
+          : await moveFolder(source.id, whole, target);
       onClose();
       if (!moved.length) {
         toast(t("files.moveNothing"));
         return;
       }
+      onMoved?.();
       toast.success(t("files.moved", { count: moved.length, folder: target ? baseName(target) : top }), {
         duration: 8000,
         action: {
