@@ -20,6 +20,8 @@ jobs:
       # The e2e tests never reach Telegram; the app only needs to see itself as set up.
       NEXT_PUBLIC_TELEGRAM_API_ID: "1"
       NEXT_PUBLIC_TELEGRAM_API_HASH: "00000000000000000000000000000000"
+      # A relay that doesn't exist: the guest page tests answer for it.
+      NEXT_PUBLIC_RELAY_URL: "https://relay.test"
     steps:
       - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v6

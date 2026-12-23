@@ -4,7 +4,7 @@ import { libraryDb, type FileEntry } from "@/features/library";
 import { telegram } from "@/infrastructure/telegram";
 import { decryptStream } from "@/lib/crypto";
 import { vaultKey } from "@/features/vault";
-import { uniqueNames, zipSize, zipStream, type ZipItem } from "./zip";
+import { uniqueNames, zipSize, zipStream, type ZipItem } from "@/lib/zip-write";
 
 /**
  * Reading files back out of Telegram: whole-file streams (parts joined,

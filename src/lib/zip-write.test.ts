@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
-import { crc32, uniqueNames, zipSize, zipStream } from "./zip";
+import { crc32, uniqueNames, zipSize, zipStream } from "./zip-write";
 
 const enc = new TextEncoder();
 const item = (name: string, body: string) => {

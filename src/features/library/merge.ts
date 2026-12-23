@@ -92,22 +92,36 @@ export function newerDrops(local: readonly DropEntry[], remote: readonly DropEnt
   return remote.flatMap((d) => {
     const here = mine.get(d.id);
     if (!here) return [d];
-    const guests = new Map(here.guests.map((g) => [g.id, g]));
-    let changed = false;
-    for (const g of d.guests) {
-      const had = guests.get(g.id);
-      if (!had) {
-        guests.set(g.id, g);
-        changed = true;
-      } else if (g.revokedAt && !had.revokedAt) {
-        guests.set(g.id, { ...had, revokedAt: g.revokedAt });
-        changed = true;
-      }
-    }
+    const guests = links(here.guests, d.guests);
+    const views = links(here.views ?? [], d.views ?? []);
     const closedAt = here.closedAt ?? d.closedAt;
-    if (closedAt !== here.closedAt) changed = true;
-    return changed ? [{ ...here, guests: [...guests.values()], ...(closedAt ? { closedAt } : {}) }] : [];
+    if (!guests && !views && closedAt === here.closedAt) return [];
+    return [
+      {
+        ...here,
+        ...(guests ? { guests } : {}),
+        ...(views ? { views } : {}),
+        ...(closedAt ? { closedAt } : {}),
+      },
+    ];
   });
+}
+
+/** A folder's links with another device's added and its stops taken over; null when nothing changes. */
+function links<T extends { id: string; revokedAt?: number }>(
+  here: readonly T[],
+  there: readonly T[],
+): T[] | null {
+  const all = new Map(here.map((l) => [l.id, l]));
+  let changed = false;
+  for (const l of there) {
+    const had = all.get(l.id);
+    if (!had) all.set(l.id, l);
+    else if (l.revokedAt && !had.revokedAt) all.set(l.id, { ...had, revokedAt: l.revokedAt });
+    else continue;
+    changed = true;
+  }
+  return changed ? [...all.values()] : null;
 }
 
 export const MAX_ALBUM_TOMBSTONES = 2000;

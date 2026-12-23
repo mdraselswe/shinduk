@@ -20,9 +20,11 @@ People want to collect files from someone who has no Shinduk and no Telegram: we
 
 **Copy to my library** downloads and decrypts a file in the owner's browser and queues it like a picked file, into a folder named after the shared folder.
 
+**Public view links** (added 2026-12-23). The owner can share everything, or chosen folders, with anyone: `/g/#v.<folder>.<view>.<token>.<key>`. The relay keeps a view record (token hash, expiry, optional password) holding the needed senders' keys, encrypted with the link's key. A view link only reads: no upload, delete or new folder. For chosen folders the record lists the file ids, so the relay serves only those files, and only their exact byte ranges within a shared piece. A link for everything shows later uploads too; adding a person re-seals its keys.
+
 ## Consequences
 
 - The owner needs the share bot set up (`NEXT_PUBLIC_SHARE_BOT`) and an invite, as for share links.
 - Guests' uploads go through our relay. It sees sizes and timing, never content or names.
 - Closing a folder shuts every guest out. The group and its messages stay in the owner's Telegram until they delete it there.
-- Not built: notifications to the owner when a guest uploads; guests seeing each other's files.
+- Not built: notifications to the owner when a guest uploads; guests seeing each other's files (a public view link can be given to them).

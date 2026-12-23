@@ -85,15 +85,38 @@ export interface DropFolder {
   createdAt: number;
 }
 
+/**
+ * A public view-only link: whoever has it sees and downloads, never uploads or
+ * deletes. The keys that open the files are in `bundle`, encrypted with a key
+ * that only the link carries.
+ */
+export interface ViewRecord {
+  id: string;
+  tokenHash: string;
+  bundle: string;
+  /** Only these files; absent: every file, ones added later too. */
+  files?: string[];
+  expiresAt: number;
+  passSalt?: string;
+  passHash?: string;
+  revokedAt?: number;
+  createdAt: number;
+}
+
 export const OWNER = "owner";
 export const TRASH_DAYS = 30;
 export const MAX_PIECE = 19 * 1024 * 1024 + 64 * 1024;
 /** Characters of an encrypted thumbnail; a stored value may be at most 128 KiB. */
 export const MAX_THUMB = 100_000;
+/** Files a view link may list by id: a stored value may be at most 128 KiB. */
+export const MAX_VIEW_FILES = 3000;
 const DAY = 86_400_000;
 const ID = /^[A-Za-z0-9_-]{16,32}$/;
 
-type Who = { kind: "owner" } | { kind: "guest"; guest: GuestRecord };
+type Who = { kind: "owner" } | { kind: "guest"; guest: GuestRecord } | { kind: "view"; view: ViewRecord };
+
+/** Who may also write: the owner and guests. */
+type Writer = Exclude<Who, { kind: "view" }>;
 
 const encoder = new TextEncoder();
 async function sha256(text: string): Promise<string> {
@@ -221,6 +244,14 @@ export class DropRoom {
   private async who(request: Request, info: DropInfo): Promise<Who | null> {
     const owner = request.headers.get("X-Owner-Secret");
     if (owner) return sameText(await sha256(owner), info.ownerSecretHash) ? { kind: "owner" } : null;
+    const viewer = request.headers.get("X-View");
+    if (viewer) {
+      const [viewId = "", secret = ""] = viewer.split(".");
+      if (!ID.test(viewId) || !secret) return null;
+      const view = await this.store.get<ViewRecord>(`view:${viewId}`);
+      if (!view || view.revokedAt || view.expiresAt < Date.now()) return null;
+      return sameText(await sha256(secret), view.tokenHash) ? { kind: "view", view } : null;
+    }
     const [guestId = "", token = ""] = (request.headers.get("X-Guest") ?? "").split(".");
     if (!ID.test(guestId) || !token) return null;
     const guest = await this.store.get<GuestRecord>(`guest:${guestId}`);
@@ -229,8 +260,8 @@ export class DropRoom {
     return { kind: "guest", guest };
   }
 
-  /** Has the guest given the folder's password, if it has one? */
-  private async passed(request: Request, guest: GuestRecord): Promise<boolean> {
+  /** Has the guest or viewer given the link's password, if it has one? */
+  private async passed(request: Request, guest: { passHash?: string; passSalt?: string }): Promise<boolean> {
     if (!guest.passHash || !guest.passSalt) return true;
     const given = request.headers.get("X-Guest-Pass") ?? "";
     return sameText(await sha256(`${guest.passSalt}:${given}`), guest.passHash);
@@ -245,9 +276,17 @@ export class DropRoom {
     if (!who) return reply({ error: "forbidden" }, 403);
     if (who.kind === "guest" && !(await this.passed(request, who.guest)))
       return reply({ error: "password" }, 401);
+    if (who.kind === "view") {
+      if (!(await this.passed(request, who.view))) return reply({ error: "password" }, 401);
+      return this.view(request, who.view, path);
+    }
 
     if (!action && request.method === "DELETE" && who.kind === "owner") return this.close(info);
     if (action === "me" && request.method === "GET") return this.me(info, who);
+    if (action === "views" && who.kind === "owner") {
+      if (!itemId && request.method === "POST") return this.addView(request);
+      if (itemId && request.method === "PATCH") return this.changeView(request, itemId);
+    }
     if (action === "guests" && who.kind === "owner") {
       if (!itemId && request.method === "POST") return this.addGuest(request);
       if (!itemId && request.method === "GET") return this.guests();
@@ -269,6 +308,104 @@ export class DropRoom {
       if (itemId && request.method === "DELETE") return this.deleteFolder(itemId, who);
     }
     return reply({ error: "not_found" }, 404);
+  }
+
+  /** Everything a view link may do: read, and nothing else. */
+  private async view(request: Request, view: ViewRecord, path: string[]): Promise<Response> {
+    const [, action, itemId, sub] = path;
+    if (request.method !== "GET") return reply({ error: "forbidden" }, 403);
+    if (action === "me" && !itemId)
+      return reply({ owner: false, view: true, bundle: view.bundle, expiresAt: view.expiresAt });
+    const allowed = view.files ? new Set(view.files) : null;
+    const shown = (file: DropFile) => !file.trashedAt && (!allowed || allowed.has(file.id));
+    const all = async () =>
+      [...(await this.store.list<DropFile>({ prefix: "file:" })).values()].filter(shown);
+    if (action === "files" && !itemId) {
+      const folders = allowed ? [] : [...(await this.store.list<DropFolder>({ prefix: "folder:" })).values()];
+      return reply({
+        files: (await all()).map((f) => ({ ...f, hasThumb: Boolean(f.hasThumb) })),
+        folders,
+      });
+    }
+    if (action === "files" && itemId && sub === "thumb") {
+      const file = await this.store.get<DropFile>(`file:${itemId}`);
+      const thumb =
+        file && shown(file) && file.hasThumb ? await this.store.get<string>(`thumb:${itemId}`) : undefined;
+      return thumb
+        ? new Response(thumb, { headers: { "Content-Type": "text/plain" } })
+        : reply({ error: "not_found" }, 404);
+    }
+    if (action === "pieces" && itemId) {
+      // Small files share a piece: only the exact slice of a shown file goes out.
+      const range = /^bytes=(\d+)-(\d+)$/.exec(request.headers.get("Range") ?? "");
+      const from = Number(range?.[1]);
+      const length = Number(range?.[2]) - from + 1;
+      const mine =
+        range !== null &&
+        (await all()).some((f) =>
+          f.pieces.some((p) => p.piece === itemId && p.offset === from && p.length === length),
+        );
+      return mine
+        ? this.getPiece(request, itemId, { kind: "view", view })
+        : reply({ error: "not_found" }, 404);
+    }
+    return reply({ error: "not_found" }, 404);
+  }
+
+  private async addView(request: Request): Promise<Response> {
+    const b = await body<{
+      id?: unknown;
+      token?: unknown;
+      bundle?: unknown;
+      files?: unknown;
+      expiresAt?: unknown;
+      password?: unknown;
+    }>(request);
+    if (
+      !b ||
+      typeof b.id !== "string" ||
+      !ID.test(b.id) ||
+      typeof b.token !== "string" ||
+      b.token.length < 20 ||
+      typeof b.bundle !== "string" ||
+      b.bundle.length > 100_000 ||
+      typeof b.expiresAt !== "number" ||
+      (b.files !== undefined &&
+        (!Array.isArray(b.files) ||
+          b.files.length === 0 ||
+          b.files.length > MAX_VIEW_FILES ||
+          !b.files.every((f) => typeof f === "string" && ID.test(f))))
+    )
+      return reply({ error: "bad_request" }, 400);
+    if (await this.store.get(`view:${b.id}`)) return reply({ error: "exists" }, 409);
+    const salt = randomId();
+    const view: ViewRecord = {
+      id: b.id,
+      tokenHash: await sha256(b.token),
+      bundle: b.bundle,
+      ...(Array.isArray(b.files) ? { files: b.files as string[] } : {}),
+      expiresAt: b.expiresAt,
+      createdAt: Date.now(),
+      ...(typeof b.password === "string" && b.password
+        ? { passSalt: salt, passHash: await sha256(`${salt}:${b.password}`) }
+        : {}),
+    };
+    await this.store.put(`view:${view.id}`, view);
+    return reply({ ok: true }, 201);
+  }
+
+  private async changeView(request: Request, id: string): Promise<Response> {
+    const view = await this.store.get<ViewRecord>(`view:${id}`);
+    if (!view) return reply({ error: "not_found" }, 404);
+    const b = await body<{ revoke?: boolean; bundle?: unknown }>(request);
+    if (!b) return reply({ error: "bad_request" }, 400);
+    await this.store.put(`view:${id}`, {
+      ...view,
+      ...(b.revoke ? { revokedAt: Date.now() } : {}),
+      // A person added after the link was made: their key goes into its bundle.
+      ...(typeof b.bundle === "string" && b.bundle.length <= 100_000 ? { bundle: b.bundle } : {}),
+    });
+    return reply({ ok: true });
   }
 
   private async create(request: Request): Promise<Response> {
@@ -316,7 +453,7 @@ export class DropRoom {
     return reply({ ok: true });
   }
 
-  private async me(info: DropInfo, who: Who): Promise<Response> {
+  private async me(info: DropInfo, who: Writer): Promise<Response> {
     if (who.kind === "owner") return reply({ owner: true, name: info.name, createdAt: info.createdAt });
     const g = who.guest;
     return reply({
@@ -393,11 +530,11 @@ export class DropRoom {
     return reply({ ok: true });
   }
 
-  private guestIdOf(who: Who) {
+  private guestIdOf(who: Exclude<Who, { kind: "view" }>) {
     return who.kind === "owner" ? OWNER : who.guest.id;
   }
 
-  private async putPiece(request: Request, info: DropInfo, who: Who): Promise<Response> {
+  private async putPiece(request: Request, info: DropInfo, who: Writer): Promise<Response> {
     const size = Number(request.headers.get("Content-Length") ?? NaN);
     if (!Number.isInteger(size) || size <= 0 || size > MAX_PIECE || !request.body)
       return reply({ error: "bad_size" }, 400);
@@ -438,6 +575,13 @@ export class DropRoom {
     });
     if (!upstream.ok || !upstream.body) return reply({ error: "telegram" }, 502);
     const headers = new Headers({ "Content-Type": "application/octet-stream", "Cache-Control": "no-store" });
+    // A viewer gets the asked slice even if Telegram sends the whole piece (it holds other files too).
+    if (who.kind === "view" && upstream.status === 200) {
+      const slice = /^bytes=(\d+)-(\d+)$/.exec(range ?? "");
+      if (!slice) return reply({ error: "not_found" }, 404);
+      const whole = await upstream.arrayBuffer();
+      return new Response(whole.slice(Number(slice[1]), Number(slice[2]) + 1), { status: 206, headers });
+    }
     for (const name of ["Content-Length", "Content-Range", "Accept-Ranges"]) {
       const value = upstream.headers.get(name);
       if (value) headers.set(name, value);
@@ -445,7 +589,7 @@ export class DropRoom {
     return new Response(upstream.body, { status: upstream.status, headers });
   }
 
-  private async addFile(request: Request, who: Who): Promise<Response> {
+  private async addFile(request: Request, who: Writer): Promise<Response> {
     const b = await body<Partial<DropFile> & { thumb?: unknown }>(request);
     if (
       !b ||
@@ -494,7 +638,7 @@ export class DropRoom {
     return reply({ ok: true }, 201);
   }
 
-  private async files(who: Who): Promise<Response> {
+  private async files(who: Writer): Promise<Response> {
     const all = [...(await this.store.list<DropFile>({ prefix: "file:" })).values()];
     const folders = [...(await this.store.list<DropFolder>({ prefix: "folder:" })).values()];
     const mine = (guestId: string) => who.kind === "owner" || guestId === who.guest.id;
@@ -506,7 +650,7 @@ export class DropRoom {
     });
   }
 
-  private async thumb(id: string, who: Who): Promise<Response> {
+  private async thumb(id: string, who: Writer): Promise<Response> {
     const file = await this.store.get<DropFile>(`file:${id}`);
     const thumb = file?.hasThumb ? await this.store.get<string>(`thumb:${id}`) : undefined;
     if (!file || !thumb || (who.kind === "guest" && (file.guestId !== who.guest.id || file.trashedAt)))
@@ -516,7 +660,7 @@ export class DropRoom {
     });
   }
 
-  private async deleteFile(id: string, who: Who, forever: boolean, info: DropInfo): Promise<Response> {
+  private async deleteFile(id: string, who: Writer, forever: boolean, info: DropInfo): Promise<Response> {
     const file = await this.store.get<DropFile>(`file:${id}`);
     if (!file || (who.kind === "guest" && (file.guestId !== who.guest.id || file.trashedAt)))
       return reply({ error: "not_found" }, 404);
@@ -598,7 +742,7 @@ export class DropRoom {
     if (next !== Infinity) await this.store.setAlarm?.(next + 60_000);
   }
 
-  private async addFolder(request: Request, who: Who): Promise<Response> {
+  private async addFolder(request: Request, who: Writer): Promise<Response> {
     const b = await body<{ id?: unknown; path?: unknown }>(request);
     if (
       !b ||
@@ -618,7 +762,7 @@ export class DropRoom {
     return reply({ ok: true }, 201);
   }
 
-  private async deleteFolder(id: string, who: Who): Promise<Response> {
+  private async deleteFolder(id: string, who: Writer): Promise<Response> {
     const folder = await this.store.get<DropFolder>(`folder:${id}`);
     if (!folder || (who.kind === "guest" && folder.guestId !== who.guest.id))
       return reply({ error: "not_found" }, 404);

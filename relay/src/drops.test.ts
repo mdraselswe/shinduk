@@ -283,3 +283,74 @@ describe("guest upload folders", () => {
     expect(res.status).toBe(400);
   });
 });
+
+describe("public view links", () => {
+  const VIEW = "ViewViewViewViewViewVi";
+  const VIEW_TOKEN = "view-token-view-token-view-token";
+  const asView = (extra: Record<string, string> = {}) => ({ "X-View": `${VIEW}.${VIEW_TOKEN}`, ...extra });
+  const FILE_A = "AaaaaaaaaaaaaaaaaaaaaA";
+  const FILE_B = "BbbbbbbbbbbbbbbbbbbbbB";
+  beforeEach(() => vi.stubGlobal("fetch", vi.fn(telegram)));
+  afterEach(() => vi.unstubAllGlobals());
+
+  /** Two files packed into one piece. */
+  async function twoFiles() {
+    const made = await setUp();
+    const { piece } = (await (await sendPiece(made.room, 10, asGuest())).json()) as { piece: string };
+    for (const [id, offset] of [
+      [FILE_A, 0],
+      [FILE_B, 5],
+    ] as const)
+      await call(made.room, "/files", {
+        method: "POST",
+        headers: asGuest(),
+        body: json({ id, meta: "enc", size: 5, pieces: [{ piece, offset, length: 5 }] }),
+      });
+    return { ...made, piece };
+  }
+
+  const addView = (room: DropRoom, extra: Record<string, unknown> = {}) =>
+    call(room, "/views", {
+      method: "POST",
+      headers: asOwner,
+      body: json({
+        id: VIEW,
+        token: VIEW_TOKEN,
+        bundle: "enc-bundle",
+        expiresAt: Date.now() + 86_400_000,
+        ...extra,
+      }),
+    });
+
+  it("shows and serves only the chosen files, and never takes a change", async () => {
+    const { room, piece } = await twoFiles();
+    expect((await addView(room, { files: [FILE_A] })).status).toBe(201);
+    const me = (await (await call(room, "/me", { headers: asView() })).json()) as { bundle: string };
+    expect(me.bundle).toBe("enc-bundle");
+    const list = (await (await call(room, "/files", { headers: asView() })).json()) as {
+      files: { id: string }[];
+    };
+    expect(list.files.map((f) => f.id)).toEqual([FILE_A]);
+    const mine = await call(room, `/pieces/${piece}`, { headers: asView({ Range: "bytes=0-4" }) });
+    expect(mine.status).toBe(206);
+    expect((await mine.arrayBuffer()).byteLength).toBe(5);
+    // The other file's slice, the whole piece and no range at all are refused.
+    for (const range of ["bytes=5-9", "bytes=0-9"])
+      expect((await call(room, `/pieces/${piece}`, { headers: asView({ Range: range }) })).status).toBe(404);
+    expect((await call(room, `/pieces/${piece}`, { headers: asView() })).status).toBe(404);
+    expect((await call(room, `/files/${FILE_A}`, { method: "DELETE", headers: asView() })).status).toBe(403);
+    expect((await sendPiece(room, 4, asView())).status).toBe(403);
+  });
+
+  it("shows everything without a list, asks for its password and stops when revoked", async () => {
+    const { room } = await twoFiles();
+    await addView(room, { password: "secret" });
+    expect((await call(room, "/files", { headers: asView() })).status).toBe(401);
+    const list = (await (
+      await call(room, "/files", { headers: asView({ "X-Guest-Pass": "secret" }) })
+    ).json()) as { files: unknown[] };
+    expect(list.files).toHaveLength(2);
+    await call(room, `/views/${VIEW}`, { method: "PATCH", headers: asOwner, body: json({ revoke: true }) });
+    expect((await call(room, "/me", { headers: asView({ "X-Guest-Pass": "secret" }) })).status).toBe(403);
+  });
+});

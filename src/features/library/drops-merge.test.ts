@@ -44,4 +44,23 @@ describe("newerDrops", () => {
     expect(newerDrops(a ? [a] : [], here)).toEqual([]);
     expect(newerDrops(a ? [a] : [], there)).toEqual([]);
   });
+
+  it("takes public links and their stops from another device", () => {
+    const view = { id: "v1", token: "t", key: "k", expiresAt: 10, hasPassword: false, createdAt: 1 };
+    const here = [drop("a", [], { views: [view] })];
+    const there = [
+      drop("a", [], {
+        views: [
+          { ...view, revokedAt: 5 },
+          { ...view, id: "v2" },
+        ],
+      }),
+    ];
+    const [merged] = newerDrops(here, there);
+    expect(merged?.views?.map((v) => [v.id, v.revokedAt])).toEqual([
+      ["v1", 5],
+      ["v2", undefined],
+    ]);
+    expect(newerDrops(there, here)).toEqual([]);
+  });
 });

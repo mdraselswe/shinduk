@@ -109,7 +109,7 @@ function cors(env: Env, request: Request): Record<string, string> {
         "Access-Control-Allow-Origin": origin,
         "Access-Control-Allow-Methods": "GET, POST, PATCH, DELETE, OPTIONS",
         "Access-Control-Allow-Headers":
-          "Content-Type, Authorization, X-Owner-Secret, X-Ticket, X-Invite, X-Guest, X-Guest-Pass, Range",
+          "Content-Type, Authorization, X-Owner-Secret, X-Ticket, X-Invite, X-Guest, X-Guest-Pass, X-View, Range",
         "Access-Control-Expose-Headers": "Content-Length, Content-Range",
         "Access-Control-Max-Age": "86400",
         Vary: "Origin",

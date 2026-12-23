@@ -7,47 +7,55 @@ import { LogoMark } from "@/components/brand/logo";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { formatBytes } from "@/features/library";
+import { formatBytes, mimeOf } from "@/features/library";
 import { useFormatter, useT } from "@/i18n/client";
 import { decryptJson, encryptJson } from "@/lib/crypto";
-import { dropApi, DropError, type DropApi, type GuestMe, type RemoteFile } from "../drop-api";
-import { dropKey, newId, openMeta, parseGuestFragment, type Welcome } from "../drop-link";
+import { dropApi, DropError, type DropApi, type GuestMe, type RemoteFile, type ViewMe } from "../drop-api";
+import {
+  dropKey,
+  newId,
+  openMeta,
+  parseGuestFragment,
+  parseViewFragment,
+  type ViewBundle,
+  type Welcome,
+} from "../drop-link";
 import { fetchFile, fetchThumb, sendFiles, type Outgoing, type SendProgress } from "../drop-transfer";
-import { DropBrowser, type BrowserFile } from "./drop-browser";
+import { DropBrowser, type BrowserFile, type BrowserFolder } from "./drop-browser";
+
+/** What opened: an upload link (with its limits) or a public view link. */
+type Visit = GuestMe | ViewMe;
 
 type State =
   | { kind: "loading" }
   | { kind: "problem"; problem: "invalid" | "closed" | "failed" }
   | { kind: "password"; wrong: boolean }
-  | { kind: "open"; me: GuestMe; welcome: Welcome };
+  | { kind: "open"; me: Visit; welcome: Welcome };
 
 interface Listing {
   files: BrowserFile[];
   remote: ReadonlyMap<string, RemoteFile>;
-  folders: string[];
+  folders: (BrowserFolder & { id: string })[];
 }
+
+/** The key that opens a sender's files; null when this link has none for them. */
+type KeyOf = (guestId: string) => CryptoKey | null;
 
 type Opened =
   | Exclude<State, { kind: "open" } | { kind: "loading" }>
   | {
       kind: "open";
-      me: GuestMe;
+      me: Visit;
       welcome: Welcome;
-      key: CryptoKey;
+      keyOf: KeyOf;
       pass: string | undefined;
       listing: Listing;
     };
 
-function save(blob: Blob, name: string) {
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = name;
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(url), 30_000);
-}
-
-/** The page a guest's link opens (docs/adr/0014): no account, everything encrypted in this browser. */
+/**
+ * The page a guest's link or a public link opens (docs/adr/0014): no account,
+ * everything encrypted and decrypted in this browser.
+ */
 export function GuestPage() {
   const t = useT();
   const fmt = useFormatter();
@@ -56,42 +64,49 @@ export function GuestPage() {
   const [pass, setPass] = useState<string | undefined>(undefined);
   const [files, setFiles] = useState<BrowserFile[]>([]);
   const [remote, setRemote] = useState<ReadonlyMap<string, RemoteFile>>(new Map());
-  const [folders, setFolders] = useState<string[]>([]);
+  const [folders, setFolders] = useState<Listing["folders"]>([]);
   const [sending, setSending] = useState<SendProgress | null>(null);
   const [link] = useState(() =>
     typeof window === "undefined" ? null : parseGuestFragment(window.location.hash),
   );
-  const [key, setKey] = useState<CryptoKey | null>(null);
+  const [viewLink] = useState(() =>
+    typeof window === "undefined" ? null : parseViewFragment(window.location.hash),
+  );
+  const [keyOf, setKeyOf] = useState<{ get: KeyOf } | null>(null);
 
-  const api = (given = pass): DropApi | null =>
-    link
-      ? dropApi(link.dropId, { guest: `${link.guestId}.${link.token}`, ...(given ? { pass: given } : {}) })
-      : null;
+  const api = (given = pass): DropApi | null => {
+    const more = given ? { pass: given } : {};
+    if (viewLink) return dropApi(viewLink.dropId, { view: `${viewLink.viewId}.${viewLink.token}`, ...more });
+    return link ? dropApi(link.dropId, { guest: `${link.guestId}.${link.token}`, ...more }) : null;
+  };
 
-  /** Reads and decrypts the guest's own files and folders. */
-  const readListing = async (a: DropApi, k: CryptoKey): Promise<Listing> => {
+  /** Reads and decrypts the files and folders this link shows. */
+  const readListing = async (a: DropApi, keyFor: KeyOf): Promise<Listing> => {
     const listing = await a.files();
     const out: BrowserFile[] = [];
     for (const f of listing.files) {
-      const meta = await openMeta(f.meta, k).catch(() => null);
-      if (!meta) continue;
+      const k = keyFor(f.guestId);
+      const meta = k ? await openMeta(f.meta, k).catch(() => null) : null;
+      if (!k || !meta) continue;
       out.push({
         id: f.id,
         name: meta.n,
         folder: meta.p,
-        type: meta.t,
+        type: mimeOf(meta.n, meta.t),
         size: meta.s,
         modified: meta.m,
         createdAt: f.createdAt,
+        who: f.guestId,
         from: null,
         trashed: Boolean(f.trashedAt),
         thumb: f.hasThumb ? () => fetchThumb(a, f.id, k) : null,
       });
     }
-    const paths: string[] = [];
+    const paths: Listing["folders"] = [];
     for (const folder of listing.folders) {
-      const path = await decryptJson<string>(folder.path, k).catch(() => null);
-      if (path) paths.push(path);
+      const k = keyFor(folder.guestId);
+      const path = k ? await decryptJson<string>(folder.path, k).catch(() => null) : null;
+      if (path) paths.push({ id: folder.id, path, who: folder.guestId });
     }
     return {
       files: out.sort((x, y) => y.createdAt - x.createdAt),
@@ -104,18 +119,33 @@ export function GuestPage() {
     setFiles(listing.files);
     setFolders(listing.folders);
   };
-  const refresh = (a: DropApi, k: CryptoKey) => readListing(a, k).then(showListing);
+  const refresh = (a: DropApi, keyFor: KeyOf) => readListing(a, keyFor).then(showListing);
 
   /** Opens the folder with the link (and password): what to show, without showing it yet. */
   const load = async (given?: string): Promise<Opened> => {
     const a = api(given);
-    if (!link || !a) return { kind: "problem", problem: "invalid" };
+    if (!a) return { kind: "problem", problem: "invalid" };
     try {
-      const me = await a.me();
-      if (me.owner) return { kind: "problem", problem: "invalid" };
-      const k = await dropKey(link.key);
-      const welcome = await decryptJson<Welcome>(me.welcome, k);
-      return { kind: "open", me, welcome, key: k, pass: given, listing: await readListing(a, k) };
+      let me: Visit;
+      let welcome: Welcome;
+      let keyFor: KeyOf;
+      if (viewLink) {
+        const view = await a.viewMe();
+        const bundle = await decryptJson<ViewBundle>(view.bundle, await dropKey(viewLink.key));
+        const keys = new Map<string, CryptoKey>();
+        for (const [id, raw] of Object.entries(bundle.keys)) keys.set(id, await dropKey(raw));
+        me = view;
+        welcome = bundle;
+        keyFor = (id) => keys.get(id) ?? null;
+      } else {
+        const found = await a.me();
+        if (!link || found.owner) return { kind: "problem", problem: "invalid" };
+        const k = await dropKey(link.key);
+        me = found;
+        welcome = await decryptJson<Welcome>(found.welcome, k);
+        keyFor = () => k;
+      }
+      return { kind: "open", me, welcome, keyOf: keyFor, pass: given, listing: await readListing(a, keyFor) };
     } catch (error) {
       if (error instanceof DropError && error.code === "password")
         return { kind: "password", wrong: given !== undefined };
@@ -126,7 +156,7 @@ export function GuestPage() {
   };
   const show = (opened: Opened) => {
     if (opened.kind !== "open") return setState(opened);
-    setKey(opened.key);
+    setKeyOf({ get: opened.keyOf });
     setPass(opened.pass);
     showListing(opened.listing);
     setState({ kind: "open", me: opened.me, welcome: opened.welcome });
@@ -145,6 +175,8 @@ export function GuestPage() {
   }, []);
 
   const a = api();
+  // An upload link's own key; a public link never sends anything.
+  const key = !viewLink && link && keyOf ? keyOf.get(link.guestId) : null;
 
   const onSend = (chosen: Outgoing[]) => {
     if (!a || !key) return;
@@ -161,6 +193,17 @@ export function GuestPage() {
         // Opens again: the list and the space used both changed.
         void open(pass);
       });
+  };
+
+  const loadFile = async (file: BrowserFile, signal?: AbortSignal) => {
+    const found = remote.get(file.id);
+    const k = keyOf?.get(file.who);
+    if (!a || !found || !k) throw new Error("missing");
+    return fetchFile(a, found, k, file.type, signal);
+  };
+  const afterDelete = () => {
+    if (a && keyOf) return refresh(a, keyOf.get);
+    return Promise.resolve();
   };
 
   if (state.kind === "loading")
@@ -227,47 +270,55 @@ export function GuestPage() {
       <section className="grid gap-1 rounded-(--card-radius) bg-card p-4 shadow-(--shadow-card)">
         <p className="flex items-center gap-2 text-[0.9375rem] md:text-sm">
           <ShieldCheck aria-hidden="true" className="size-4 shrink-0 text-success" />
-          {t("guest.private")}
+          {t("view" in me ? "guest.viewOnly" : "guest.private")}
         </p>
         <p className="text-[0.8125rem] text-muted-foreground nums md:text-xs">
-          {t("guest.limits", {
-            used: formatBytes(me.used),
-            quota: formatBytes(me.quota),
-            date: fmt.date(me.expiresAt),
-          })}
+          {"view" in me
+            ? t("guest.viewUntil", { date: fmt.date(me.expiresAt) })
+            : t("guest.limits", {
+                used: formatBytes(me.used),
+                quota: formatBytes(me.quota),
+                date: fmt.date(me.expiresAt),
+              })}
         </p>
       </section>
-      {a && key ? (
+      {a && keyOf ? (
         <DropBrowser
           files={files}
           folders={folders}
+          zipName={welcome.folder}
           sending={sending}
-          onSend={onSend}
-          onNewFolder={async (path) => {
-            await a.addFolder(newId(), await encryptJson(path, key));
-            await refresh(a, key);
-          }}
-          onDownload={(file) => {
-            const found = remote.get(file.id);
-            if (!found) return;
-            const id = toast.loading(t("files.downloading", { name: file.name }));
-            void fetchFile(a, found, key, file.type)
-              .then((blob) => {
-                save(blob, file.name);
-                toast.success(t("files.downloaded", { name: file.name }), { id });
-              })
-              .catch(() => toast.error(t("files.downloadFailed"), { id }));
-          }}
-          onDelete={(file) => {
-            void a
-              .deleteFile(file.id)
-              .then(() => refresh(a, key))
-              .then(() => toast(t("guest.deleted", { name: file.name })))
-              .catch(() => toast.error(t("drops.sendFailed")));
-          }}
+          load={loadFile}
+          {...(key
+            ? {
+                onSend,
+                confirmDelete: true,
+                onNewFolder: async (path: string) => {
+                  await a.addFolder(newId(), await encryptJson(path, key));
+                  await afterDelete();
+                },
+                onDelete: (file: BrowserFile) => {
+                  void a
+                    .deleteFile(file.id)
+                    .then(afterDelete)
+                    .then(() => toast(t("guest.deleted", { name: file.name })))
+                    .catch(() => toast.error(t("drops.sendFailed")));
+                },
+                onDeleteFolder: (path: string, inside: BrowserFile[]) => {
+                  void (async () => {
+                    for (const file of inside) await a.deleteFile(file.id);
+                    for (const f of folders)
+                      if (f.path === path || f.path.startsWith(`${path}/`)) await a.deleteFolder(f.id);
+                  })()
+                    .then(() => toast(t("guest.deleted", { name: path })))
+                    .catch(() => toast.error(t("drops.sendFailed")))
+                    .finally(() => void afterDelete());
+                },
+              }
+            : {})}
         />
       ) : null}
-      {files.length === 0 && !sending ? (
+      {key && files.length === 0 && !sending ? (
         <p className="flex items-center gap-2 text-[0.8125rem] text-muted-foreground md:text-xs">
           <Inbox aria-hidden="true" className="size-4" />
           {t("guest.hint")}

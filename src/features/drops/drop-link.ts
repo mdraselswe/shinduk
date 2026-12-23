@@ -66,8 +66,54 @@ export interface DropMeta {
   m: number;
 }
 
-export const sealMeta = (meta: DropMeta, key: CryptoKey) => encryptJson(meta, key);
-export const openMeta = (text: string, key: CryptoKey) => decryptJson<DropMeta>(text, key);
+/**
+ * A folder path as the screens compare it: no leading, trailing or doubled "/".
+ * Files sent before 2026-12-23 from inside a folder carry a trailing "/".
+ */
+export const cleanPath = (path: string) => path.split("/").filter(Boolean).join("/");
+export const joinPath = (a: string, b: string) => cleanPath(`${a}/${b}`);
+
+export const sealMeta = (meta: DropMeta, key: CryptoKey) =>
+  encryptJson({ ...meta, p: cleanPath(meta.p) }, key);
+export const openMeta = async (text: string, key: CryptoKey): Promise<DropMeta> => {
+  const meta = await decryptJson<DropMeta>(text, key);
+  return { ...meta, p: cleanPath(meta.p) };
+};
+
+/**
+ * A public view-only link: https://host/g/#v.<drop>.<view>.<token>.<key>
+ * `key` opens the view's record on the relay, which holds the keys of the
+ * files it shows.
+ */
+export interface ViewLink {
+  dropId: string;
+  viewId: string;
+  token: string;
+  key: Uint8Array;
+}
+
+export function viewFragment(link: ViewLink): string {
+  return `v.${link.dropId}.${link.viewId}.${link.token}.${toBase64Url(link.key)}`;
+}
+
+export function parseViewFragment(fragment: string): ViewLink | null {
+  const clean = fragment.replace(/^#/, "").trim();
+  if (!clean.startsWith("v.")) return null;
+  const guest = parseGuestFragment(clean.slice(2));
+  return guest ? { dropId: guest.dropId, viewId: guest.guestId, token: guest.token, key: guest.key } : null;
+}
+
+export function viewUrl(origin: string, link: ViewLink): string {
+  return `${origin.replace(/\/$/, "")}${GUEST_ROUTE}/#${viewFragment(link)}`;
+}
+
+/** What a view link's record holds, encrypted with the link's key. */
+export interface ViewBundle {
+  folder: string;
+  owner: string;
+  /** The key of each sender's files, by guest id ("owner" for the owner's own). */
+  keys: Record<string, string>;
+}
 
 /** What a guest is shown on opening the link. */
 export interface Welcome {

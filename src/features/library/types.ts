@@ -202,6 +202,21 @@ export interface DropEntry {
   createdAt: number;
   closedAt?: number;
   guests: DropGuestEntry[];
+  /** Public view-only links. */
+  views?: DropViewEntry[];
+}
+
+export interface DropViewEntry {
+  id: string;
+  token: string;
+  /** Opens the link's record on the relay; it is in the link. */
+  key: string;
+  /** The folders it shows, as made; absent: everything, new files too. */
+  folders?: string[];
+  expiresAt: number;
+  hasPassword: boolean;
+  createdAt: number;
+  revokedAt?: number;
 }
 
 export interface DropGuestEntry {

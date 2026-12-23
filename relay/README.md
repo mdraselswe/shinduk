@@ -65,7 +65,7 @@ stays in that browser's localStorage and is forgotten on sign-out. The section u
 
 ## Guest folders
 
-`src/drops.ts` keeps guest upload folders (docs/adr/0014), one Durable Object per folder (`DROPS` binding, SQLite-backed class `DropObject`, on the free plan). `wrangler deploy` creates it from the `[[migrations]]` block in `wrangler.toml`; nothing else to set up. Making a folder needs an invite, and the bot must already be an admin of the folder's group. Each folder wakes itself (an alarm) to empty its 30-day Trash and to drop pieces no file took.
+`src/drops.ts` keeps guest upload folders (docs/adr/0014), one Durable Object per folder (`DROPS` binding, SQLite-backed class `DropObject`, on the free plan). `wrangler deploy` creates it from the `[[migrations]]` block in `wrangler.toml`; nothing else to set up. Making a folder needs an invite, and the bot must already be an admin of the folder's group. Each folder wakes itself (an alarm) to empty its 30-day Trash and to drop pieces no file took. `X-View` requests are public view links: read only, and only the files the link lists.
 
 ## Local development
 

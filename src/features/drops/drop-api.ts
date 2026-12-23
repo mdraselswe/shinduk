@@ -2,7 +2,7 @@ import { publicEnv } from "@/config/env";
 
 /** Talking to the relay's /api/drops (relay/src/drops.ts). */
 
-export type DropAuth = { owner: string } | { guest: string; pass?: string };
+export type DropAuth = { owner: string } | { guest: string; pass?: string } | { view: string; pass?: string };
 
 export interface RemotePiece {
   piece: string;
@@ -42,6 +42,8 @@ export interface RemoteGuest {
 
 export type GuestMe = { owner: false; welcome: string; expiresAt: number; quota: number; used: number };
 
+export type ViewMe = { owner: false; view: true; bundle: string; expiresAt: number };
+
 export class DropError extends Error {
   constructor(
     public readonly code: string,
@@ -57,7 +59,8 @@ export const dropRelay = () => publicEnv.NEXT_PUBLIC_RELAY_URL?.replace(/\/$/, "
 function headersOf(auth: DropAuth | null): Record<string, string> {
   if (!auth) return {};
   if ("owner" in auth) return { "X-Owner-Secret": auth.owner };
-  return { "X-Guest": auth.guest, ...(auth.pass ? { "X-Guest-Pass": auth.pass } : {}) };
+  const pass: Record<string, string> = auth.pass ? { "X-Guest-Pass": auth.pass } : {};
+  return "view" in auth ? { "X-View": auth.view, ...pass } : { "X-Guest": auth.guest, ...pass };
 }
 
 async function call<T>(path: string, auth: DropAuth | null, init: RequestInit = {}): Promise<T> {
@@ -88,6 +91,17 @@ export function dropApi(dropId: string, auth: DropAuth) {
     });
   return {
     me: () => call<GuestMe | { owner: true; name: string; createdAt: number }>(`${at}/me`, auth),
+    viewMe: () => call<ViewMe>(`${at}/me`, auth),
+    addView: (view: {
+      id: string;
+      token: string;
+      bundle: string;
+      files?: string[];
+      expiresAt: number;
+      password?: string;
+    }) => send("/views", "POST", view),
+    changeView: (viewId: string, change: { revoke?: boolean; bundle?: string }) =>
+      send(`/views/${viewId}`, "PATCH", change),
     files: () => call<{ files: RemoteFile[]; folders: RemoteFolder[] }>(`${at}/files`, auth),
     thumb: async (fileId: string): Promise<string | null> => {
       const base = dropRelay();

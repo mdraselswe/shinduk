@@ -1,10 +1,23 @@
 "use client";
 
-import { ArrowLeft, Copy, FolderInput, Link2, Loader2, Plus, UserMinus, UserPlus } from "lucide-react";
+import {
+  ArrowLeft,
+  Copy,
+  FolderInput,
+  Globe,
+  Link2,
+  Link2Off,
+  Loader2,
+  Plus,
+  UserMinus,
+  UserPlus,
+} from "lucide-react";
 import { useEffect, useEffectEvent, useState, type FormEvent } from "react";
 import { toast } from "sonner";
+import { useConfirm } from "@/components/app/confirm-dialog";
 import { Screen } from "@/components/app/screen";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import {
   Dialog,
   DialogContent,
@@ -16,14 +29,16 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Segmented } from "@/components/ui/segmented";
-import { formatBytes, useLive, type DropEntry } from "@/features/library";
+import { formatBytes, mimeOf, useLive, type DropEntry, type DropViewEntry } from "@/features/library";
 import { ensureDeviceSource, queuePicked, uploadEngine } from "@/features/uploader";
 import { useFormatter, useT } from "@/i18n/client";
 import { encryptJson } from "@/lib/crypto";
-import { dropKey, newId } from "../drop-link";
+import { cleanPath, dropKey, joinPath, newId, OWNER_GUEST } from "../drop-link";
 import { fetchFile, fetchThumb, sendFiles, type Outgoing, type SendProgress } from "../drop-transfer";
+import { useNow } from "@/hooks/use-relative-time";
 import {
   addGuest,
+  addView,
   closeDrop,
   createDrop,
   GUEST_DAYS,
@@ -33,7 +48,11 @@ import {
   ownerApi,
   ownerFiles,
   revokeGuest,
+  revokeView,
+  viewLinkOf,
+  type DropFolderItem,
   type DropItem,
+  type NewView,
 } from "../drops-owner";
 import { DropBrowser, type BrowserFile } from "./drop-browser";
 
@@ -178,15 +197,6 @@ function NewDropDialog({
   );
 }
 
-function save(blob: Blob, name: string) {
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = name;
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(url), 30_000);
-}
-
 function DropView({
   drop,
   startAdding,
@@ -199,17 +209,21 @@ function DropView({
   const t = useT();
   const fmt = useFormatter();
   const [items, setItems] = useState<DropItem[]>([]);
-  const [folders, setFolders] = useState<string[]>([]);
+  const [folders, setFolders] = useState<DropFolderItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [sending, setSending] = useState<SendProgress | null>(null);
   const [adding, setAdding] = useState(startAdding);
   const [link, setLink] = useState<string | null>(null);
+  const [publicLink, setPublicLink] = useState<string | null>(null);
   const [closing, setClosing] = useState(false);
+  const [publishing, setPublishing] = useState(false);
+  const confirm = useConfirm();
+  const now = useNow();
   const api = ownerApi(drop);
 
   const show = (listing: Awaited<ReturnType<typeof ownerFiles>>) => {
     setItems(listing.items.sort((a, b) => b.remote.createdAt - a.remote.createdAt));
-    setFolders(listing.folders.map((f) => f.path));
+    setFolders(listing.folders);
     setLoading(false);
   };
   const fail = (error: unknown) => {
@@ -236,10 +250,11 @@ function DropView({
     id: i.remote.id,
     name: i.meta.n,
     folder: i.meta.p,
-    type: i.meta.t,
+    type: mimeOf(i.meta.n, i.meta.t),
     size: i.meta.s,
     modified: i.meta.m,
     createdAt: i.remote.createdAt,
+    who: i.remote.guestId,
     from: i.from ?? t("drops.you"),
     trashed: Boolean(i.remote.trashedAt),
     thumb: i.remote.hasThumb ? () => fetchThumb(api, i.remote.id, i.key) : null,
@@ -261,16 +276,21 @@ function DropView({
     const id = toast.loading(t("drops.copying", { count: chosen.length }));
     try {
       const source = await ensureDeviceSource("device", t("upload.source.phone"));
-      const picked: File[] = [];
+      // Their folders are kept inside "From guests/<folder>".
+      const groups = new Map<string, File[]>();
       for (const f of chosen) {
         const item = byId.get(f.id);
         if (!item) continue;
         const blob = await fetchFile(api, item.remote, item.key, item.meta.t);
-        picked.push(new File([blob], item.meta.n, { type: item.meta.t, lastModified: item.meta.m }));
+        const to = joinPath(`${t("drops.libraryFolder")}/${drop.name}`, f.folder);
+        const list = groups.get(to) ?? [];
+        list.push(new File([blob], item.meta.n, { type: f.type, lastModified: item.meta.m }));
+        groups.set(to, list);
       }
-      const { queued, already } = await queuePicked(source.id, [
-        { folder: `${t("drops.libraryFolder")}/${drop.name}`, files: picked },
-      ]);
+      const { queued, already } = await queuePicked(
+        source.id,
+        [...groups].map(([folder, files]) => ({ folder, files })),
+      );
       uploadEngine.kick();
       // A file already backed up (by you, or copied before) is not sent twice.
       if (queued === 0 && already > 0) toast.info(t("drops.allAlready", { count: already }), { id });
@@ -286,6 +306,27 @@ function DropView({
     }
   };
 
+  const load = async (file: BrowserFile, signal?: AbortSignal) => {
+    const item = byId.get(file.id);
+    if (!item) throw new Error("missing");
+    return fetchFile(api, item.remote, item.key, file.type, signal);
+  };
+  const act = (work: Promise<unknown>) =>
+    void work.catch((error: unknown) => toast.error(message(t, error))).finally(() => void refresh());
+
+  const views = (drop.views ?? []).filter((v) => !v.revokedAt && v.expiresAt > now);
+  const viewName = (v: DropViewEntry) =>
+    v.folders
+      ? v.folders.map((f) => (f === "" ? t("drops.publicRoot") : f)).join(", ")
+      : t("drops.publicEverything");
+  const statsOf = (guestId: string) => {
+    const own = items.filter((i) => i.remote.guestId === guestId && !i.remote.trashedAt);
+    return { count: own.length, size: own.reduce((n, i) => n + i.meta.s, 0) };
+  };
+  const people = [
+    { id: OWNER_GUEST, name: t("drops.you") },
+    ...drop.guests.map((g) => ({ id: g.id, name: g.label })),
+  ];
   const guests = drop.guests.filter((g) => !g.revokedAt);
   return (
     <Screen
@@ -326,7 +367,12 @@ function DropView({
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-[0.9375rem] font-medium md:text-sm">{g.label}</span>
                     <span className="block text-xs text-muted-foreground nums">
-                      {t("drops.until", { date: fmt.date(g.expiresAt), quota: formatBytes(g.quota) })}
+                      {now > 0 && g.expiresAt < now
+                        ? t("drops.expired")
+                        : t("drops.until", { date: fmt.date(g.expiresAt), quota: formatBytes(g.quota) })}
+                      {" · "}
+                      {t("drops.files", { count: statsOf(g.id).count })}
+                      {statsOf(g.id).count ? ` · ${formatBytes(statsOf(g.id).size)}` : ""}
                     </span>
                   </span>
                   <Button
@@ -346,9 +392,16 @@ function DropView({
                     size="icon-sm"
                     aria-label={t("drops.revoke", { name: g.label })}
                     onClick={() =>
-                      void revokeGuest(drop, g.id)
-                        .then(() => toast(t("drops.revoked", { name: g.label })))
-                        .catch((error: unknown) => toast.error(message(t, error)))
+                      confirm.ask({
+                        title: t("drops.revokeTitle", { name: g.label }),
+                        body: t("drops.revokeBody"),
+                        confirmLabel: t("drops.revokeConfirm"),
+                        destructive: true,
+                        onConfirm: () =>
+                          revokeGuest(drop, g.id)
+                            .then(() => void toast(t("drops.revoked", { name: g.label })))
+                            .catch((error: unknown) => void toast.error(message(t, error))),
+                      })
                     }
                   >
                     <UserMinus aria-hidden="true" />
@@ -370,8 +423,11 @@ function DropView({
           ) : (
             <DropBrowser
               files={files}
-              folders={folders}
+              folders={folders.map((f) => ({ path: f.path, who: f.remote.guestId }))}
+              people={people}
+              zipName={drop.name}
               sending={sending}
+              load={load}
               onSend={onSend}
               trash
               onCopy={(chosen) => void copy(chosen)}
@@ -379,37 +435,90 @@ function DropView({
                 await api.addFolder(newId(), await encryptJson(path, await dropKey(drop.ownerKey)));
                 await refresh();
               }}
-              onDownload={(file) => {
-                const item = byId.get(file.id);
-                if (!item) return;
-                const id = toast.loading(t("files.downloading", { name: file.name }));
-                void fetchFile(api, item.remote, item.key, item.meta.t)
-                  .then((blob) => {
-                    save(blob, file.name);
-                    toast.success(t("files.downloaded", { name: file.name }), { id });
-                  })
-                  .catch(() => toast.error(t("files.downloadFailed"), { id }));
-              }}
-              onDelete={(file) =>
-                void api
-                  .deleteFile(file.id)
-                  .then(refresh)
-                  .catch((error: unknown) => toast.error(message(t, error)))
+              onDelete={(file) => act(api.deleteFile(file.id))}
+              onDeleteFolder={(path, inside, who) =>
+                act(
+                  (async () => {
+                    for (const file of inside) await api.deleteFile(file.id);
+                    for (const f of folders) {
+                      const at = cleanPath(f.path);
+                      if ((at === path || at.startsWith(`${path}/`)) && (!who || f.remote.guestId === who))
+                        await api.deleteFolder(f.remote.id);
+                    }
+                  })(),
+                )
               }
-              onRestore={(file) =>
-                void api
-                  .restoreFile(file.id)
-                  .then(refresh)
-                  .catch((error: unknown) => toast.error(message(t, error)))
-              }
-              onDeleteForever={(file) =>
-                void api
-                  .deleteFile(file.id, true)
-                  .then(refresh)
-                  .catch((error: unknown) => toast.error(message(t, error)))
-              }
+              onRestore={(file) => act(api.restoreFile(file.id))}
+              onDeleteForever={(file) => act(api.deleteFile(file.id, true))}
             />
           )}
+        </section>
+
+        <section aria-labelledby="drop-public" className="grid gap-3 border-t border-border pt-4">
+          <div className="flex flex-wrap items-center gap-2">
+            <h2 id="drop-public" className="text-lg font-bold">
+              {t("drops.public")}
+            </h2>
+            <Button
+              variant="outline"
+              className="ms-auto"
+              disabled={loading || !items.some((i) => !i.remote.trashedAt)}
+              onClick={() => setPublishing(true)}
+            >
+              <Globe aria-hidden="true" />
+              {t("drops.makePublic")}
+            </Button>
+          </div>
+          <p className="max-w-2xl text-[0.9375rem] text-pretty text-muted-foreground md:text-sm">
+            {t("drops.publicIntro")}
+          </p>
+          {views.length ? (
+            <ul className="grid divide-y divide-border rounded-(--card-radius) bg-card shadow-(--shadow-card)">
+              {views.map((v) => (
+                <li key={v.id} className="flex min-h-14 items-center gap-2 px-3">
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-[0.9375rem] font-medium md:text-sm">
+                      {viewName(v)}
+                    </span>
+                    <span className="block text-xs text-muted-foreground nums">
+                      {t("drops.publicUntil", { date: fmt.date(v.expiresAt) })}
+                    </span>
+                  </span>
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    aria-label={t("drops.publicCopy", { name: viewName(v) })}
+                    onClick={() =>
+                      void navigator.clipboard
+                        .writeText(viewLinkOf(drop, v, window.location.origin))
+                        .then(() => toast.success(t("vault.copied")))
+                    }
+                  >
+                    <Copy aria-hidden="true" />
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    aria-label={t("drops.publicStop", { name: viewName(v) })}
+                    onClick={() =>
+                      confirm.ask({
+                        title: t("drops.publicStopTitle"),
+                        body: t("drops.publicStopBody"),
+                        confirmLabel: t("drops.revokeConfirm"),
+                        destructive: true,
+                        onConfirm: () =>
+                          revokeView(drop, v.id)
+                            .then(() => void toast(t("drops.publicStopped")))
+                            .catch((error: unknown) => void toast.error(message(t, error))),
+                      })
+                    }
+                  >
+                    <Link2Off aria-hidden="true" />
+                  </Button>
+                </li>
+              ))}
+            </ul>
+          ) : null}
         </section>
 
         <section className="grid justify-items-start gap-2 border-t border-border pt-4">
@@ -428,6 +537,38 @@ function DropView({
           setLink(url);
         }}
       />
+      {confirm.dialog}
+      {publishing ? (
+        <PublicDialog
+          drop={drop}
+          items={items}
+          onClose={() => setPublishing(false)}
+          onLink={(url) => {
+            setPublishing(false);
+            setPublicLink(url);
+          }}
+        />
+      ) : null}
+      <Dialog open={publicLink !== null} onOpenChange={(o) => !o && setPublicLink(null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>{t("drops.public")}</DialogTitle>
+            <DialogDescription>{t("drops.publicLinkBody")}</DialogDescription>
+          </DialogHeader>
+          <p className="rounded-(--control-radius) bg-muted p-3 font-mono text-xs break-all">{publicLink}</p>
+          <DialogFooter>
+            <Button
+              onClick={() => {
+                if (!publicLink) return;
+                void navigator.clipboard.writeText(publicLink).then(() => toast.success(t("vault.copied")));
+              }}
+            >
+              <Link2 aria-hidden="true" />
+              {t("vault.copy")}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
       <Dialog open={link !== null} onOpenChange={(o) => !o && setLink(null)}>
         <DialogContent>
           <DialogHeader>
@@ -566,6 +707,142 @@ function AddPersonDialog({
             {t("common.cancel")}
           </Button>
           <Button type="submit" form="add-person" disabled={busy || !label.trim()} aria-busy={busy}>
+            {busy ? <Loader2 aria-hidden="true" className="animate-spin" /> : null}
+            {t("drops.makeLink")}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function PublicDialog({
+  drop,
+  items,
+  onClose,
+  onLink,
+}: {
+  drop: DropEntry;
+  items: readonly DropItem[];
+  onClose: () => void;
+  onLink: (url: string) => void;
+}) {
+  const t = useT();
+  const [what, setWhat] = useState<"all" | "folders">("all");
+  const [chosen, setChosen] = useState<ReadonlySet<string>>(new Set());
+  const [days, setDays] = useState<string>(String(GUEST_DAYS[1]));
+  const [password, setPassword] = useState("");
+  const [busy, setBusy] = useState(false);
+  const live = items.filter((i) => !i.remote.trashedAt);
+  // Every folder with files in it, and the folders around those.
+  const folders = [
+    ...new Set(
+      live.flatMap((i) => {
+        const parts = i.meta.p ? i.meta.p.split("/") : [];
+        return parts.length ? parts.map((_, n) => parts.slice(0, n + 1).join("/")) : [""];
+      }),
+    ),
+  ].sort((a, b) => a.localeCompare(b));
+  const picked = live.filter((i) =>
+    [...chosen].some((f) => (f === "" ? i.meta.p === "" : i.meta.p === f || i.meta.p.startsWith(`${f}/`))),
+  );
+
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    try {
+      const input: NewView = {
+        days: Number(days),
+        password,
+        ...(what === "folders"
+          ? {
+              chosen: {
+                folders: [...chosen],
+                files: picked.map((i) => ({ id: i.remote.id, guestId: i.remote.guestId })),
+              },
+            }
+          : {}),
+      };
+      onLink(await addView(drop, input, window.location.origin));
+    } catch (error) {
+      toast.error(message(t, error));
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Dialog open onOpenChange={(open) => !open && !busy && onClose()}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>{t("drops.makePublic")}</DialogTitle>
+          <DialogDescription>{t("drops.publicIntro")}</DialogDescription>
+        </DialogHeader>
+        <form id="public-link" onSubmit={(e) => void submit(e)} className="grid gap-4">
+          <div className="grid gap-2">
+            <Label>{t("drops.publicWhat")}</Label>
+            <Segmented
+              label={t("drops.publicWhat")}
+              value={what}
+              onChange={setWhat}
+              options={[
+                { value: "all", label: t("drops.publicAll") },
+                { value: "folders", label: t("drops.publicFolders") },
+              ]}
+            />
+          </div>
+          {what === "folders" ? (
+            <fieldset className="grid gap-2">
+              <legend className="sr-only">{t("drops.publicFolders")}</legend>
+              <div className="grid max-h-48 gap-1 overflow-y-auto">
+                {folders.map((folder) => (
+                  <Label key={folder || "(root)"} className="flex min-h-9 items-center gap-2 font-normal">
+                    <Checkbox
+                      checked={chosen.has(folder)}
+                      onCheckedChange={(on) =>
+                        setChosen((old) => {
+                          const next = new Set(old);
+                          if (on) next.add(folder);
+                          else next.delete(folder);
+                          return next;
+                        })
+                      }
+                    />
+                    <span className="min-w-0 truncate">{folder || t("drops.publicRoot")}</span>
+                  </Label>
+                ))}
+              </div>
+              <p className="text-xs text-muted-foreground">{t("drops.publicSnapshot")}</p>
+            </fieldset>
+          ) : null}
+          <div className="grid gap-2">
+            <Label>{t("drops.linkFor")}</Label>
+            <Segmented
+              label={t("drops.linkFor")}
+              value={days}
+              onChange={setDays}
+              options={GUEST_DAYS.map((d) => ({ value: String(d), label: t("drops.days", { count: d }) }))}
+            />
+          </div>
+          <div className="grid gap-2">
+            <Label htmlFor="public-password">{t("drops.password")}</Label>
+            <Input
+              id="public-password"
+              value={password}
+              onChange={(e) => setPassword(e.currentTarget.value)}
+              maxLength={100}
+            />
+          </div>
+        </form>
+        <DialogFooter>
+          <Button variant="outline" onClick={onClose} disabled={busy}>
+            {t("common.cancel")}
+          </Button>
+          <Button
+            type="submit"
+            form="public-link"
+            disabled={busy || (what === "folders" && picked.length === 0)}
+            aria-busy={busy}
+          >
             {busy ? <Loader2 aria-hidden="true" className="animate-spin" /> : null}
             {t("drops.makeLink")}
           </Button>

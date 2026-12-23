@@ -9,7 +9,7 @@ export {
 } from "./components/file-thumb";
 export { FileViewer } from "./components/file-viewer";
 export * from "./file-io";
-export { zipSize, zipStream, type ZipItem } from "./zip";
+export { zipSize, zipStream, type ZipItem } from "@/lib/zip-write";
 export * from "./library-actions";
 export { restoreTask } from "./restore-task";
 export { dropOldVersions, earlierVersions, restoreVersion } from "./versions";

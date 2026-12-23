@@ -1,7 +1,15 @@
 "use client";
 
 import { publicEnv } from "@/config/env";
-import { getMeta, libraryDb, markDirty, META, type DropEntry, type DropGuestEntry } from "@/features/library";
+import {
+  getMeta,
+  libraryDb,
+  markDirty,
+  META,
+  type DropEntry,
+  type DropGuestEntry,
+  type DropViewEntry,
+} from "@/features/library";
 import { telegram } from "@/infrastructure/telegram";
 import { decryptJson, encryptJson, fromBase64Url } from "@/lib/crypto";
 import { createRemoteDrop, dropApi, type DropApi, type RemoteFile, type RemoteFolder } from "./drop-api";
@@ -13,7 +21,9 @@ import {
   newSecret,
   openMeta,
   OWNER_GUEST,
+  viewUrl,
   type DropMeta,
+  type ViewBundle,
   type Welcome,
 } from "./drop-link";
 
@@ -105,9 +115,83 @@ export async function addGuest(drop: DropEntry, input: NewGuest, origin: string)
     quota: guest.quota,
     ...(input.password ? { password: input.password } : {}),
   });
-  await libraryDb().drops.update(drop.id, { guests: [...drop.guests, guest] });
+  const guests = [...drop.guests, guest];
+  await libraryDb().drops.update(drop.id, { guests });
   await markDirty();
+  await shareNewKey({ ...drop, guests });
   return linkOf(drop, guest, origin);
+}
+
+/** A public link made for every file must open this new person's files too. */
+async function shareNewKey(drop: DropEntry): Promise<void> {
+  const open = (drop.views ?? []).filter((v) => !v.folders && !v.revokedAt && v.expiresAt > Date.now());
+  for (const view of open)
+    await sealBundle(drop, view.key, drop.guests.map((g) => g.id).concat(OWNER_GUEST))
+      .then((bundle) => ownerApi(drop).changeView(view.id, { bundle }))
+      .catch((error: unknown) => console.warn("Public link:", error));
+}
+
+/** The folder's and owner's names and the keys of these senders, encrypted with the link's key. */
+async function sealBundle(drop: DropEntry, viewKey: string, senders: readonly string[]): Promise<string> {
+  const user = await telegram().currentUser();
+  const keys: Record<string, string> = {};
+  for (const id of senders) {
+    const key = id === OWNER_GUEST ? drop.ownerKey : drop.guests.find((g) => g.id === id)?.key;
+    if (key) keys[id] = key;
+  }
+  const bundle: ViewBundle = { folder: drop.name, owner: user?.firstName ?? "", keys };
+  return encryptJson(bundle, await dropKey(viewKey));
+}
+
+export interface NewView {
+  days: number;
+  password: string;
+  /** Only these folders ("" for files outside any folder), with the files in them now; absent: everything. */
+  chosen?: { folders: string[]; files: { id: string; guestId: string }[] };
+}
+
+export async function addView(drop: DropEntry, input: NewView, origin: string): Promise<string> {
+  const view: DropViewEntry = {
+    id: newId(),
+    token: newSecret(),
+    key: newKey(),
+    ...(input.chosen ? { folders: input.chosen.folders } : {}),
+    expiresAt: Date.now() + input.days * DAY,
+    hasPassword: Boolean(input.password),
+    createdAt: Date.now(),
+  };
+  const senders = input.chosen
+    ? [...new Set(input.chosen.files.map((f) => f.guestId))]
+    : drop.guests.map((g) => g.id).concat(OWNER_GUEST);
+  await ownerApi(drop).addView({
+    id: view.id,
+    token: view.token,
+    bundle: await sealBundle(drop, view.key, senders),
+    ...(input.chosen ? { files: input.chosen.files.map((f) => f.id) } : {}),
+    expiresAt: view.expiresAt,
+    ...(input.password ? { password: input.password } : {}),
+  });
+  await libraryDb().drops.update(drop.id, { views: [...(drop.views ?? []), view] });
+  await markDirty();
+  return viewLinkOf(drop, view, origin);
+}
+
+export function viewLinkOf(drop: DropEntry, view: DropViewEntry, origin: string): string {
+  return viewUrl(origin, {
+    dropId: drop.id,
+    viewId: view.id,
+    token: view.token,
+    key: fromBase64Url(view.key),
+  });
+}
+
+export async function revokeView(drop: DropEntry, viewId: string): Promise<void> {
+  await ownerApi(drop).changeView(viewId, { revoke: true });
+  const now = Date.now();
+  await libraryDb().drops.update(drop.id, {
+    views: (drop.views ?? []).map((v) => (v.id === viewId ? { ...v, revokedAt: now } : v)),
+  });
+  await markDirty();
 }
 
 export function linkOf(drop: DropEntry, guest: DropGuestEntry, origin: string): string {
