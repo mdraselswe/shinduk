@@ -1,6 +1,21 @@
-// @vitest-environment node
-import { describe, expect, it } from "vitest";
-import { holdReason } from "./upload-prefs";
+import { describe, expect, it, vi } from "vitest";
+import { holdReason, onPausedElsewhere, setUploadsPaused, uploadsPaused } from "./upload-prefs";
+
+describe("the pause", () => {
+  it("outlives a reload, and is heard in other tabs", () => {
+    expect(uploadsPaused()).toBe(false);
+    setUploadsPaused(true);
+    expect(uploadsPaused()).toBe(true);
+    const heard = vi.fn();
+    const stop = onPausedElsewhere(heard);
+    window.dispatchEvent(new StorageEvent("storage", { key: "shinduk.uploadsPaused" }));
+    window.dispatchEvent(new StorageEvent("storage", { key: "something-else" }));
+    expect(heard).toHaveBeenCalledTimes(1);
+    stop();
+    setUploadsPaused(false);
+    expect(uploadsPaused()).toBe(false);
+  });
+});
 
 describe("holdReason", () => {
   const prefs = { wifiOnly: true, chargingOnly: false, batterySaver: true };

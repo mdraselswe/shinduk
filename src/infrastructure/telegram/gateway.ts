@@ -43,6 +43,8 @@ const captionOf = ({ caption }: Pick<SendDocumentInput, "caption">) =>
 
 /** How long a client that is being replaced gets to close. */
 const CLOSE_WAIT_MS = 3000;
+/** Telegram may drop the first parts of a send that takes longer than this. */
+const PARTS_MAY_GO_MS = 60 * 60_000;
 
 export function createGateway(options: GatewayOptions): TelegramGateway {
   let mtPromise: Promise<Mtcute> | null = null;
@@ -397,6 +399,7 @@ export function createGateway(options: GatewayOptions): TelegramGateway {
       const { file, resume } = input;
       if (resume && file instanceof Blob && file.size > RESUMABLE_FROM) {
         const carriedOn = usableCheckpoint(resume.from, file.size) !== null;
+        const startedAt = Date.now();
         try {
           const uploaded = await uploadBigFile(tg, { ...input, file, resume });
           const msg = await tg.sendMedia(
@@ -415,8 +418,10 @@ export function createGateway(options: GatewayOptions): TelegramGateway {
           );
           return toDocument(remember(msg), input.topicId) ?? fail("Upload did not return a file");
         } catch (error) {
-          // Only an upload carried on from before can have lost its parts; anything else is a real error.
-          if (carriedOn && isExpiredUpload(error)) throw new UploadExpiredError();
+          // Only an upload carried on from before, or one that took very long, can have lost its parts;
+          // anything else is a real error.
+          const old = carriedOn || Date.now() - startedAt > PARTS_MAY_GO_MS;
+          if (old && isExpiredUpload(error)) throw new UploadExpiredError();
           throw error;
         }
       }

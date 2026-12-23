@@ -14,8 +14,13 @@ import { folderPermission, letGoOfStopped, scanFolderSource, watchFolder } from 
 const RESCAN_EVERY = 15 * 60_000;
 /** Coming back to the app, or online, looks again only after this long. */
 const MIN_GAP = 60_000;
-/** A file still being written is looked at again after this. */
-const SETTLE_AGAIN = 10_000;
+/**
+ * A file still being written is looked at again after these: each look walks the
+ * whole folder, so a long recording or download is not chased every ten seconds.
+ */
+const SETTLE_AGAIN = [10_000, 60_000, 5 * 60_000] as const;
+/** The wait before look number `n` (from 0) at a folder where nothing got ready meanwhile. Pure, for tests. */
+export const settleWait = (n: number): number => SETTLE_AGAIN[Math.min(n, SETTLE_AGAIN.length - 1)] ?? 10_000;
 /** The clock is checked this often; a much longer step means the computer slept. */
 const TICK = 30_000;
 
@@ -41,6 +46,8 @@ export function startFolderSync(): () => void {
   const again = new Set<string>();
   const lastScan = new Map<string, number>();
   const timers = new Map<string, ReturnType<typeof setTimeout>>();
+  /** Looks in a row that found only files still being written. */
+  const waits = new Map<string, number>();
   /** Watched folders, with the function that stops watching (null: the browser can't watch). */
   const watched = new Map<string, (() => void) | null>();
 
@@ -56,7 +63,11 @@ export function startFolderSync(): () => void {
     try {
       const result = await scanFolderSource(id);
       if (result.queued) uploadEngine.kick();
-      if (result.settling) later(id, SETTLE_AGAIN);
+      const before = result.queued ? 0 : (waits.get(id) ?? 0);
+      if (result.settling) {
+        waits.set(id, before + 1);
+        later(id, settleWait(before));
+      } else waits.delete(id);
       return result.settling;
     } catch (error) {
       console.warn("Folder could not be checked:", error);

@@ -53,6 +53,38 @@ function subscribe(fn: () => void) {
   };
 }
 
+/** Calls `fn` when a setting changes, in this tab or another. Returns how to stop. */
+export const onUploadPrefsChange = (fn: () => void): (() => void) => subscribe(fn);
+
+const PAUSED_KEY = "shinduk.uploadsPaused";
+
+/** Did the person pause the backup on this device? Kept, so a reload or another tab doesn't start it again. */
+export function uploadsPaused(): boolean {
+  try {
+    return localStorage.getItem(PAUSED_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+export function setUploadsPaused(on: boolean): void {
+  try {
+    if (on) localStorage.setItem(PAUSED_KEY, "1");
+    else localStorage.removeItem(PAUSED_KEY);
+  } catch {
+    // No storage here: the pause lasts as long as the page.
+  }
+}
+
+/** Calls `fn` when another tab pauses or resumes. Returns how to stop. */
+export function onPausedElsewhere(fn: () => void): () => void {
+  const onStorage = (e: StorageEvent) => {
+    if (e.key === PAUSED_KEY) fn();
+  };
+  window.addEventListener("storage", onStorage);
+  return () => window.removeEventListener("storage", onStorage);
+}
+
 export function useUploadPrefs(): UploadPrefs {
   return useSyncExternalStore(subscribe, uploadPrefs, () => DEFAULTS);
 }

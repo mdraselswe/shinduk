@@ -152,6 +152,8 @@ export const META = {
   backupCheck: "backupCheck",
   /** Files that look found missing there (ids). */
   lostFiles: "lostFiles",
+  /** Since when saving the index to Telegram fails; null once it works again. */
+  indexFailedSince: "indexFailedSince",
   /** The parts of the index this device's last backup had (INDEX_PARTS). */
   indexParts: "indexParts",
 } as const;

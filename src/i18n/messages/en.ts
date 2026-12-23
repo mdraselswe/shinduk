@@ -866,6 +866,8 @@ export const en = {
   "status.lastUpload": "Last upload {when}",
   "status.noUploads": "Nothing uploaded on this device yet",
   "status.permission": "“{name}” needs your permission before it can be checked again.",
+  "status.index":
+    "Your library's index hasn't been saved to Telegram since {when}. Check that the “Shinduk Library” group is still there.",
   "status.stale": "“{name}” was last checked {when}. Open Shinduk on that PC.",
   "status.failed": "{count} {count|file|files} couldn't be uploaded",
   "status.paused": "Uploads are paused",

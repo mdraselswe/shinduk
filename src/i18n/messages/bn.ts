@@ -839,6 +839,8 @@ export const bn = {
   "status.lastUpload": "শেষ আপলোড {when}",
   "status.noUploads": "এই ডিভাইস থেকে এখনো কিছু আপলোড হয়নি",
   "status.permission": "“{name}” আবার দেখতে আপনার অনুমতি লাগবে।",
+  "status.index":
+    "{when} থেকে লাইব্রেরির ইনডেক্স টেলিগ্রামে সেভ হচ্ছে না। “Shinduk Library” গ্রুপটা আছে কি না দেখুন।",
   "status.stale": "“{name}” শেষ দেখা হয়েছে {when}। ওই পিসিতে শিন্দুক খুলুন।",
   "status.failed": "{count}টি ফাইল আপলোড হয়নি",
   "status.paused": "আপলোড থামানো আছে",

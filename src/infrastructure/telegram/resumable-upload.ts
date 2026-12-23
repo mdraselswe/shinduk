@@ -21,6 +21,10 @@ export function uploadPartSize(size: number): number {
   return 512 * KiB;
 }
 
+/** A half-sent upload that is so old that it starts again: only smaller pieces will ever get through. Pure. */
+export const checkpointLapsed = (checkpoint: UploadCheckpoint, now = Date.now()): boolean =>
+  now - checkpoint.at >= CHECKPOINT_LIFE_MS;
+
 /** Whether a kept checkpoint still fits this file. Pure, for tests. */
 export function usableCheckpoint(
   checkpoint: UploadCheckpoint | null | undefined,

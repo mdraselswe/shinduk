@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { ButtonLink } from "@/components/ui/button-link";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ROUTES } from "@/config/routes";
-import { lostFiles, useLive, type Source } from "@/features/library";
+import { getMeta, lostFiles, META, useLive, type Source } from "@/features/library";
 import { useRelativeTime } from "@/hooks/use-relative-time";
 import { useFormatter, useLocale, useT } from "@/i18n/client";
 import { localeHref } from "@/lib/locale-href";
@@ -17,6 +17,8 @@ import { countWaitingForAccess } from "../overview";
 import { folderPermission } from "../sources";
 import { useUploadEngine } from "../use-upload-engine";
 
+/** The index is saved every few minutes: failing for this long is no hiccup. */
+const INDEX_FAILED_MS = 60 * 60 * 1000;
 /** A synced folder not looked at for this long is worth a word. */
 const STALE_SCAN_MS = 2 * 24 * 60 * 60 * 1000;
 
@@ -33,6 +35,7 @@ export type StatusIssue =
   | { kind: "stale"; label: string; since: number }
   | { kind: "failed"; count: number }
   | { kind: "lost"; count: number }
+  | { kind: "index"; since: number }
   | { kind: "holding"; reason: WaitReason }
   | { kind: "paused" };
 
@@ -43,6 +46,8 @@ export function statusIssues(input: {
   failed: number;
   /** Files a backup check found missing on Telegram. */
   lost?: number;
+  /** Since when the index can't be saved to Telegram. */
+  indexFailedSince?: number | null;
   holding: WaitReason | null;
   paused: boolean;
   now: number;
@@ -51,6 +56,8 @@ export function statusIssues(input: {
   for (const label of input.needsPermission) issues.push({ kind: "permission", label });
   if (input.failed > 0) issues.push({ kind: "failed", count: input.failed });
   if (input.lost) issues.push({ kind: "lost", count: input.lost });
+  if (input.indexFailedSince && input.now - input.indexFailedSince > INDEX_FAILED_MS)
+    issues.push({ kind: "index", since: input.indexFailedSince });
   if (input.paused) issues.push({ kind: "paused" });
   else if (input.holding) issues.push({ kind: "holding", reason: input.holding });
   for (const s of input.sources) {
@@ -104,6 +111,12 @@ export function BackupStatus({
   );
   const { missing: needsPermission, now } = checked;
   const { data: lost } = useLive("status-lost", async () => (await lostFiles()).length, 0, { keep: true });
+  const { data: indexFailedSince } = useLive(
+    "status-index",
+    async () => (await getMeta<number | null>(META.indexFailedSince)) ?? null,
+    null,
+    { keep: true },
+  );
 
   if (sources.length === 0) return null;
   const issues = statusIssues({
@@ -111,6 +124,7 @@ export function BackupStatus({
     needsPermission,
     failed: health.failed,
     lost,
+    indexFailedSince,
     holding: health.waiting > 0 || engine.holding ? waitReason(engine) : null,
     paused: engine.paused,
     now,
@@ -128,11 +142,13 @@ export function BackupStatus({
           ? t("status.failed", { count: issue.count })
           : issue.kind === "lost"
             ? t("check.lost", { count: issue.count })
-            : issue.kind === "paused"
-              ? t("status.paused")
-              : issue.reason === "telegram"
-                ? t("dock.waitTelegram", { time: resumeText(engine.resumeAt, fmt) })
-                : t(HOLD_TEXT[issue.reason]);
+            : issue.kind === "index"
+              ? t("status.index", { when: ago(issue.since) })
+              : issue.kind === "paused"
+                ? t("status.paused")
+                : issue.reason === "telegram"
+                  ? t("dock.waitTelegram", { time: resumeText(engine.resumeAt, fmt) })
+                  : t(HOLD_TEXT[issue.reason]);
   // One short problem is the headline itself; several, or a long one, get a list.
   const [first] = issues;
   const only =
@@ -140,6 +156,7 @@ export function BackupStatus({
     issues.length === 1 &&
     first &&
     first.kind !== "permission" &&
+    first.kind !== "index" &&
     first.kind !== "stale"
       ? first
       : null;

@@ -83,6 +83,7 @@ export async function openLibrary(
   }
 
   const topics = new Map((await gw().listTopics(chatId)).map((t) => [t.title, t.id]));
+  if (await forgetMissingTopics(new Set(topics.values()))) await markDirty();
   const systemTopicId = await ensureTopic(chatId, SYSTEM_TOPIC, META.systemTopicId, topics);
 
   if (empty) {
@@ -106,6 +107,42 @@ export async function requireLibraryChat(): Promise<number> {
   const chatId = await getMeta<number>(META.libraryChatId);
   if (!chatId) throw new Error("Library not ready");
   return chatId;
+}
+
+/**
+ * Forgets topics that are no longer in the group: someone deleted them in
+ * Telegram, and everything sent there would fail for ever. New ones are made
+ * when they are needed. Returns whether any was gone.
+ */
+async function forgetMissingTopics(there: ReadonlySet<number>): Promise<boolean> {
+  // A forum always has its "General" topic: an empty answer says nothing.
+  if (there.size === 0) return false;
+  const db = libraryDb();
+  let gone = false;
+  for (const key of [META.systemTopicId, META.vaultTopicId, META.phoneTopicId]) {
+    const saved = await getMeta<number>(key);
+    if (!saved || there.has(saved)) continue;
+    await db.meta.delete(key);
+    gone = true;
+    // The index backups went with the topic: the next one is whole again.
+    if (key === META.systemTopicId) await db.meta.bulkDelete([META.indexBase, META.changesHistory]);
+  }
+  for (const source of await db.sources.toArray()) {
+    if (!source.topicId || there.has(source.topicId)) continue;
+    await db.sources.update(source.id, { topicId: null });
+    gone = true;
+  }
+  return gone;
+}
+
+/** Sending to a topic failed: looks which are left, and makes a new System topic if that one is gone. */
+export async function repairTopics(): Promise<boolean> {
+  const chatId = await requireLibraryChat();
+  const topics = await gw().listTopics(chatId);
+  const gone = await forgetMissingTopics(new Set(topics.map((t) => t.id)));
+  if (gone)
+    await ensureTopic(chatId, SYSTEM_TOPIC, META.systemTopicId, new Map(topics.map((t) => [t.title, t.id])));
+  return gone;
 }
 
 /** Topic for a backup source; created the first time a source uploads. */

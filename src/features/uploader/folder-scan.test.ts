@@ -2,7 +2,7 @@
 import "fake-indexeddb/auto";
 import { describe, expect, it, vi } from "vitest";
 import { libraryDb, type QueueItem } from "@/features/library";
-import { wokeUp } from "./folder-sync";
+import { settleWait, wokeUp } from "./folder-sync";
 import { scanFolderSource } from "./sources";
 
 vi.mock("@/infrastructure/telegram", () => ({ telegram: () => ({}) }));
@@ -123,6 +123,12 @@ describe("two looks at once", () => {
     const db = await library({ "a.jpg": { size: 10 } });
     await Promise.all([scanFolderSource("pc"), scanFolderSource("pc")]);
     expect((await db.queue.toArray()).map((q) => q.path)).toEqual(["a.jpg"]);
+  });
+});
+
+describe("settleWait", () => {
+  it("chases a file that keeps being written less and less often", () => {
+    expect([0, 1, 2, 3, 50].map(settleWait)).toEqual([10_000, 60_000, 300_000, 300_000, 300_000]);
   });
 });
 

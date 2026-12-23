@@ -8,10 +8,19 @@ import {
   indexBackupDue,
   libraryDb,
   META,
+  repairTopics,
+  setMeta,
   syncFromOtherDevices,
 } from "@/features/library";
 import { startPeopleIndexer } from "@/features/people";
-import { finishTakeouts, startFolderSync, syncFoldersNow, uploadEngine } from "@/features/uploader";
+import {
+  dropOldFinished,
+  finishTakeouts,
+  onPausedElsewhere,
+  startFolderSync,
+  syncFoldersNow,
+  uploadEngine,
+} from "@/features/uploader";
 import { finishMoves, vaultCipher } from "@/features/vault";
 import { androidShell } from "@/infrastructure/native";
 import { isLeader } from "./session-store";
@@ -42,6 +51,8 @@ async function uploadsSettled(): Promise<void> {
 export function startQueueWatch(): () => void {
   const stops: (() => void)[] = [];
   uploadEngine.setVaultProvider(vaultCipher);
+  // Signed in again after Telegram ended the session: the queue goes on, unless the person paused it.
+  uploadEngine.followPause();
   const kick = () => {
     if (navigator.onLine && (isLeader() || document.visibilityState === "visible")) uploadEngine.kick();
   };
@@ -59,6 +70,8 @@ export function startQueueWatch(): () => void {
   };
   document.addEventListener("visibilitychange", onVisible);
   stops.push(() => document.removeEventListener("visibilitychange", onVisible));
+
+  stops.push(onPausedElsewhere(() => uploadEngine.followPause()));
 
   // New queue items (from any tab) start the engine.
   const onQueued = () => {
@@ -105,9 +118,18 @@ export function startBackground(): () => void {
       const uploading = uploadEngine.getSnapshot().active.length > 0;
       if (saving || !navigator.onLine || !indexBackupDue(since, uploading, Date.now())) return;
       saving = true;
-      await backupIndex()
-        .catch(() => undefined)
-        .finally(() => (saving = false));
+      try {
+        await backupIndex();
+        if (await getMeta<number | null>(META.indexFailedSince)) await setMeta(META.indexFailedSince, null);
+      } catch (error) {
+        console.warn("The index was not saved:", error);
+        // The status card says so when it goes on.
+        if (!(await getMeta<number | null>(META.indexFailedSince)))
+          await setMeta(META.indexFailedSince, Date.now());
+        await repairTopics().catch(() => false);
+      } finally {
+        saving = false;
+      }
     })();
   }, 30_000);
   stops.push(() => clearInterval(backupTimer));
@@ -138,6 +160,7 @@ export function startBackground(): () => void {
 
   // Earlier versions of files past a year, or past the tenth of a file: a while after start, then daily.
   const tidy = () => {
+    void dropOldFinished().catch((error: unknown) => console.warn("Old upload rows:", error));
     const { active } = uploadEngine.getSnapshot();
     if (navigator.onLine && active.length === 0)
       void dropOldVersions().catch((error: unknown) => console.warn("Old versions:", error));

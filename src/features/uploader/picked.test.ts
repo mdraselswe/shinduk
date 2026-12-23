@@ -2,7 +2,7 @@
 import "fake-indexeddb/auto";
 import { describe, expect, it, vi } from "vitest";
 import { libraryDb, type FileEntry } from "@/features/library";
-import { quickFingerprint } from "./hashing";
+import { fullHash, quickFingerprint } from "./hashing";
 import type * as pickedModule from "./picked";
 import { heldFile, numberedPath } from "./picked";
 import { copiesWritten, isMediaFile, keepCopies, queuePicked } from "./sources";
@@ -87,6 +87,19 @@ describe("queuePicked", () => {
     expect(queue.map((q) => q.path)).toEqual(["2026/11/new.jpg"]);
     expect(queue[0]?.quick).toBe(await quickFingerprint(photo("new.jpg")));
     expect(progress).toHaveBeenLastCalledWith(3, 3);
+  });
+
+  it("reads a document whole before calling it backed up", async () => {
+    const db = await phone();
+    const disk = (middle: string) =>
+      new File(["a".repeat(70_000), middle, "z".repeat(70_000)], "safe.img", { lastModified: 1 });
+    const old = disk("one");
+    await db.files.put({ ...(await backedUp(old)), hash: await fullHash(old) });
+    // The same ends and size, another middle.
+    expect(await quickFingerprint(disk("two"))).toBe(await quickFingerprint(old));
+    const pick = (files: File[]) => queuePicked("phone", [{ folder: "", files }]);
+    expect(await pick([old])).toMatchObject({ queued: 0, already: 1 });
+    expect(await pick([disk("two"), disk("two")])).toMatchObject({ queued: 1, already: 1 });
   });
 
   it("keeps a small pick in storage but a big one only in memory", async () => {

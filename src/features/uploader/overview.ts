@@ -44,6 +44,21 @@ const ORDER: Record<QueueState, number> = {
 export const WAITING_STATES: readonly QueueState[] = ["uploading", "reading", "queued", "paused"];
 const FINISHED: readonly QueueState[] = ["done", "skipped"];
 
+/** Finished rows are only news for a while; kept for ever, every folder check would read them all. */
+const KEEP_FINISHED_MS = 3 * 24 * 60 * 60_000;
+
+/** Takes finished files off the upload list after a few days. */
+export async function dropOldFinished(now = Date.now()): Promise<number> {
+  return (
+    libraryDb()
+      .queue.where("state")
+      .anyOf([...FINISHED])
+      // A move into the vault still needs its row to delete the plain copy.
+      .filter((q) => !q.moveFrom?.length && now - q.updatedAt > KEEP_FINISHED_MS)
+      .delete()
+  );
+}
+
 /** How many files wait, failed and are finished, from the index alone. */
 export async function countQueue(): Promise<{ waiting: number; failed: number; finished: number }> {
   const { queue } = libraryDb();

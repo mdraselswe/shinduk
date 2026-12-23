@@ -10,11 +10,14 @@ import {
   sameOnDisk,
   vaultedKey,
 } from "@/features/library";
+import type { Collection } from "dexie";
 import { compileExcludes, DEFAULT_EXCLUDES } from "./exclude";
 import { quickFingerprint } from "./hashing";
 import { forgetFolder, reviveFolder } from "@/infrastructure/native";
 import { mapLimit, yieldToMain } from "@/lib/concurrency";
+import { hashOffThread } from "./media-worker-client";
 import { heldFile, holdFile, KEEP_COPY_LIMIT } from "./picked";
+import { dropPieces } from "./pieces";
 import { finishTakeout, startTakeout, takeoutWaiting } from "./takeout";
 import type { TakeoutFile } from "./takeout-plan";
 
@@ -576,16 +579,23 @@ async function scan(
     const gone = [...pending.values()].filter(
       (q) => !seenPending.has(q.path) && (q.state === "queued" || q.state === "failed"),
     );
-    await db.queue
-      .where("id")
-      .anyOf(gone.map((q) => q.id))
-      .filter((q) => q.state === "queued" || q.state === "failed")
-      .delete();
+    await dropWaiting(db.queue.where("id").anyOf(gone.map((q) => q.id)));
   }
   await db.sources.update(sourceId, { lastScanAt: Date.now() });
   options.onProgress?.({ ...result });
   if (result.queued) await logActivity({ kind: "scan", text: `scan:${source.label}`, count: result.queued });
   return result;
+}
+
+/** Takes files that are not being sent right now out of the queue, with the pieces they left on Telegram. */
+async function dropWaiting(rows: Collection<QueueItem, string>): Promise<void> {
+  const db = libraryDb();
+  const dropped = await db.transaction("rw", db.queue, async () => {
+    const still = await rows.filter((q) => q.state !== "reading" && q.state !== "uploading").toArray();
+    await db.queue.bulkDelete(still.map((q) => q.id));
+    return still;
+  });
+  for (const q of dropped) dropPieces(q.resume);
 }
 
 async function planTakeoutScan(
@@ -715,13 +725,32 @@ export async function queuePicked(
   // Vault files are never matched with plain ones (their copies are encrypted).
   const readable = picked.filter((p) => p.quick);
   const known = new Set<string>();
+  /** What is behind each fingerprint: the hashes in the library, and the files of this pick. */
+  const hashes = new Map<string, Set<string | null>>();
+  const earlier = new Map<string, File[]>();
+  /**
+   * The fingerprint reads only a file's size and ends. That is enough for
+   * photos and videos; a database or disk image can change in the middle alone,
+   * so anything else is read whole before it counts as backed up.
+   */
+  const sameContent = async (file: File, quick: string): Promise<boolean> => {
+    if (vault || isMediaFile(file.name)) return true;
+    const mine = await hashOffThread(file).catch(() => null);
+    if (mine === null) return false;
+    if (hashes.get(quick)?.has(mine)) return true;
+    for (const other of earlier.get(quick) ?? [])
+      if ((await hashOffThread(other).catch(() => null)) === mine) return true;
+    return false;
+  };
   const quicks = [...new Set(readable.map((p) => p.quick))];
   for (let i = 0; i < quicks.length; i += 500) {
     await db.files
       .where("quick")
       .anyOf(quicks.slice(i, i + 500))
       .each((f) => {
-        if (!f.trashedAt && f.vault === vault && !lost.has(f.id)) known.add(f.quick);
+        if (f.trashedAt || f.vault !== vault || lost.has(f.id)) return;
+        known.add(f.quick);
+        hashes.set(f.quick, (hashes.get(f.quick) ?? new Set()).add(f.hash));
       });
   }
   const waiting = new Map<string, QueueItem>();
@@ -740,11 +769,12 @@ export async function queuePicked(
   const items: QueueItem[] = [];
   const result: PickResult = { queued: 0, already: 0, unreadable };
   for (const { folder, file, quick } of readable) {
-    if (known.has(quick)) {
+    if (known.has(quick) && (await sameContent(file, quick))) {
       result.already += 1;
       continue;
     }
     known.add(quick);
+    earlier.set(quick, [...(earlier.get(quick) ?? []), file]);
     const pending = waiting.get(quick);
     if (pending) {
       // Picked again after the app closed: give the waiting item its file back.
@@ -877,6 +907,7 @@ async function letGoOfFolder(sourceId: string): Promise<void> {
   const stored = await db.handles.get(sourceId);
   if (stored) await forgetFolder(stored.handle).catch(() => undefined);
   liveFolders.delete(sourceId);
+  await dropWaiting(db.queue.where("sourceId").equals(sourceId));
   await db.transaction("rw", [db.handles, db.queue], async () => {
     await db.queue.where("sourceId").equals(sourceId).delete();
     await db.handles.delete(sourceId);

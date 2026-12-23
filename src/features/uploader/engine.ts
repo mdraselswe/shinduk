@@ -15,6 +15,7 @@ import {
   mimeOf,
   lostIds,
   newVersion,
+  repairTopics,
   replaceLost,
   type FileEntry,
   type NewCopy,
@@ -26,6 +27,7 @@ import {
 import { site } from "@/config";
 import { formatter, translator } from "@/i18n";
 import {
+  checkpointLapsed,
   RESUMABLE_FROM,
   telegram,
   TgAuthError,
@@ -38,6 +40,7 @@ import { bytesHash, quickFingerprint, readBytes, runningHash, type RunningHash }
 import { hashOffThread } from "./media-worker-client";
 import { readMediaInfo } from "./media-info";
 import { nextQueued } from "./next-item";
+import { dropPieces } from "./pieces";
 import { maxPartSize, partFileName, planParts, SAFE_PIECE, type PartPlan } from "./parts";
 import { heldFile, numberedPath, releaseFile } from "./picked";
 import {
@@ -45,7 +48,10 @@ import {
   connectionType,
   holdReason,
   onConnectionChange,
+  onUploadPrefsChange,
+  setUploadsPaused,
   uploadPrefs,
+  uploadsPaused,
   type BatteryInfo,
   type HoldReason,
 } from "./upload-prefs";
@@ -188,6 +194,8 @@ const HEARTBEAT_MS = 20_000;
 const STALE_MS = 90_000;
 /** Reading a file (fingerprint, details, folder topic) gets this long before it counts as stuck and is tried again. */
 export const READ_PHASE_MS = 3 * 60_000;
+/** The Android app hashes without saying how far it is: at worst this many bytes a second. */
+const SLOWEST_HASH = 5 * 1024 * 1024;
 /** Telegram calls outside the upload itself (making the folder topic) get this long. */
 const CALL_TIMEOUT_MS = 60_000;
 
@@ -251,6 +259,7 @@ class UploadEngine {
 
   /** Starts (or continues) working through the queue. */
   kick() {
+    if (!this.snapshot.paused && uploadsPaused()) this.halt();
     if (this.snapshot.paused) return;
     if (this.pumping) {
       this.again = true;
@@ -259,14 +268,43 @@ class UploadEngine {
     void this.pump();
   }
 
+  /** The person's pause: it lasts on this device until they resume. */
   pause() {
-    this.set({ paused: true });
-    for (const c of this.controllers.values()) c.abort(new DOMException("Paused", "AbortError"));
+    setUploadsPaused(true);
+    this.halt();
   }
 
   resume() {
+    setUploadsPaused(false);
     this.set({ paused: false, lastError: null });
     this.kick();
+  }
+
+  /** Paused or resumed in another tab: this one does the same. */
+  followPause() {
+    if (uploadsPaused()) this.halt();
+    else if (this.snapshot.paused) this.resume();
+  }
+
+  private halt() {
+    this.set({ paused: true });
+    this.stopActive("Paused");
+  }
+
+  /** Cuts what is being sent now; it goes back to the queue and later carries on from where it was. */
+  private stopActive(why: string) {
+    for (const c of this.controllers.values()) c.abort(new DOMException(why, "AbortError"));
+  }
+
+  /**
+   * The network, the charger, the battery or a setting changed: a file already on
+   * its way stops too when uploads should wait (a big video would otherwise go
+   * on over mobile data), and the queue starts again when they may go on.
+   */
+  checkHold() {
+    const hold = this.currentHold();
+    if (hold === "wifi" || hold === "charger" || hold === "battery") this.stopActive("Waiting");
+    else this.kick();
   }
 
   async cancel(id: string) {
@@ -274,7 +312,7 @@ class UploadEngine {
     const item = await libraryDb().queue.get(id);
     await libraryDb().queue.delete(id);
     releaseFile(id);
-    this.dropPieces(item?.resume);
+    dropPieces(item?.resume);
   }
 
   /** The internet is back: files waiting after a lost connection are tried now. */
@@ -285,18 +323,6 @@ class UploadEngine {
       .filter((q) => q.retryAt !== undefined)
       .modify({ retryAt: undefined });
     this.kick();
-  }
-
-  /** Pieces of a file that will not be finished: no file points to these messages. */
-  private dropPieces(resume: UploadResume | undefined) {
-    const [first] = resume?.parts ?? [];
-    if (!resume || !first) return;
-    telegram()
-      .deleteMessages(
-        first.chatId,
-        resume.parts.map((p) => p.messageId),
-      )
-      .catch((error: unknown) => console.warn("Unfinished pieces were not removed:", error));
   }
 
   /** Folder access is back: its waiting files go on. */
@@ -323,7 +349,7 @@ class UploadEngine {
     await db.queue.clear();
     for (const item of items) {
       releaseFile(item.id);
-      this.dropPieces(item.resume);
+      dropPieces(item.resume);
     }
     this.blocked.clear();
   }
@@ -428,15 +454,21 @@ class UploadEngine {
     if (Date.now() < this.floodHoldUntil) throw new FloodHoldError(this.floodHoldUntil);
   }
 
-  /** Starts the queue again when the phone joins Wi-Fi or is plugged in. */
+  /** Looks again at whether to wait when the network, the power or a setting changes. */
   private async watchDevice() {
     if (this.watching || typeof navigator === "undefined") return;
     this.watching = true;
-    onConnectionChange(() => this.kick());
+    onConnectionChange(() => this.checkHold());
+    if (typeof window !== "undefined") onUploadPrefsChange(() => this.checkHold());
+    if (typeof document !== "undefined")
+      document.addEventListener("visibilitychange", () => {
+        // The browser drops the screen lock whenever the page is hidden.
+        if (document.visibilityState === "visible" && this.pumping) void this.holdWakeLock();
+      });
     this.power = await battery();
-    this.power?.addEventListener("chargingchange", () => this.kick());
+    this.power?.addEventListener("chargingchange", () => this.checkHold());
     this.power?.addEventListener("levelchange", () => {
-      if (this.snapshot.holding === "battery") this.kick();
+      if (this.snapshot.holding === "battery" || this.controllers.size > 0) this.checkHold();
     });
   }
 
@@ -541,7 +573,14 @@ class UploadEngine {
       void db.queue.update(item.id, { updatedAt: Date.now() }).catch(() => undefined);
     }, HEARTBEAT_MS);
     // A read that never answers (a phone's stored copy, a frozen worker) must not hold the item forever.
-    let readTimer = setTimeout(() => controller.abort(new ReadStallError()), READ_PHASE_MS);
+    let readTimer: ReturnType<typeof setTimeout> | undefined;
+    const giveTime = (ms = READ_PHASE_MS) => {
+      clearTimeout(readTimer);
+      readTimer = setTimeout(() => controller.abort(new ReadStallError()), ms);
+    };
+    giveTime();
+    // A big file on a slow disk takes long: only silence counts as stuck.
+    const wholeHash = (from: File) => step(hashOffThread(from, { signal, onProgress: () => giveTime() }));
     const step = <T>(promise: Promise<T>) => raceAbort(promise, signal);
     let releaseContent: (() => void) | undefined;
     try {
@@ -562,12 +601,12 @@ class UploadEngine {
         // Waiting for another copy to finish uploading is not a stuck read.
         clearTimeout(readTimer);
         releaseContent = await this.claimContent(quick, signal);
-        readTimer = setTimeout(() => controller.abort(new ReadStallError()), READ_PHASE_MS);
+        giveTime();
       }
       this.checkFloodHold();
 
       const premium = (await getMeta<boolean>(META.premium)) ?? false;
-      const kept = item.resume;
+      const kept = withoutLapsed(item.resume);
       const sameAsKept = kept?.hash === null && kept.quick === quick && kept.modified === file.lastModified;
       // Null: nothing in the library can be the same, so the hash is made while sending.
       let hash: string | null;
@@ -582,7 +621,9 @@ class UploadEngine {
       let held: Uint8Array<ArrayBuffer> | null = null;
       if (file instanceof AndroidFile) {
         // The phone hashes by itself, fast, and no bytes travel to the page for it.
-        hash = await step(hashOffThread(file, { signal }));
+        giveTime(Math.max(READ_PHASE_MS, (file.size / SLOWEST_HASH) * 1000));
+        hash = await wholeHash(file);
+        giveTime();
       } else if (file.size <= RESUMABLE_FROM) {
         const bytes = (await step(readBytes(file, 0))) as Uint8Array<ArrayBuffer>;
         if (bytes.byteLength !== file.size) throw new Error("file-changed");
@@ -597,7 +638,7 @@ class UploadEngine {
           !(sameAsKept && kept.open && !kept.hashed) &&
           !(await maybeKnown(file.size, quick));
         if (whileSending) running = await step(runningHash(sameAsKept ? kept.hashed : undefined));
-        hash = running ? null : await step(hashOffThread(file, { signal }));
+        hash = running ? null : await wholeHash(file);
       }
       signal.throwIfAborted();
       const sameContent = (f: FileEntry | undefined) => hash !== null && f?.hash === hash;
@@ -685,7 +726,7 @@ class UploadEngine {
           resume: undefined,
           updatedAt: now,
         });
-        this.dropPieces(item.resume);
+        dropPieces(item.resume);
         releaseFile(item.id);
         return;
       }
@@ -713,7 +754,7 @@ class UploadEngine {
           resume: undefined,
           updatedAt: now,
         });
-        this.dropPieces(item.resume);
+        dropPieces(item.resume);
         releaseFile(item.id);
         await markDirty();
         return;
@@ -751,7 +792,7 @@ class UploadEngine {
 
       const limit = resume?.limit ?? (vault ? maxPartSize(premium) - 64 * 1024 : maxPartSize(premium));
       const plain = planParts(file.size, limit);
-      this.dropPieces(stale);
+      dropPieces(stale);
       // Vault files are encrypted afresh each time, so they can't carry on half-way.
       if (!vault) resume ??= { hash, quick, modified: file.lastModified, id, limit, parts: [] };
       const parts: RemotePart[] = [...(resume?.parts ?? [])];
@@ -798,30 +839,30 @@ class UploadEngine {
           resume = { ...resume, open: checkpoint, hashed: running?.state() };
           void db.queue.update(item.id, { resume }).catch(() => undefined);
         };
-        const doc = await this.withRetry(
-          (attemptSignal, alive) =>
-            telegram().sendDocument({
-              chatId,
-              topicId,
-              file: body,
-              fileName,
-              fileSize: sentSize,
-              mime: vault ? "application/octet-stream" : mime,
-              caption,
-              ...(part.index === 0 && info.thumb && !vault ? { thumb: info.thumb } : {}),
-              signal: attemptSignal,
-              ...(vault ? {} : { resume: { from: open, save: keep, read: running?.add } }),
-              onProgress: (sent) => {
-                alive();
-                // The first report of an upload that carries on is what was there already, not speed.
-                const delta = lastReported === null ? (open ? 0 : sent) : sent - lastReported;
-                lastReported = sent;
-                if (delta > 0) this.sampleSpeed(delta);
-                this.trackActive(item.id, { done: uploadedBefore + Math.min(sent, sentSize) });
-              },
-            }),
-          signal,
-        );
+        const doc = await this.withRetry((attemptSignal, alive) => {
+          // So slow that its first parts are gone by now: the same big piece would start again for ever.
+          if (open && checkpointLapsed(open)) return Promise.reject(new UploadExpiredError());
+          return telegram().sendDocument({
+            chatId,
+            topicId,
+            file: body,
+            fileName,
+            fileSize: sentSize,
+            mime: vault ? "application/octet-stream" : mime,
+            caption,
+            ...(part.index === 0 && info.thumb && !vault ? { thumb: info.thumb } : {}),
+            signal: attemptSignal,
+            ...(vault ? {} : { resume: { from: open, save: keep, read: running?.add } }),
+            onProgress: (sent) => {
+              alive();
+              // The first report of an upload that carries on is what was there already, not speed.
+              const delta = lastReported === null ? (open ? 0 : sent) : sent - lastReported;
+              lastReported = sent;
+              if (delta > 0) this.sampleSpeed(delta);
+              this.trackActive(item.id, { done: uploadedBefore + Math.min(sent, sentSize) });
+            },
+          });
+        }, signal);
         parts.push({ chatId, messageId: doc.messageId, size: sentSize });
         uploadedBefore += sentSize;
         // Its hash is known by now, whichever way it was made.
@@ -935,6 +976,9 @@ class UploadEngine {
             state: this.snapshot.paused ? "paused" : "queued",
             updatedAt: Date.now(),
           });
+      } else if (TOPIC_GONE.test(message) && (await repairTopics().catch(() => false))) {
+        // Someone deleted this folder's topic in Telegram: the next try makes a new one.
+        await db.queue.update(item.id, { state: "queued", updatedAt: Date.now() });
       } else {
         const attempts = item.attempts + 1;
         const fatal = ["file-missing", "source-missing", "vault-locked", "repick", "unreadable"].includes(
@@ -949,7 +993,8 @@ class UploadEngine {
         this.set({ lastError: message });
         if (attempts >= MAX_ATTEMPTS || fatal)
           await logActivity({ kind: "error", text: `upload.failed:${item.name}` });
-        if (message === "auth") this.pause();
+        // Not the person's pause: signing in again starts the queue by itself.
+        if (message === "auth") this.halt();
       }
     } finally {
       releaseContent?.();
@@ -1021,6 +1066,23 @@ class UploadEngine {
     await this.wakeLock?.release().catch(() => undefined);
     this.wakeLock = null;
   }
+}
+
+/** Telegram's answers when a topic (or the group) a file goes to is not there any more. */
+const TOPIC_GONE = /TOPIC|THREAD|REPLY_|MSG_ID_INVALID|MESSAGE_ID_INVALID/i;
+
+/**
+ * What was kept of a half-finished upload, without a piece that is too old to
+ * carry on. When not even one piece got through, smaller ones are sent from now on.
+ */
+function withoutLapsed(kept: UploadResume | undefined): UploadResume | undefined {
+  if (!kept?.open || !checkpointLapsed(kept.open)) return kept;
+  return {
+    ...kept,
+    open: undefined,
+    hashed: undefined,
+    ...(kept.parts.length === 0 ? { limit: Math.min(kept.limit, SAFE_PIECE) } : {}),
+  };
 }
 
 const copyOf = ({ size, hash, quick, parts, uploadedAt }: FileEntry): NewCopy => ({
