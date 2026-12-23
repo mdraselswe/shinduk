@@ -6,7 +6,9 @@ import type { Route } from "next";
 import { ROUTES } from "@/config/routes";
 import { useLocale, useT } from "@/i18n/client";
 import { localeHref } from "@/lib/locale-href";
-import { usePeople, usePeopleOn, useSinglePeople } from "../use-people";
+import { use } from "react";
+import { LibraryReady } from "@/features/files";
+import { usePeople, usePeopleOn } from "../use-people";
 import { Skeleton } from "@/components/ui/skeleton";
 import { FaceAvatar } from "./face-avatar";
 
@@ -15,18 +17,19 @@ const SHOWN = 12;
 /** The Photos screen's row of people: tap someone to see their photos. */
 export function PeopleStrip() {
   const on = usePeopleOn();
+  // The photos come first: this reads every face, which would hold them up.
+  const ready = use(LibraryReady);
   if (!on) return null;
-  return <Strip />;
+  return ready ? <Strip /> : <StripSkeleton />;
 }
 
 function Strip() {
   const t = useT();
   const locale = useLocale();
-  const main = usePeople();
-  const singles = useSinglePeople();
+  const { data: people, loading } = usePeople();
   // A small library may have nobody in two photos yet: then the clear single faces lead.
-  const data = main.data.length ? [...main.data, ...singles.data] : singles.data;
-  if (data.length === 0) return main.loading || singles.loading ? <StripSkeleton /> : null;
+  const data = [...people.main, ...people.singles];
+  if (data.length === 0) return loading ? <StripSkeleton /> : null;
   const base = localeHref(locale, ROUTES.people);
   return (
     <section aria-labelledby="people-h" className="pt-1 pb-2 md:pb-4">

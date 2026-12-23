@@ -8,6 +8,7 @@ import {
   META,
   PEOPLE_PREF,
   rememberMerged,
+  rowsWith,
   sameFace,
   setMeta,
   type FaceEntry,
@@ -581,29 +582,55 @@ const CLEAR_FACE = 0.07;
 /** At most this many people seen in one photo are shown. */
 const SINGLES_SHOWN = 40;
 
-/**
- * Everyone worth showing: named, or in at least MIN_PHOTOS photos. Most photos first.
- * `singles`: instead, people seen in one photo only, with a clear face, biggest face first.
- */
-export async function listPeople(
-  options: { hidden?: boolean; singles?: boolean } = {},
-): Promise<PersonSummary[]> {
+interface Seen {
+  people: PersonEntry[];
+  byId: ReadonlyMap<string, FileEntry>;
+  facesOf: ReadonlyMap<string, FaceEntry[]>;
+}
+
+/** Every person, their faces and the photos they are in. */
+async function readPeople(): Promise<Seen> {
   const db = libraryDb();
-  const [people, faces, files] = await Promise.all([
+  const [people, faces, photos] = await Promise.all([
     db.people.toArray(),
     db.faces.toArray(),
-    db.files
-      .where("kind")
-      .equals("photo")
-      .filter((f) => !f.trashedAt && !f.vault)
-      .toArray(),
+    rowsWith(db.files, "kind", ["photo"]),
   ]);
-  const byId = new Map(files.map((f) => [f.id, f]));
+  const byId = new Map(photos.filter((f) => !f.trashedAt && !f.vault).map((f) => [f.id, f]));
   const facesOf = new Map<string, FaceEntry[]>();
   for (const face of faces) {
     if (!byId.has(face.fileId)) continue;
-    facesOf.set(face.personId, [...(facesOf.get(face.personId) ?? []), face]);
+    const list = facesOf.get(face.personId);
+    if (list) list.push(face);
+    else facesOf.set(face.personId, [face]);
   }
+  return { people, byId, facesOf };
+}
+
+export interface PeopleLists {
+  /** Named, or in at least MIN_PHOTOS photos. Most photos first. */
+  main: PersonSummary[];
+  /** Seen in one photo only, with a clear face, biggest face first. */
+  singles: PersonSummary[];
+  hidden: PersonSummary[];
+}
+
+/** All the lists People shows, from one read. */
+export async function peopleLists(): Promise<PeopleLists> {
+  const seen = await readPeople();
+  return { main: pick(seen), singles: pick(seen, { singles: true }), hidden: pick(seen, { hidden: true }) };
+}
+
+export async function listPeople(
+  options: { hidden?: boolean; singles?: boolean } = {},
+): Promise<PersonSummary[]> {
+  return pick(await readPeople(), options);
+}
+
+function pick(
+  { people, byId, facesOf }: Seen,
+  options: { hidden?: boolean; singles?: boolean } = {},
+): PersonSummary[] {
   const out: PersonSummary[] = [];
   for (const person of people) {
     if (Boolean(person.hidden) !== Boolean(options.hidden)) continue;

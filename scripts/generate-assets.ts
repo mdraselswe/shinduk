@@ -84,6 +84,9 @@ write(
     // The landing page's pictures keep their names when they are made again.
     "/shots/*",
     "  Cache-Control: public, max-age=86400, stale-while-revalidate=604800",
+    // What finds faces: megabytes that hardly ever change.
+    "/models/*",
+    "  Cache-Control: public, max-age=86400, stale-while-revalidate=604800",
     "",
   ].join("\n"),
 );

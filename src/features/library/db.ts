@@ -115,6 +115,8 @@ export const META = {
   systemTopicId: "systemTopicId",
   vaultTopicId: "vaultTopicId",
   phoneTopicId: "phoneTopicId",
+  /** Empty look-alike rows of an earlier version were looked at again. */
+  looksAgain: "looksAgain",
   lastBackupAt: "lastBackupAt",
   lastBackupMessageId: "lastBackupMessageId",
   dirtySince: "dirtySince",

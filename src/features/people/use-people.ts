@@ -5,11 +5,11 @@ import { features } from "@/config";
 import { useLive } from "@/features/library";
 import { peopleIndexer } from "./indexer";
 import {
-  listPeople,
   peopleEnabled,
+  peopleLists,
   scanProgress,
   subscribePeoplePref,
-  type PersonSummary,
+  type PeopleLists,
 } from "./people-store";
 
 /** Is People switched on (in config and by the person)? False in the server HTML. */
@@ -28,13 +28,11 @@ export function useIndexerState() {
 
 const TABLES = { tables: ["people", "faces", "files"], throttleMs: 1500, keep: true } as const;
 
-export function usePeople(hidden = false): { data: PersonSummary[]; loading: boolean } {
-  return useLive(`people-${String(hidden)}`, () => listPeople({ hidden }), [], TABLES);
-}
+const NOBODY: PeopleLists = { main: [], singles: [], hidden: [] };
 
-/** People seen in one photo only (with a clear face). */
-export function useSinglePeople(): { data: PersonSummary[]; loading: boolean } {
-  return useLive("people-singles", () => listPeople({ singles: true }), [], TABLES);
+/** Everyone, in one read of the faces and photos: the main list, people seen once, and the hidden ones. */
+export function usePeople(): { data: PeopleLists; loading: boolean } {
+  return useLive("people", peopleLists, NOBODY, TABLES);
 }
 
 export function useScanProgress() {

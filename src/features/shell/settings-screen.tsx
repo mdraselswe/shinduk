@@ -16,7 +16,7 @@ import { Button } from "@/components/ui/button";
 import { Segmented } from "@/components/ui/segmented";
 import { site, THEME_MODES } from "@/config";
 import { LOCALES, localeName, localePath, splitLocale } from "@/config/locale";
-import { clearThumbnailCache } from "@/features/files";
+import { clearOpened, clearThumbnailCache } from "@/features/files";
 import {
   backupIndex,
   formatBytes,
@@ -234,6 +234,7 @@ export function SettingsScreen() {
                 confirmLabel: t("settings.clearThumbsYes"),
                 onConfirm: async () => {
                   await clearThumbnailCache();
+                  await clearOpened();
                   await readStorage();
                   toast.success(t("settings.cleared"));
                 },

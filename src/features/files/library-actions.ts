@@ -2,6 +2,7 @@
 
 import { forgetOnDisk, libraryDb, logActivity, markDirty, rememberDeleted } from "@/features/library";
 import { telegram } from "@/infrastructure/telegram";
+import { forgetOpened } from "./opened-store";
 import { withEarlierVersions } from "./versions";
 
 /** Changes to the library made from the browser: favourites, trash, restore, delete for good. */
@@ -77,6 +78,7 @@ export async function deleteForever(ids: readonly string[]): Promise<{ deleted: 
       .anyOf([...doomedIds])
       .delete();
   });
+  await forgetOpened([...doomedIds]).catch(() => undefined);
   // Other devices drop these too, and their backups never bring them back.
   await rememberDeleted([...doomedIds]);
   await forgetOnDisk(doomed);
@@ -101,6 +103,7 @@ export async function forgetMissing(ids: readonly string[]): Promise<void> {
       .anyOf([...ids])
       .delete();
   });
+  await forgetOpened(ids).catch(() => undefined);
   await rememberDeleted(ids);
   await forgetOnDisk(leaving);
   await logActivity({ kind: "delete", text: "delete", count: ids.length });

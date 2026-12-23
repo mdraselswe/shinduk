@@ -1,6 +1,6 @@
 "use client";
 
-import { libraryDb, type FileEntry } from "@/features/library";
+import { getMeta, libraryDb, META, setMeta, type FileEntry } from "@/features/library";
 import { differenceHash, LOOK_H, LOOK_W, lookAlikeGroups, toGrey, type Look } from "@/lib/look-alike";
 import { thumbnailBlob } from "./file-io";
 
@@ -40,6 +40,11 @@ export async function scanLooks(
   signal?: AbortSignal,
 ): Promise<void> {
   const db = libraryDb();
+  // An earlier version also wrote down "no picture" when Telegram couldn't be reached: look at those once more.
+  if (!(await getMeta<boolean>(META.looksAgain))) {
+    await db.looks.filter((l) => !l.hash).delete();
+    await setMeta(META.looksAgain, true);
+  }
   const known = new Set(await db.looks.toCollection().primaryKeys());
   const todo = photos.filter((f) => !known.has(f.id));
   let done = photos.length - todo.length;

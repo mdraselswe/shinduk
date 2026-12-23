@@ -17,6 +17,7 @@ import { useFileActions } from "./file-actions";
 import { FileList, FileListSkeleton } from "./file-list";
 import { useFileMenu } from "./file-menu";
 import { FileViewer } from "./file-viewer";
+import { usePages } from "./load-more";
 import { useViewMode, ViewToggle } from "./files-screen";
 import { SelectionBar } from "./selection-bar";
 
@@ -30,6 +31,7 @@ async function loadTrash(): Promise<FileEntry[]> {
 export function TrashScreen() {
   const t = useT();
   const { data: items, loading } = useLive("trash", loadTrash, [], { keep: true });
+  const { shown, more } = usePages(items);
   const [view, setView] = useViewMode();
   const [viewing, setViewing] = useState<string | null>(null);
   const [doomed, setDoomed] = useState<readonly FileEntry[] | null>(null);
@@ -109,13 +111,16 @@ export function TrashScreen() {
           body={t("trash.emptyBody")}
         />
       ) : (
-        <FileList
-          items={items}
-          view={view}
-          selection={selection}
-          onOpen={(entry) => setViewing(entry.id)}
-          onMenu={menu.open}
-        />
+        <>
+          <FileList
+            items={shown}
+            view={view}
+            selection={selection}
+            onOpen={(entry) => setViewing(entry.id)}
+            onMenu={menu.open}
+          />
+          {more}
+        </>
       )}
 
       <SelectionBar

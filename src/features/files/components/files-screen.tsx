@@ -15,7 +15,7 @@ import {
 } from "lucide-react";
 import type { Route } from "next";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useDeferredValue, useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react";
+import { useDeferredValue, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import { EmptyState } from "@/components/app/empty-state";
 import { Screen } from "@/components/app/screen";
@@ -61,6 +61,7 @@ import { useBulkActions, useEntryActions, useFileMenu } from "./file-menu";
 import { FolderDownloadDialog, type FolderDownload } from "./folder-download-dialog";
 import { useMoveTo } from "./move-dialog";
 import { FileViewer } from "./file-viewer";
+import { LoadMore } from "./load-more";
 import { SelectionBar } from "./selection-bar";
 
 const PAGE = 120;
@@ -413,22 +414,6 @@ export function FilesScreen() {
       {actions.dialogs}
     </Screen>
   );
-}
-
-/** Adds the next page of rows before the end is reached. */
-function LoadMore({ onReach }: { onReach: () => void }) {
-  const ref = useRef<HTMLDivElement>(null);
-  const reach = useEffectEvent(onReach);
-  useEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    const io = new IntersectionObserver((entries) => entries.some((e) => e.isIntersecting) && reach(), {
-      rootMargin: "900px",
-    });
-    io.observe(el);
-    return () => io.disconnect();
-  }, []);
-  return <div ref={ref} className="h-px" />;
 }
 
 function SearchField({ value, onChange }: { value: string; onChange: (value: string) => void }) {

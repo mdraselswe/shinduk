@@ -612,9 +612,9 @@ describe("upload engine", () => {
     const db = await openLibrary();
     sendDocument.mockImplementation(uploaded);
     let finish: (hash: string) => void = () => undefined;
-    let moved: (() => void) | null = null;
+    const moved: (() => void)[] = [];
     vi.mocked(hashOffThread).mockImplementationOnce((_file, options) => {
-      moved = () => options?.onProgress?.(1);
+      moved.push(() => options?.onProgress?.(1));
       return new Promise((resolve) => {
         finish = resolve;
       });
@@ -624,10 +624,10 @@ describe("upload engine", () => {
       bigItem("huge.mkv", "y", { resume: { hash: "h1", id: "k", limit: 8 * MiB, parts: [] } }),
     );
     uploadEngine.kick();
-    await vi.waitFor(() => expect(moved).not.toBeNull());
+    await vi.waitFor(() => expect(moved).toHaveLength(1));
     for (let n = 0; n < 5; n += 1) {
       await vi.advanceTimersByTimeAsync(READ_PHASE_MS - 1000);
-      moved?.();
+      moved[0]?.();
     }
     finish("h1");
     await vi.waitFor(async () => expect((await states())["huge.mkv"]).toBe("done"));

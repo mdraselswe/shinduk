@@ -7,6 +7,13 @@ const features: FeaturesConfig = {
   installPrompt: { enabled: true, delaySeconds: 25, snoozeDays: 14 },
   offlineBanner: true,
   people: true,
+  media: {
+    keepOpened: { enabled: true, phoneMB: 200, desktopMB: 500 },
+    nextPhoto: true,
+    thumbBatches: true,
+    videoAhead: true,
+    streamAudio: true,
+  },
   toaster: { enabled: true, position: "top-center" },
 };
 

@@ -200,7 +200,7 @@ export interface TelegramGateway {
   downloadChunk(
     input: Required<Pick<DownloadInput, "chatId" | "messageId" | "offset" | "limit">>,
   ): Promise<Uint8Array>;
-  /** The document's thumbnail (≈320px), or null. */
+  /** The document's thumbnail (≈320px), or null when it has none. Throws when Telegram can't be reached. */
   thumbnail(chatId: number, messageId: number, size?: "s" | "m"): Promise<Blob | null>;
 
   listDialogs(limit?: number): Promise<TgDialog[]>;

@@ -28,6 +28,9 @@ export const KIND_ICONS: Record<FileKind, LucideIcon> = {
 
 /** A tile that only flies past doesn't ask for its picture. */
 const SETTLE_MS = 90;
+/** A picture that didn't come (weak connection) is asked for again: first after this, then less often. */
+const AGAIN_MS = 5000;
+const AGAIN_MAX_MS = 60_000;
 
 /** The picture of a photo or video once the tile is on (or near) the screen. */
 function useThumbnail(
@@ -42,7 +45,8 @@ function useThumbnail(
     return src ? { id, src, fade: false } : null;
   });
   const load = useEffectEvent(async () => {
-    const src = await thumbnailUrl(entry).catch(() => null);
+    const src = await thumbnailUrl(entry).catch(() => undefined);
+    if (src === undefined) return "failed" as const;
     return src ? { id, src, fade: true } : null;
   });
   const have = url?.id === id;
@@ -51,7 +55,14 @@ function useThumbnail(
     if (!el || !media || have) return;
     let live = true;
     let timer: ReturnType<typeof setTimeout> | undefined;
-    const start = () => void load().then((next) => live && setUrl(next));
+    let wait = AGAIN_MS;
+    const start = () =>
+      void load().then((next) => {
+        if (!live) return;
+        if (next !== "failed") return setUrl(next);
+        timer = setTimeout(start, wait);
+        wait = Math.min(wait * 2, AGAIN_MAX_MS);
+      });
     if (near) {
       timer = setTimeout(start, SETTLE_MS);
       return () => {

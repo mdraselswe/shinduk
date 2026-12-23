@@ -56,7 +56,7 @@ import {
   setPersonHidden,
   type PersonSummary,
 } from "../people-store";
-import { useIndexerState, usePeople, usePeopleOn, useScanProgress, useSinglePeople } from "../use-people";
+import { useIndexerState, usePeople, usePeopleOn, useScanProgress } from "../use-people";
 import { FaceAvatar } from "./face-avatar";
 
 export function PeopleScreen() {
@@ -96,9 +96,9 @@ function Progress() {
 function PeopleList({ on }: { on: boolean }) {
   const t = useT();
   const [showHidden, setShowHidden] = useState(false);
-  const { data, loading } = usePeople(showHidden);
-  const singles = useSinglePeople();
-  const once = showHidden ? [] : singles.data;
+  const { data: people, loading } = usePeople();
+  const data = showHidden ? people.hidden : people.main;
+  const once = showHidden ? [] : people.singles;
 
   return (
     <Screen
@@ -208,12 +208,9 @@ function PersonView({ id }: { id: string }) {
   const t = useT();
   const router = useRouter();
   const href = useHref();
-  const shown = usePeople(false);
-  const hidden = usePeople(true);
-  const singles = useSinglePeople();
-  const everyone = [...shown.data, ...hidden.data, ...singles.data];
+  const { data: people, loading } = usePeople();
+  const everyone = [...people.main, ...people.hidden, ...people.singles];
   const me = everyone.find((p) => p.person.id === id);
-  const loading = shown.loading || hidden.loading || singles.loading;
 
   const [viewing, setViewing] = useState<string | null>(null);
   const [naming, setNaming] = useState(false);
@@ -258,7 +255,7 @@ function PersonView({ id }: { id: string }) {
 
   const { person } = me;
   const name = person.name ?? t("people.unnamedTitle");
-  const similar = lookAlikes(person, shown.data);
+  const similar = lookAlikes(person, people.main);
   const more: Action[] = [
     { key: "name", label: t("people.name"), icon: Pencil, onSelect: () => setNaming(true) },
     { key: "merge", label: t("people.merge"), icon: UsersRound, onSelect: () => setMerging(true) },
@@ -431,7 +428,7 @@ function PersonView({ id }: { id: string }) {
       <MergeDialog
         open={merging}
         onOpenChange={setMerging}
-        people={[...shown.data, ...singles.data].filter((p) => p.person.id !== person.id)}
+        people={[...people.main, ...people.singles].filter((p) => p.person.id !== person.id)}
         onPick={(other) =>
           // The named one (or the bigger one) keeps their page.
           void (async () => {
@@ -544,6 +541,9 @@ function MergeDialog({
   );
 }
 
+/** Faces drawn at a time: someone in thousands of photos would fill the phone's memory. */
+const FACES_SHOWN = 60;
+
 /** Every face of one person: take out the ones that aren't them. */
 function FacesDialog({
   open,
@@ -557,6 +557,7 @@ function FacesDialog({
   title: string;
 }) {
   const t = useT();
+  const [limit, setLimit] = useState(FACES_SHOWN);
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent>
@@ -565,7 +566,7 @@ function FacesDialog({
           <DialogDescription>{t("people.fixFacesBody")}</DialogDescription>
         </DialogHeader>
         <ul className="-mx-2 grid max-h-[60dvh] grid-cols-3 gap-x-2 gap-y-4 overflow-y-auto px-2 py-1 sm:grid-cols-4">
-          {me.faces.map((face) => (
+          {me.faces.slice(0, limit).map((face) => (
             <li key={face.id} className="grid justify-items-center gap-1.5">
               <FaceAvatar face={face} className="size-18" />
               <Button
@@ -581,6 +582,11 @@ function FacesDialog({
             </li>
           ))}
         </ul>
+        {me.faces.length > limit ? (
+          <Button variant="outline" onClick={() => setLimit(limit + FACES_SHOWN)}>
+            {t("common.showMore")}
+          </Button>
+        ) : null}
       </DialogContent>
     </Dialog>
   );

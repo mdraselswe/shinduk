@@ -10,7 +10,7 @@ import {
   sameOnDisk,
   vaultedKey,
 } from "@/features/library";
-import type { Collection } from "dexie";
+import type { Collection, InsertType } from "dexie";
 import { compileExcludes, DEFAULT_EXCLUDES } from "./exclude";
 import { quickFingerprint } from "./hashing";
 import { forgetFolder, reviveFolder } from "@/infrastructure/native";
@@ -588,7 +588,7 @@ async function scan(
 }
 
 /** Takes files that are not being sent right now out of the queue, with the pieces they left on Telegram. */
-async function dropWaiting(rows: Collection<QueueItem, string>): Promise<void> {
+async function dropWaiting(rows: Collection<QueueItem, string, InsertType<QueueItem, "id">>): Promise<void> {
   const db = libraryDb();
   const dropped = await db.transaction("rw", db.queue, async () => {
     const still = await rows.filter((q) => q.state !== "reading" && q.state !== "uploading").toArray();

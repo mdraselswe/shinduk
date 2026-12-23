@@ -103,31 +103,51 @@ async function receiveShare(request) {
   return Response.redirect(`/app/upload/?shared=${n}`, 303);
 }
 
-/** Asks an open Shinduk tab for bytes [start, end) of a file (the Telegram connection lives in the page). */
-async function askPage(fileId, start, end) {
+/** A tab that says nothing for this long is asleep or shows another page: the next one is asked too. */
+const TAB_SILENCE_MS = 2000;
+const TAB_LIMIT_MS = 60000;
+
+/**
+ * Asks an open Shinduk tab for bytes [start, end) of a file (the Telegram
+ * connection lives in the page). The tab that plays the video is asked first.
+ */
+async function askPage(clientId, fileId, start, end) {
   const windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
-  for (const client of windows) {
-    const channel = new MessageChannel();
-    const answer = new Promise((resolve, reject) => {
-      const timer = setTimeout(() => reject(new Error("timeout")), 60000);
+  const waiting = windows.sort((a, b) => Number(b.id === clientId) - Number(a.id === clientId));
+  return new Promise((resolve, reject) => {
+    let open = 0;
+    let timer;
+    const limit = setTimeout(() => reject(new Error("timeout")), TAB_LIMIT_MS);
+    const askNext = () => {
+      clearTimeout(timer);
+      const client = waiting.shift();
+      if (!client) {
+        if (open === 0) {
+          clearTimeout(limit);
+          reject(new Error("no-tab"));
+        }
+        return;
+      }
+      open += 1;
+      const channel = new MessageChannel();
       channel.port1.onmessage = (e) => {
+        if (e.data?.working) return clearTimeout(timer);
+        channel.port1.close();
+        open -= 1;
+        if (!e.data?.ok) return askNext();
         clearTimeout(timer);
-        if (e.data?.ok) resolve(e.data.bytes);
-        else reject(new Error(e.data?.error || "failed"));
+        clearTimeout(limit);
+        resolve(e.data.bytes);
       };
-    });
-    client.postMessage({ type: "shk-range", fileId, start, end }, [channel.port2]);
-    try {
-      return await answer;
-    } catch {
-      /* try the next tab */
-    }
-  }
-  throw new Error("no-tab");
+      client.postMessage({ type: "shk-range", fileId, start, end }, [channel.port2]);
+      timer = setTimeout(askNext, TAB_SILENCE_MS);
+    };
+    askNext();
+  });
 }
 
 /** /__stream/<fileId>?size=<bytes>&type=<mime>: answers Range requests so <video> can seek. */
-async function stream(request, url) {
+async function stream(request, url, clientId) {
   const fileId = decodeURIComponent(url.pathname.slice(STREAM_PREFIX.length).replace(/\/$/, ""));
   const size = Number(url.searchParams.get("size") || "0");
   const type = url.searchParams.get("type") || "application/octet-stream";
@@ -140,7 +160,7 @@ async function stream(request, url) {
     return new Response(null, { status: 416, headers: { "Content-Range": `bytes */${size}` } });
   }
   try {
-    const bytes = await askPage(fileId, start, wanted);
+    const bytes = await askPage(clientId, fileId, start, wanted);
     return new Response(bytes, {
       status: 206,
       headers: {
@@ -163,7 +183,9 @@ self.addEventListener("message", (event) => {
       caches
         .keys()
         .then((keys) =>
-          Promise.all(keys.filter((k) => k.startsWith("site-") || k === INBOX).map((k) => caches.delete(k))),
+          Promise.all(
+            keys.filter((k) => /^(site|opened)-/.test(k) || k === INBOX).map((k) => caches.delete(k)),
+          ),
         ),
     );
   }
@@ -241,7 +263,7 @@ self.addEventListener("fetch", (event) => {
   if (request.method !== "GET") return;
   if (url.origin !== self.location.origin) return; // Telegram, the relay etc. stay online-only
   if (url.pathname.startsWith(STREAM_PREFIX)) {
-    event.respondWith(stream(request, url));
+    event.respondWith(stream(request, url, event.clientId));
     return;
   }
   if (request.headers.has("Authorization")) return;

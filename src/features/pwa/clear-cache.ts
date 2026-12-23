@@ -8,6 +8,7 @@
 export async function clearOfflineCache(): Promise<void> {
   if (typeof window === "undefined" || !("caches" in window)) return;
   const keys = await caches.keys();
-  await Promise.all(keys.filter((k) => k.startsWith("site-")).map((k) => caches.delete(k)));
+  // "opened-": photos opened lately (src/features/files/opened-store.ts).
+  await Promise.all(keys.filter((k) => /^(site|opened)-/.test(k)).map((k) => caches.delete(k)));
   navigator.serviceWorker?.controller?.postMessage({ type: "clear-cache" });
 }

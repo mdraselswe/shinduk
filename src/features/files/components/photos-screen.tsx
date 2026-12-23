@@ -25,6 +25,7 @@ import { useFormatter, useLocale, useT } from "@/i18n/client";
 import { localeHref } from "@/lib/locale-href";
 import { cn } from "@/lib/utils";
 import { onThisDay } from "../filters";
+import { LibraryReady } from "../library-ready";
 import { setFavorite } from "../library-actions";
 import { oneOfEach, withCopies } from "../same-content";
 import { useSelection, useSelectionKeys } from "../use-selection";
@@ -50,17 +51,27 @@ const MATCHES: Record<Shown, (f: FileEntry) => boolean> = {
 /** Enough to fill a big screen while the whole library is read. */
 const FIRST_PAINT = 240;
 
+/** The read of the newest photos that is going on, if any. */
+let newestRead: Promise<unknown> = Promise.resolve();
+/** Time to draw the newest photos before the big read keeps the page busy. */
+const PAINT_MS = 50;
+
 /** The newest photos and videos, read from the date index: a few milliseconds even in a big library. */
-async function loadNewest(): Promise<FileEntry[]> {
-  return libraryDb()
+function loadNewest(): Promise<FileEntry[]> {
+  const read = libraryDb()
     .files.orderBy("date")
     .reverse()
     .filter((f) => (f.kind === "photo" || f.kind === "video") && !f.trashedAt && !f.vault)
     .limit(FIRST_PAINT)
     .toArray();
+  newestRead = Promise.resolve(read).catch(() => undefined);
+  return Promise.resolve(read);
 }
 
+/** After the newest: the database reads both at once otherwise, and the small read ends with the big one. */
 async function loadMedia(): Promise<FileEntry[]> {
+  await newestRead;
+  await new Promise((resolve) => setTimeout(resolve, PAINT_MS));
   const media = await rowsWith(libraryDb().files, "kind", ["photo", "video"]);
   return media.filter((f) => !f.trashedAt && !f.vault);
 }
@@ -69,13 +80,13 @@ async function loadMedia(): Promise<FileEntry[]> {
 export function PhotosScreen({ people }: { people?: ReactNode } = {}) {
   const t = useT();
   const locale = useLocale();
+  // Until the whole library is read, the newest photos are already on screen. Asked for first (loadMedia waits).
+  const newest = useLive("photos-newest", loadNewest, [], { tables: ["files"], throttleMs: 1000 });
   const whole = useLive("photos", loadMedia, [], {
     tables: ["files"],
     throttleMs: 1000,
     keep: true,
   });
-  // Until the whole library is read, the newest photos are already on screen.
-  const newest = useLive("photos-newest", loadNewest, [], { tables: ["files"], throttleMs: 1000 });
   const early = whole.loading && !newest.loading;
   const data = early ? newest.data : whole.data;
   const loading = whole.loading && newest.loading;
@@ -164,7 +175,7 @@ export function PhotosScreen({ people }: { people?: ReactNode } = {}) {
       ) : (
         <div className="appear">
           <div className="px-4 pb-3 md:hidden">{filter}</div>
-          {show === "all" ? people : null}
+          {show === "all" ? <LibraryReady value={!whole.loading}>{people}</LibraryReady> : null}
           {show === "all" && memories.length > 0 ? (
             <Memories memories={memories} onOpen={(entry) => setViewing(entry.id)} />
           ) : null}

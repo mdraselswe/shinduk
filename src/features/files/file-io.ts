@@ -1,6 +1,7 @@
 "use client";
 
-import { libraryDb, type FileEntry } from "@/features/library";
+import { features } from "@/config";
+import { libraryDb, type FileEntry, type RemotePart } from "@/features/library";
 import { telegram } from "@/infrastructure/telegram";
 import { decryptStream } from "@/lib/crypto";
 import { vaultKey } from "@/features/vault";
@@ -79,9 +80,20 @@ export async function fileAsFile(entry: FileEntry, displayName: string, signal?:
 // ── ranges (video streaming through the service worker) ─────────────────────
 
 const blockCache = new Map<string, Promise<Uint8Array>>();
+/** Pieces nobody asks for any more leave the memory (up to 24 MB) after this. */
+const BLOCKS_IDLE_MS = 2 * 60_000;
+let blocksTimer: ReturnType<typeof setTimeout> | undefined;
+
+/** The viewer closed: the pieces of its video leave the memory. */
+export function forgetBlocks(): void {
+  clearTimeout(blocksTimer);
+  blockCache.clear();
+}
 
 function block(chatId: number, messageId: number, offset: number): Promise<Uint8Array> {
-  const key = `${String(messageId)}:${String(offset)}`;
+  clearTimeout(blocksTimer);
+  blocksTimer = setTimeout(forgetBlocks, BLOCKS_IDLE_MS);
+  const key = `${String(chatId)}:${String(messageId)}:${String(offset)}`;
   let hit = blockCache.get(key);
   if (!hit) {
     hit = telegram().downloadChunk({ chatId, messageId, offset, limit: BLOCK });
@@ -104,6 +116,9 @@ export async function readRange(entry: FileEntry, start: number, end: number): P
       const local = start - partStart;
       const aligned = Math.floor(local / BLOCK) * BLOCK;
       const data = await block(part.chatId, part.messageId, aligned);
+      // The player asks for the next piece only when this one ends: have it ready by then.
+      if (features.media.videoAhead && aligned + BLOCK < part.size)
+        void block(part.chatId, part.messageId, aligned + BLOCK).catch(() => undefined);
       const from = local - aligned;
       const to = Math.min(data.byteLength, from + (Math.min(end, partEnd) - start));
       return data.slice(from, to);
@@ -120,6 +135,8 @@ export function listenForRangeRequests(): () => void {
     const data = event.data as { type?: string; fileId?: string; start?: number; end?: number } | null;
     const port = event.ports[0];
     if (data?.type !== "shk-range" || !port || !data.fileId) return;
+    // Tells the service worker this tab is awake, so it doesn't ask another one too.
+    port.postMessage({ working: true });
     void (async () => {
       try {
         const entry = await libraryDb().files.get(data.fileId ?? "");
@@ -174,7 +191,37 @@ function storedThumbnail(fileId: string): Promise<Blob | null> {
   });
 }
 
-/** The file's thumbnail picture (cached in IndexedDB, else fetched from Telegram), or null when it has none. */
+let toFind = new Map<string, RemotePart>();
+let finding: Promise<void> | null = null;
+
+/**
+ * Asks Telegram about the messages of a screenful of tiles in one go (a new
+ * device has no thumbnails yet); each thumbnail then finds its message at hand.
+ */
+function findTogether(part: RemotePart): Promise<void> {
+  toFind.set(`${String(part.chatId)}:${String(part.messageId)}`, part);
+  finding ??= new Promise((resolve) => setTimeout(resolve, 16)).then(async () => {
+    const parts = [...toFind.values()];
+    toFind = new Map();
+    finding = null;
+    const byChat = Map.groupBy(parts, (p) => p.chatId);
+    for (const [chatId, list] of byChat) {
+      // Not reached: the thumbnail itself asks again, and says so.
+      await telegram()
+        .getDocuments(
+          chatId,
+          list.map((p) => p.messageId),
+        )
+        .catch(() => undefined);
+    }
+  });
+  return finding;
+}
+
+/**
+ * The file's thumbnail picture (cached in IndexedDB, else fetched from Telegram), or null when it has none.
+ * Throws when Telegram can't be reached: ask again later.
+ */
 export async function thumbnailBlob(entry: FileEntry): Promise<Blob | null> {
   const db = libraryDb();
   const stored = await storedThumbnail(entry.id);
@@ -182,6 +229,7 @@ export async function thumbnailBlob(entry: FileEntry): Promise<Blob | null> {
   if (entry.vault) return null;
   const first = entry.parts[0];
   if (!first) return null;
+  if (features.media.thumbBatches) await findTogether(first);
   // At most 4 thumbnail downloads at a time, so a big grid doesn't flood Telegram.
   while (inFlight >= 4) await thumbQueue;
   inFlight += 1;
@@ -191,7 +239,7 @@ export async function thumbnailBlob(entry: FileEntry): Promise<Blob | null> {
       inFlight -= 1;
     });
   thumbQueue = job.catch(() => null);
-  const blob = await job.catch(() => null);
+  const blob = await job;
   if (!blob) return null;
   await db.thumbs.put({ fileId: entry.id, blob, at: Date.now() });
   // The stored copy is read from the disk when needed; the fetched one would stay in memory for as long as its URL.

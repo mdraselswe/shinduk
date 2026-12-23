@@ -46,6 +46,7 @@ import {
   useSelectionKeys,
   useViewMode,
   ViewToggle,
+  usePages,
 } from "@/features/files";
 import { libraryDb, syncFromOtherDevices, useLive, type FileEntry } from "@/features/library";
 import { ensureDeviceSource, queuePickedFiles, uploadEngine } from "@/features/uploader";
@@ -396,6 +397,8 @@ function VaultFiles() {
     async () => (await libraryDb().files.toArray()).filter((f) => f.vault && !f.trashedAt),
     [],
   );
+  const items = [...data].sort((a, b) => b.uploadedAt - a.uploadedAt);
+  const pages = usePages(items);
   const [view, setView] = useViewMode();
   const [viewing, setViewing] = useState<string | null>(null);
   const [more, setMore] = useState<Element | null>(null);
@@ -405,7 +408,6 @@ function VaultFiles() {
   const confirm = useConfirm();
   const input = useRef<HTMLInputElement>(null);
   const actions = useFileActions();
-  const items = [...data].sort((a, b) => b.uploadedAt - a.uploadedAt);
   const selection = useSelection(items);
 
   const add = async (e: ChangeEvent<HTMLInputElement>) => {
@@ -495,13 +497,16 @@ function VaultFiles() {
           className="max-md:py-10"
         />
       ) : (
-        <FileList
-          items={items}
-          view={view}
-          selection={selection}
-          onOpen={(entry) => setViewing(entry.id)}
-          onMenu={menu.open}
-        />
+        <>
+          <FileList
+            items={pages.shown}
+            view={view}
+            selection={selection}
+            onOpen={(entry) => setViewing(entry.id)}
+            onMenu={menu.open}
+          />
+          {pages.more}
+        </>
       )}
       <p className="mt-6 text-xs text-muted-foreground">{t("vault.autoLock")}</p>
 

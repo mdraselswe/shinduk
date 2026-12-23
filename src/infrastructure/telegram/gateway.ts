@@ -14,6 +14,7 @@ import type {
   TgUser,
 } from "./types";
 import { onlyWhenBack } from "./network-events";
+import { onceMoreWhenStale, isStaleReference, Remembered } from "./remembered";
 import { isExpiredUpload, RESUMABLE_FROM, uploadResumable, usableCheckpoint } from "./resumable-upload";
 import { TgAuthError, UploadExpiredError } from "./types";
 
@@ -46,11 +47,16 @@ const CLOSE_WAIT_MS = 3000;
 /** Telegram may drop the first parts of a send that takes longer than this. */
 const PARTS_MAY_GO_MS = 60 * 60_000;
 
+/** The message is gone, or has no file: asking again will not help. */
+class NoFileError extends Error {}
+
+const messageKey = (chatId: number, messageId: number) => `${String(chatId)}:${String(messageId)}`;
+
 export function createGateway(options: GatewayOptions): TelegramGateway {
   let mtPromise: Promise<Mtcute> | null = null;
   let clientPromise: Promise<TelegramClient> | null = null;
   let password: { hint: string | null } | null = null;
-  const messages = new Map<string, Message>();
+  const messages = new Remembered<Message>(MESSAGE_CACHE);
 
   const configured = Boolean(options.apiId && options.apiHash);
 
@@ -120,18 +126,12 @@ export function createGateway(options: GatewayOptions): TelegramGateway {
   };
 
   const remember = (msg: Message) => {
-    const key = `${String(msg.chat.id)}:${String(msg.id)}`;
-    messages.delete(key);
-    messages.set(key, msg);
-    if (messages.size > MESSAGE_CACHE) {
-      const oldest = messages.keys().next().value;
-      if (oldest !== undefined) messages.delete(oldest);
-    }
+    messages.set(messageKey(msg.chat.id, msg.id), msg);
     return msg;
   };
 
   const getMessage = async (chatId: number, messageId: number): Promise<Message | null> => {
-    const cached = messages.get(`${String(chatId)}:${String(messageId)}`);
+    const cached = messages.get(messageKey(chatId, messageId));
     if (cached) return cached;
     const tg = await client();
     const [msg] = await tg.getMessages(chatId, [messageId]);
@@ -141,9 +141,20 @@ export function createGateway(options: GatewayOptions): TelegramGateway {
   const documentOf = async (chatId: number, messageId: number): Promise<RawDocument | Photo> => {
     const msg = await getMessage(chatId, messageId);
     const media = msg ? asDocument(msg) : null;
-    if (!media) throw new Error(`Message ${String(messageId)} has no file`);
+    if (!media) throw new NoFileError(`Message ${String(messageId)} has no file`);
     return media;
   };
+
+  /** Uses a message's file; when Telegram's reference to it has run out, once more with a new one. */
+  const withFile = <T>(
+    chatId: number,
+    messageId: number,
+    use: (media: RawDocument | Photo) => Promise<T>,
+  ): Promise<T> =>
+    onceMoreWhenStale(
+      async () => use(await documentOf(chatId, messageId)),
+      () => messages.delete(messageKey(chatId, messageId)),
+    );
 
   const authError = async (error: unknown): Promise<never> => {
     const { tl } = await mt();
@@ -488,7 +499,7 @@ export function createGateway(options: GatewayOptions): TelegramGateway {
       for (let i = 0; i < messageIds.length; i += 100) {
         await tg.deleteMessagesById(chatId, messageIds.slice(i, i + 100));
       }
-      for (const id of messageIds) messages.delete(`${String(chatId)}:${String(id)}`);
+      for (const id of messageIds) messages.delete(messageKey(chatId, id));
     },
 
     async pin(chatId, messageId) {
@@ -552,23 +563,34 @@ export function createGateway(options: GatewayOptions): TelegramGateway {
 
     download(input) {
       let reader: ReadableStreamDefaultReader<Uint8Array> | null = null;
+      let begun = false;
+      const open = async () => {
+        const tg = await client();
+        const media = await documentOf(input.chatId, input.messageId);
+        reader = tg
+          .downloadAsStream(media, {
+            ...(input.offset ? { offset: input.offset } : {}),
+            ...(input.limit ? { limit: input.limit } : {}),
+            ...(input.onProgress ? { progressCallback: input.onProgress } : {}),
+            ...(input.signal ? { abortSignal: input.signal } : {}),
+            highWaterMark: 4 * 1024 * 1024,
+          })
+          .getReader();
+        return reader;
+      };
       return new ReadableStream<Uint8Array>({
         async start() {
-          const tg = await client();
-          const media = await documentOf(input.chatId, input.messageId);
-          reader = tg
-            .downloadAsStream(media, {
-              ...(input.offset ? { offset: input.offset } : {}),
-              ...(input.limit ? { limit: input.limit } : {}),
-              ...(input.onProgress ? { progressCallback: input.onProgress } : {}),
-              ...(input.signal ? { abortSignal: input.signal } : {}),
-              highWaterMark: 4 * 1024 * 1024,
-            })
-            .getReader();
+          await open();
         },
         async pull(controller) {
           if (!reader) return;
-          const { done, value } = await reader.read();
+          const { done, value } = await reader.read().catch(async (error: unknown) => {
+            // The file's reference ran out: nothing has arrived yet, so start again with a new one.
+            if (begun || !isStaleReference(error)) throw error;
+            messages.delete(messageKey(input.chatId, input.messageId));
+            return (await open()).read();
+          });
+          begun = true;
           if (done) controller.close();
           else controller.enqueue(value);
         },
@@ -580,18 +602,29 @@ export function createGateway(options: GatewayOptions): TelegramGateway {
 
     async downloadChunk({ chatId, messageId, offset, limit }) {
       const tg = await client();
-      const media = await documentOf(chatId, messageId);
-      return tg.downloadChunk({ location: media, offset, limit });
+      return withFile(chatId, messageId, (media) =>
+        tg.downloadChunk({
+          location: media,
+          offset,
+          limit,
+          // A file copied from someone else's chat can live in another data centre than this account.
+          ...(media.dcId ? { dcId: media.dcId } : {}),
+        }),
+      );
     },
 
     async thumbnail(chatId, messageId, size = "m") {
       const tg = await client();
-      const media = await documentOf(chatId, messageId).catch(() => null);
-      if (!media) return null;
-      const thumb = media.getThumbnail(size) ?? media.getThumbnail("m") ?? media.getThumbnail("s");
-      if (!thumb) return null;
-      const data = await tg.downloadAsBuffer(thumb).catch(() => null);
-      return data ? new Blob([new Uint8Array(data)], { type: "image/jpeg" }) : null;
+      return withFile(chatId, messageId, async (media) => {
+        const thumb = media.getThumbnail(size) ?? media.getThumbnail("m") ?? media.getThumbnail("s");
+        if (!thumb) return null;
+        const data = await tg.downloadAsBuffer(thumb);
+        return new Blob([new Uint8Array(data)], { type: "image/jpeg" });
+      }).catch((error: unknown) => {
+        // Only a file that really has none: a lost connection is an error, so it is asked for again.
+        if (error instanceof NoFileError) return null;
+        throw error;
+      });
     },
 
     async listDialogs(limit = 200) {

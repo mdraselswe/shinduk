@@ -1,7 +1,7 @@
 "use client";
 
 import { startBackupCheck } from "@/features/backup-check";
-import { dropOldVersions, listenForRangeRequests, syncCaptions } from "@/features/files";
+import { dropOldVersions, listenForRangeRequests, syncCaptions, tidyOpened } from "@/features/files";
 import {
   backupIndex,
   getMeta,
@@ -71,6 +71,8 @@ export function startQueueWatch(): () => void {
   document.addEventListener("visibilitychange", onVisible);
   stops.push(() => document.removeEventListener("visibilitychange", onVisible));
 
+  // Every tab answers for its own videos.
+  stops.push(listenForRangeRequests());
   stops.push(onPausedElsewhere(() => uploadEngine.followPause()));
 
   // New queue items (from any tab) start the engine.
@@ -109,7 +111,6 @@ export function startQueueWatch(): () => void {
 
 export function startBackground(): () => void {
   const stops: (() => void)[] = [];
-  stops.push(listenForRangeRequests());
 
   let saving = false;
   const backupTimer = setInterval(() => {
@@ -160,6 +161,7 @@ export function startBackground(): () => void {
 
   // Earlier versions of files past a year, or past the tenth of a file: a while after start, then daily.
   const tidy = () => {
+    void tidyOpened().catch((error: unknown) => console.warn("Opened photos:", error));
     void dropOldFinished().catch((error: unknown) => console.warn("Old upload rows:", error));
     const { active } = uploadEngine.getSnapshot();
     if (navigator.onLine && active.length === 0)

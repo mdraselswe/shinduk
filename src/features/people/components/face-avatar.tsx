@@ -16,8 +16,9 @@ interface Picture {
   height: number;
 }
 
-/** One loaded thumbnail per photo, kept while the app is open, so lists don't flicker. */
+/** The latest loaded thumbnails, one per photo, so lists don't flicker. */
 const pictures = new Map<string, Promise<Picture | null>>();
+const PICTURES_MAX = 300;
 
 function pictureFor(fileId: string): Promise<Picture | null> {
   let job = pictures.get(fileId);
@@ -41,6 +42,13 @@ function pictureFor(fileId: string): Promise<Picture | null> {
       () => pictures.delete(fileId),
     );
     pictures.set(fileId, job);
+    const oldest = pictures.entries().next();
+    if (pictures.size > PICTURES_MAX && !oldest.done) {
+      const [id, old] = oldest.value;
+      pictures.delete(id);
+      // One already on screen stays there: the browser has read it.
+      void old.then((p) => p && URL.revokeObjectURL(p.url));
+    }
   }
   return job;
 }

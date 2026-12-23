@@ -52,6 +52,61 @@ async function install(version: string, files: Files, onUse: Files = {}, served:
     await Promise.all(jobs);
   }
 }
+
+type Answer = { working?: true; ok?: boolean; bytes?: Uint8Array };
+/** Asks the service worker for a piece of a video, with these tabs open. */
+async function play(tabs: { id: string; answer?: (reply: (a: Answer) => void) => void }[], clientId: string) {
+  const asked: string[] = [];
+  const clients = tabs.map(({ id, answer }) => ({
+    id,
+    postMessage: (_message: unknown, [port]: MessagePort[]) => {
+      asked.push(id);
+      answer?.((a) => port?.postMessage(a));
+    },
+  }));
+  const handlers = new Map<string, (event: object) => void>();
+  const self = {
+    addEventListener: (type: string, handler: never) => handlers.set(type, handler),
+    clients: { matchAll: () => Promise.resolve(clients) },
+    location: { origin: "https://example.test" },
+  };
+  const code = template
+    .replace("__PRECACHE__", "[]")
+    .replace("__KEPT_ON_USE__", "[]")
+    .replace("__PRIVATE__", "[]")
+    .replace("__SHELL_PRIVATE__", "true")
+    .replace("TAB_SILENCE_MS = 2000", "TAB_SILENCE_MS = 20");
+  runInNewContext(code, { self, caches, URL, Response, MessageChannel, setTimeout, clearTimeout });
+  let response: Promise<Response> | undefined;
+  handlers.get("fetch")?.({
+    request: new Request("https://example.test/__stream/video/?size=3&type=video/mp4"),
+    clientId,
+    respondWith: (r: Promise<Response>) => (response = r),
+  });
+  return { status: (await response)?.status, asked };
+}
+
+describe("videos with several tabs open", () => {
+  const answers = (reply: (a: Answer) => void) => {
+    reply({ working: true });
+    reply({ ok: true, bytes: new Uint8Array(3) });
+  };
+
+  it("asks the tab that plays first, and nobody else", async () => {
+    expect(await play([{ id: "other" }, { id: "mine", answer: answers }], "mine")).toEqual({
+      status: 206,
+      asked: ["mine"],
+    });
+  });
+
+  it("doesn't wait a minute for a tab that is silent or can't", async () => {
+    const cannot = (reply: (a: Answer) => void) => reply({ ok: false });
+    const tabs = [{ id: "asleep" }, { id: "cannot", answer: cannot }, { id: "awake", answer: answers }];
+    expect(await play(tabs, "asleep")).toEqual({ status: 206, asked: ["asleep", "cannot", "awake"] });
+    expect((await play([{ id: "cannot", answer: cannot }], "cannot")).status).toBe(503);
+  });
+});
+
 const saved = async (version: string, url: string) =>
   storage.get(`site-${version}`)?.get(url)?.clone().text();
 

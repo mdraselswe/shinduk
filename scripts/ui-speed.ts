@@ -40,8 +40,15 @@ for (const url of ["/app/", "/app/photos/", "/app/files/"]) {
   await cdp.send("Emulation.setCPUThrottlingRate", { rate: 4 });
   const start = Date.now();
   await page.goto(prefix + url);
-  await page.locator("main img, main h1").first().waitFor();
+  await page.locator("main h1").first().waitFor();
   const shown = Date.now() - start;
+  // What people wait for: a picture that is really drawn, not only the title.
+  await page.waitForFunction(() =>
+    [...document.querySelectorAll<HTMLImageElement>("main img")].some(
+      (i) => i.complete && i.naturalWidth > 0,
+    ),
+  );
+  const picture = Date.now() - start;
   await page.waitForTimeout(4000);
   page.off("response", count);
   const result = await page.evaluate(async () => {
@@ -72,6 +79,12 @@ for (const url of ["/app/", "/app/photos/", "/app/files/"]) {
     };
   });
   await cdp.send("Emulation.setCPUThrottlingRate", { rate: 1 });
-  console.log(url, { shownMs: shown, scripts: requests, scriptKB: Math.round(bytes / 1024), ...result });
+  console.log(url, {
+    shownMs: shown,
+    firstPictureMs: picture,
+    scripts: requests,
+    scriptKB: Math.round(bytes / 1024),
+    ...result,
+  });
 }
 await browser.close();

@@ -1,6 +1,15 @@
 "use client";
 
-import { ChevronLeft, ChevronRight, Download, X, ZoomIn, ZoomOut, type LucideIcon } from "lucide-react";
+import {
+  ChevronLeft,
+  ChevronRight,
+  Download,
+  RotateCcw,
+  X,
+  ZoomIn,
+  ZoomOut,
+  type LucideIcon,
+} from "lucide-react";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { useConfirm } from "@/components/app/confirm-dialog";
 import { ProgressRing } from "@/components/app/progress-ring";
@@ -11,8 +20,10 @@ import { formatBytes, previewMode, type FileEntry } from "@/features/library";
 import { useFormatter, useT } from "@/i18n/client";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
-import { fileBlob, missingOnTelegram, streamUrl } from "../file-io";
+import { features } from "@/config";
+import { fileBlob, forgetBlocks, missingOnTelegram, streamUrl } from "../file-io";
 import { forgetMissing } from "../library-actions";
+import { fetchAhead, pictureBlob, stopAhead } from "../opened";
 import { FileThumb, KIND_ICONS, useDisplayName } from "./file-thumb";
 import { useViewerGestures } from "./use-viewer-gestures";
 
@@ -28,7 +39,8 @@ type Loaded =
   | { kind: "big" }
   | { kind: "error" };
 
-function usePreview(entry: FileEntry, force: boolean): Loaded {
+/** `attempt`: tried again after a failure. `whole`: music that didn't play as a stream is downloaded first. */
+function usePreview(entry: FileEntry, force: boolean, attempt: number, whole: boolean): Loaded {
   const [state, setState] = useState<{ id: string; loaded: Loaded }>({ id: "", loaded: { kind: "idle" } });
   const mode = previewMode(entry.name, entry.mime);
 
@@ -38,24 +50,22 @@ function usePreview(entry: FileEntry, force: boolean): Loaded {
     const set = (loaded: Loaded) => !controller.signal.aborted && setState({ id: entry.id, loaded });
     void (async () => {
       if (mode === "none") return set({ kind: "none" });
-      if (mode === "video") {
+      if (mode === "video" || (mode === "audio" && features.media.streamAudio && !whole)) {
         const url = streamUrl(entry);
-        if (url) return set({ kind: "url", url, mode: "video" });
+        if (url) return set({ kind: "url", url, mode });
       }
       if (entry.size > PREVIEW_LIMIT && !force) return set({ kind: "big" });
       if (mode === "text" && entry.size > TEXT_LIMIT) return set({ kind: "none" });
       set({ kind: "loading", percent: 0 });
       try {
-        let blob = await fileBlob(entry, {
+        const picture = mode === "image" || mode === "heic";
+        const blob = await (picture ? pictureBlob : fileBlob)(entry, {
           signal: controller.signal,
           onProgress: (done, total) =>
             set({ kind: "loading", percent: total ? Math.round((done / total) * 100) : 0 }),
         });
         if (mode === "text") return set({ kind: "text", text: await blob.text() });
-        if (mode === "heic") {
-          const { heicTo } = await import("heic-to");
-          blob = await heicTo({ blob, type: "image/jpeg", quality: 0.9 });
-        }
+        if (controller.signal.aborted) return;
         objectUrl = URL.createObjectURL(blob);
         set({ kind: "url", url: objectUrl, mode: mode === "heic" ? "image" : mode });
       } catch {
@@ -66,7 +76,7 @@ function usePreview(entry: FileEntry, force: boolean): Loaded {
       controller.abort();
       if (objectUrl) URL.revokeObjectURL(objectUrl);
     };
-  }, [entry, mode, force]);
+  }, [entry, mode, force, attempt, whole]);
 
   return state.id === entry.id ? state.loaded : { kind: "idle" };
 }
@@ -182,6 +192,11 @@ function Viewer({
   });
 
   const onKey = useEffectEvent((e: KeyboardEvent) => {
+    // Typing in a field, or a dialog or menu on top of the viewer: the keys are not for the picture behind.
+    const { target } = e;
+    if (!(target instanceof Element) || !stage.current) return;
+    if (!target.contains(stage.current) && !stage.current.contains(target)) return;
+    if (target.closest("input, textarea, select, video, audio, [contenteditable]")) return;
     if (e.key === "ArrowLeft") go(prev);
     if (e.key === "ArrowRight") go(next);
     if (image && (e.key === "+" || e.key === "=")) zoomBy(1.5);
@@ -192,6 +207,14 @@ function Viewer({
     window.addEventListener("keydown", handler);
     return () => window.removeEventListener("keydown", handler);
   }, []);
+  // Closed: nothing more is fetched, and the video's pieces leave the memory.
+  useEffect(
+    () => () => {
+      stopAhead();
+      forgetBlocks();
+    },
+    [],
+  );
 
   const buttons = tools.map((a) =>
     a.icon ? (
@@ -218,7 +241,7 @@ function Viewer({
           ref={picture}
           className="absolute inset-x-0 top-(--bar) bottom-0 grid place-items-center"
         >
-          <Preview entry={entry} name={name} onDownload={onDownload} />
+          <Preview entry={entry} name={name} next={next} onDownload={onDownload} />
         </div>
         {next ? <Neighbour key={next.id} entry={next} side="next" /> : null}
       </div>
@@ -334,17 +357,33 @@ function useGone(entry: FileEntry, failed: boolean): boolean {
   return gone === entry.id;
 }
 
-function Preview(props: { entry: FileEntry; name: string; onDownload: () => void }) {
-  const { name, onDownload } = props;
+function Preview(props: {
+  entry: FileEntry;
+  name: string;
+  next: FileEntry | undefined;
+  onDownload: () => void;
+}) {
+  const { name, next, onDownload } = props;
   const t = useT();
   const confirm = useConfirm();
   // The first version of this file: marking it a favourite must not load the picture again.
   const [entry] = useState(props.entry);
   const [force, setForce] = useState(false);
   const [playFailed, setPlayFailed] = useState(false);
-  const preview = usePreview(entry, force);
+  const [attempt, setAttempt] = useState(0);
+  const [whole, setWhole] = useState(false);
+  const preview = usePreview(entry, force, attempt, whole);
   const loaded: Loaded = playFailed ? { kind: "error" } : preview;
   const gone = useGone(entry, loaded.kind === "error");
+  // This one is on screen: time to fetch the next.
+  const ready = loaded.kind === "url" && loaded.mode === "image";
+  const nextId = next?.id;
+  const getNext = useEffectEvent(() => {
+    if (next) void fetchAhead(next);
+  });
+  useEffect(() => {
+    if (ready && nextId) getNext();
+  }, [ready, nextId]);
   const Icon = KIND_ICONS[entry.kind];
   const inset = "size-full pt-[calc(var(--safe-t)+3.25rem)] pb-[calc(var(--safe-b)+3.25rem)] md:py-0";
 
@@ -380,7 +419,13 @@ function Preview(props: { entry: FileEntry; name: string; onDownload: () => void
       return (
         <div className="grid w-full max-w-md justify-items-center gap-8 px-6">
           <Icon aria-hidden="true" className="size-16 text-scrim-foreground/60" />
-          <audio src={loaded.url} controls autoPlay className="w-full" />
+          <audio
+            src={loaded.url}
+            controls
+            autoPlay
+            onError={() => (whole ? setPlayFailed(true) : setWhole(true))}
+            className="w-full"
+          />
         </div>
       );
     }
@@ -454,6 +499,19 @@ function Preview(props: { entry: FileEntry; name: string; onDownload: () => void
             {t("files.download")}
           </Button>
         )}
+        {loaded.kind === "error" && !gone ? (
+          <Button
+            variant="ghost"
+            onClick={() => {
+              setPlayFailed(false);
+              setAttempt((n) => n + 1);
+            }}
+            className="hover:bg-scrim-foreground/12 hover:text-scrim-foreground"
+          >
+            <RotateCcw aria-hidden="true" />
+            {t("viewer.retry")}
+          </Button>
+        ) : null}
         {loaded.kind === "big" ? (
           <Button
             variant="ghost"

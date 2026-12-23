@@ -142,6 +142,23 @@ export const featuresSchema = z.object({
   }),
   /** People: faces found on this device in photo thumbnails, grouped by person (src/features/people). */
   people: z.boolean(),
+  /** Opening photos, videos and music faster, with less data (docs/performance-guide-2026-12-23.md, step 2). */
+  media: z.object({
+    /** Photos opened lately stay on the device (never vault files), up to this many MB. */
+    keepOpened: z.object({
+      enabled: z.boolean(),
+      phoneMB: z.number().int().positive(),
+      desktopMB: z.number().int().positive(),
+    }),
+    /** Fetch the next photo while this one is on screen (not on mobile data). Needs `keepOpened`. */
+    nextPhoto: z.boolean(),
+    /** Ask Telegram about a screenful of thumbnails in one go. */
+    thumbBatches: z.boolean(),
+    /** Fetch the piece of a video after the one that plays. */
+    videoAhead: z.boolean(),
+    /** Play music and recordings while they download. */
+    streamAudio: z.boolean(),
+  }),
   /** Animated notice when the connection drops, and "back online" when it returns. */
   offlineBanner: z.boolean(),
   /** Toast notifications (sonner). `position` is the default; any toast can pass its own. */
