@@ -5,6 +5,7 @@ import type {
   AlbumTombstone,
   DropEntry,
   FileEntry,
+  ForgottenFile,
   ShareEntry,
   Source,
   VaultKeys,
@@ -39,17 +40,32 @@ export function newerFileChanges(
   };
 }
 
+const MAX_FORGOTTEN = 20_000;
+
+/** Both lists of files a folder no longer backs up, each version once, the newest last. */
+export function mergeForgotten(
+  a: readonly ForgottenFile[] = [],
+  b: readonly ForgottenFile[] = [],
+): ForgottenFile[] {
+  const all = new Map([...a, ...b].map((f) => [`${f.key}:${String(f.size)}:${String(f.modifiedAt)}`, f]));
+  return [...all.values()].slice(-MAX_FORGOTTEN);
+}
+
 /** A source both devices have: the other's newer name, or that its backup was stopped. */
 export function newerSourceChanges(local: Source, remote: Source): Partial<Source> | null {
   // Files moved into the vault on either device stay out of the backup.
   const vaulted = [...new Set([...(local.vaulted ?? []), ...(remote.vaulted ?? [])])];
-  const moreVaulted = vaulted.length > (local.vaulted?.length ?? 0) ? { vaulted } : null;
-  if ((remote.changedAt ?? 0) <= (local.changedAt ?? 0)) return moreVaulted;
+  const forgotten = mergeForgotten(local.forgotten, remote.forgotten);
+  const more =
+    vaulted.length > (local.vaulted?.length ?? 0) || forgotten.length > (local.forgotten?.length ?? 0)
+      ? { ...(vaulted.length ? { vaulted } : {}), ...(forgotten.length ? { forgotten } : {}) }
+      : null;
+  if ((remote.changedAt ?? 0) <= (local.changedAt ?? 0)) return more;
   return {
     label: remote.label,
     changedAt: remote.changedAt,
     ...(remote.removedAt ? { removedAt: remote.removedAt, autoSync: false } : {}),
-    ...moreVaulted,
+    ...more,
   };
 }
 

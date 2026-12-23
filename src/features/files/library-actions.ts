@@ -1,6 +1,6 @@
 "use client";
 
-import { libraryDb, logActivity, markDirty, rememberDeleted } from "@/features/library";
+import { forgetOnDisk, libraryDb, logActivity, markDirty, rememberDeleted } from "@/features/library";
 import { telegram } from "@/infrastructure/telegram";
 import { withEarlierVersions } from "./versions";
 
@@ -79,6 +79,7 @@ export async function deleteForever(ids: readonly string[]): Promise<{ deleted: 
   });
   // Other devices drop these too, and their backups never bring them back.
   await rememberDeleted([...doomedIds]);
+  await forgetOnDisk(doomed);
   await logActivity({ kind: "delete", text: "delete", count: doomed.length });
   await markDirty();
   return { deleted: doomed.length, kept };
@@ -91,6 +92,7 @@ export async function deleteForever(ids: readonly string[]): Promise<{ deleted: 
  */
 export async function forgetMissing(ids: readonly string[]): Promise<void> {
   const db = libraryDb();
+  const leaving = (await db.files.bulkGet([...ids])).filter((f) => f !== undefined);
   await db.transaction("rw", [db.files, db.thumbs, db.albumItems], async () => {
     await db.files.bulkDelete([...ids]);
     await db.thumbs.bulkDelete([...ids]);
@@ -100,6 +102,7 @@ export async function forgetMissing(ids: readonly string[]): Promise<void> {
       .delete();
   });
   await rememberDeleted(ids);
+  await forgetOnDisk(leaving);
   await logActivity({ kind: "delete", text: "delete", count: ids.length });
   await markDirty();
 }

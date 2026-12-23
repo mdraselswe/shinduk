@@ -2,7 +2,15 @@
 
 import { publicEnv } from "@/config/env";
 import { clearOwnerKey } from "@/features/invites";
-import { closeLibraryDb, getMeta, libraryDb, META, openLibrary, setMeta } from "@/features/library";
+import {
+  backupIndex,
+  closeLibraryDb,
+  getMeta,
+  libraryDb,
+  META,
+  openLibrary,
+  setMeta,
+} from "@/features/library";
 import { clearOfflineCache } from "@/features/pwa";
 import { SESSION_DATABASES, telegram, type TgUser } from "@/infrastructure/telegram";
 
@@ -259,8 +267,41 @@ export async function retrySession(): Promise<void> {
   }
 }
 
-export async function signOut(options: { eraseLocal: boolean }): Promise<void> {
-  await telegram().logOut();
+/** Erasing now would lose changes that are not on Telegram yet, and saving them didn't work. */
+export class UnsavedChangesError extends Error {
+  constructor() {
+    super("unsaved-changes");
+    this.name = "UnsavedChangesError";
+  }
+}
+
+const LOG_OUT_MS = 10_000;
+const SAVE_MS = 60_000;
+
+/** Telegram calls wait for the internet as long as it takes; signing out must not. */
+function within<T>(ms: number, work: Promise<T>): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error("timeout")), ms);
+    work.then(resolve, reject).finally(() => clearTimeout(timer));
+  });
+}
+
+/**
+ * Ends the Telegram session and forgets it here, also when Telegram can't be
+ * reached (the session then stays listed under Devices in Telegram). With
+ * `eraseLocal` the changes not yet on Telegram are saved first; when that
+ * fails it throws UnsavedChangesError, unless `evenUnsaved`.
+ */
+export async function signOut(options: { eraseLocal: boolean; evenUnsaved?: boolean }): Promise<void> {
+  if (options.eraseLocal && !options.evenUnsaved && (await getMeta<number | null>(META.dirtySince))) {
+    try {
+      if (!navigator.onLine) throw new Error("offline");
+      await within(SAVE_MS, backupIndex());
+    } catch {
+      throw new UnsavedChangesError();
+    }
+  }
+  await within(LOG_OUT_MS, telegram().logOut()).catch(() => undefined);
   // Whoever signs in next proves it with Telegram's code; a forgotten PIN must not stay in the way.
   await libraryDb().meta.delete(META.appLock);
   await closeLibraryDb({ delete: options.eraseLocal });

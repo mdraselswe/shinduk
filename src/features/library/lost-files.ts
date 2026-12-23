@@ -93,6 +93,8 @@ export async function replaceLost(
       const id = i === 0 ? firstId : crypto.randomUUID();
       await db.files.delete(old.id);
       await db.files.put({ ...old, ...copy, id, changedAt: now });
+      // Its earlier versions stay its own.
+      await db.files.where("replacedBy").equals(old.id).modify({ replacedBy: id, changedAt: now });
       const thumb = await db.thumbs.get(old.id);
       if (thumb) {
         await db.thumbs.delete(old.id);

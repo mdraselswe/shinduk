@@ -2,7 +2,14 @@
 
 import { startBackupCheck } from "@/features/backup-check";
 import { dropOldVersions, listenForRangeRequests, syncCaptions } from "@/features/files";
-import { backupIndex, getMeta, libraryDb, META, syncFromOtherDevices } from "@/features/library";
+import {
+  backupIndex,
+  getMeta,
+  indexBackupDue,
+  libraryDb,
+  META,
+  syncFromOtherDevices,
+} from "@/features/library";
 import { startPeopleIndexer } from "@/features/people";
 import { finishTakeouts, startFolderSync, syncFoldersNow, uploadEngine } from "@/features/uploader";
 import { finishMoves, vaultCipher } from "@/features/vault";
@@ -15,7 +22,6 @@ import { isLeader } from "./session-store";
  * requests from the service worker. The upload queue runs from startQueueWatch.
  */
 
-const BACKUP_DELAY = 60_000;
 const OTHER_DEVICES_EVERY = 10 * 60_000;
 const OTHER_DEVICES_MIN_GAP = 2 * 60_000;
 
@@ -92,13 +98,16 @@ export function startBackground(): () => void {
   const stops: (() => void)[] = [];
   stops.push(listenForRangeRequests());
 
+  let saving = false;
   const backupTimer = setInterval(() => {
     void (async () => {
       const since = await getMeta<number | null>(META.dirtySince);
-      const snapshot = uploadEngine.getSnapshot();
-      if (!since || Date.now() - since < BACKUP_DELAY || snapshot.active.length > 0 || !navigator.onLine)
-        return;
-      await backupIndex().catch(() => undefined);
+      const uploading = uploadEngine.getSnapshot().active.length > 0;
+      if (saving || !navigator.onLine || !indexBackupDue(since, uploading, Date.now())) return;
+      saving = true;
+      await backupIndex()
+        .catch(() => undefined)
+        .finally(() => (saving = false));
     })();
   }, 30_000);
   stops.push(() => clearInterval(backupTimer));

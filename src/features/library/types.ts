@@ -90,6 +90,18 @@ export interface Source {
    * encrypted and must not name vault files.
    */
   vaulted?: string[];
+  /**
+   * Files of this folder deleted for good in Shinduk while they are still on the
+   * disk: not backed up again until they change there.
+   */
+  forgotten?: ForgottenFile[];
+}
+
+/** One version of a file on the disk that stays out of the backup. `key`: `vaultedKey(path)`, never the name. */
+export interface ForgottenFile {
+  key: string;
+  size: number;
+  modifiedAt: number;
 }
 
 /** Folder handles can't be serialised into the index backup, so they live in their own table. */

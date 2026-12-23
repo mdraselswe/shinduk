@@ -29,7 +29,8 @@ export function ConfirmDialog({
   confirmDisabled = false,
 }: {
   open: boolean;
-  onOpenChange: (open: boolean) => void;
+  /** `done`: closed because `onConfirm` ended, not because the person backed out. */
+  onOpenChange: (open: boolean, done?: boolean) => void;
   title: string;
   body?: string;
   confirmLabel: string;
@@ -44,7 +45,7 @@ export function ConfirmDialog({
     setBusy(true);
     try {
       await onConfirm();
-      onOpenChange(false);
+      onOpenChange(false, true);
     } finally {
       setBusy(false);
     }

@@ -7,6 +7,7 @@ import {
   markDirty,
   type QueueItem,
   type Source,
+  sameOnDisk,
   vaultedKey,
 } from "@/features/library";
 import { compileExcludes, DEFAULT_EXCLUDES } from "./exclude";
@@ -459,11 +460,24 @@ async function scan(
   const leftOut = (path: string, isDir: boolean) =>
     excludes(path) || (isDir ? skip.has(path) : skip.has(inFolder(folderOf(path), LOOSE_FILES)));
 
-  const known = new Map<string, { size: number; modifiedAt: number }>();
+  type Seen = { size: number; modifiedAt: number };
+  const known = new Map<string, Seen>();
+  // In the Trash, or deleted for good: still on the disk, and left alone until it changes there.
+  const binned = new Map<string, Seen[]>();
+  const forgotten = new Map<string, Seen[]>();
+  const add = (map: Map<string, Seen[]>, key: string, { size, modifiedAt }: Seen) =>
+    map.set(key, [...(map.get(key) ?? []), { size, modifiedAt }]);
   for (const f of await db.files.where("sourceId").equals(sourceId).toArray()) {
     // A file moved in Shinduk is still at its old place on the disk (ADR 0010).
     if (!f.trashedAt) known.set(diskPathOf(f), { size: f.size, modifiedAt: f.modifiedAt });
+    else if (!f.replacedBy) add(binned, diskPathOf(f), f);
   }
+  for (const f of source.forgotten ?? []) add(forgotten, f.key, f);
+  const wasDeleted = async (path: string, file: File) => {
+    const now = { size: file.size, modifiedAt: file.lastModified };
+    if (binned.get(path)?.some((f) => sameOnDisk(f, now))) return true;
+    return forgotten.size > 0 && forgotten.get(await vaultedKey(path))?.some((f) => sameOnDisk(f, now));
+  };
   const pending = new Map<string, QueueItem>();
   for (const q of await db.queue.where("sourceId").equals(sourceId).toArray())
     if (q.state !== "done" && q.state !== "skipped") pending.set(q.path, q);
@@ -525,7 +539,8 @@ async function scan(
       continue;
     }
     const prior = known.get(path);
-    if (prior && prior.size === file.size && Math.abs(prior.modifiedAt - file.lastModified) < 2000) {
+    const same = prior && sameOnDisk(prior, { size: file.size, modifiedAt: file.lastModified });
+    if (same || (!prior && (await wasDeleted(path, file)))) {
       result.unchanged += 1;
     } else if (stillChanging(file)) {
       result.settling += 1;

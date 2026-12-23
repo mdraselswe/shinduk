@@ -13,7 +13,7 @@ import {
   type QueueItem,
 } from "@/features/library";
 import { revokeShare } from "@/features/share";
-import { ensureDeviceSource, uploadEngine } from "@/features/uploader";
+import { ensureDeviceSource, hashOffThread, uploadEngine } from "@/features/uploader";
 import { vaultKey } from "./vault-store";
 
 /**
@@ -66,23 +66,56 @@ export async function planMove(entries: readonly FileEntry[]): Promise<MovePlan>
   return { groups, left };
 }
 
+/** Downloaded copies wait on this device for their upload: no more than this at a time. */
+const WAITING_BYTES = 512 * 1024 * 1024;
+
+/** Until the vault uploads catch up; a queue that stands still is not waited for. */
+async function roomForMore(): Promise<void> {
+  for (;;) {
+    const { running, paused, holding } = uploadEngine.getSnapshot();
+    if (!running || paused || holding) return;
+    let bytes = 0;
+    await libraryDb()
+      .queue.filter((q) => Boolean(q.moveFrom?.length) && q.state !== "done" && q.state !== "failed")
+      .each((q) => {
+        bytes += q.size;
+      });
+    if (bytes < WAITING_BYTES) return;
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+  }
+}
+
+/** The downloaded copy is the file that was backed up: the plain one is deleted on the strength of it. */
+async function isSameFile(copy: File, entry: FileEntry): Promise<boolean> {
+  if (copy.size !== entry.size) return false;
+  return !entry.hash || (await hashOffThread(copy)) === entry.hash;
+}
+
 /**
  * Downloads each file and queues it for the vault. `onProgress` counts files.
- * Needs the vault open. Returns how many were queued.
+ * Needs the vault open. Returns how many were queued, and how many were left
+ * where they are because the download didn't match the file.
  */
 export async function moveToVault(
   plan: MovePlan,
   label: string,
   onProgress?: (done: number, total: number) => void,
-): Promise<number> {
+): Promise<{ queued: number; damaged: number }> {
   if (!vaultKey()) throw new Error("vault-locked");
   const db = libraryDb();
   const source = await ensureDeviceSource("vault", label);
   let queued = 0;
+  let damaged = 0;
   for (const [index, group] of plan.groups.entries()) {
     const [first] = group;
     if (!first) continue;
+    await roomForMore();
     const file = await fileAsFile(first, first.name);
+    if (!(await isSameFile(file, first))) {
+      damaged += 1;
+      onProgress?.(index + 1, plan.groups.length);
+      continue;
+    }
     const now = Date.now();
     const item: QueueItem = {
       id: crypto.randomUUID(),
@@ -105,7 +138,7 @@ export async function moveToVault(
     onProgress?.(index + 1, plan.groups.length);
     uploadEngine.kick();
   }
-  return queued;
+  return { queued, damaged };
 }
 
 /**

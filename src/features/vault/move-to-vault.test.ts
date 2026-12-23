@@ -17,7 +17,8 @@ const revokeShare = vi.fn(() => Promise.resolve());
 vi.mock("@/features/share", () => ({ revokeShare: () => revokeShare() }));
 vi.mock("@/features/uploader", () => ({
   ensureDeviceSource: () => Promise.resolve({ id: "vault" }),
-  uploadEngine: { kick: () => undefined },
+  uploadEngine: { kick: () => undefined, getSnapshot: () => ({ running: false }) },
+  hashOffThread: async (copy: File) => `h-${await copy.text()}`,
 }));
 let unlocked = true;
 vi.mock("./vault-store", () => ({ vaultKey: () => (unlocked ? {} : null) }));
@@ -98,7 +99,7 @@ describe("moving into the vault", () => {
     });
     const a = await db.files.get("a");
     if (!a) throw new Error("missing");
-    expect(await moveToVault(await planMove([a]), "Vault")).toBe(1);
+    expect(await moveToVault(await planMove([a]), "Vault")).toEqual({ queued: 1, damaged: 0 });
     const [item] = await db.queue.toArray();
     expect(item?.moveFrom).toEqual(["a", "a2"]);
     expect(item?.sourceId).toBe("vault");
@@ -131,6 +132,15 @@ describe("moving into the vault", () => {
     expect(await finishMoves()).toBe(0);
     expect(await db.files.get("a")).toBeDefined();
     expect(deleteForever).not.toHaveBeenCalled();
+  });
+
+  it("leaves a file alone when its download is not what was backed up", async () => {
+    const db = libraryDb();
+    // Another size, and the same size with other bytes.
+    await db.files.bulkPut([file("a", { size: 9 }), file("b", { hash: "other" })]);
+    const entries = (await db.files.toArray()).sort((x, y) => x.id.localeCompare(y.id));
+    expect(await moveToVault(await planMove(entries), "Vault")).toEqual({ queued: 0, damaged: 2 });
+    expect(await db.queue.count()).toBe(0);
   });
 
   it("needs the vault open", async () => {

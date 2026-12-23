@@ -1,11 +1,13 @@
 // @vitest-environment node
 import "fake-indexeddb/auto";
 import { describe, expect, it, vi } from "vitest";
-import { canMoveIn, moveFiles, undoMove } from "@/features/files";
-import { libraryDb, META, setMeta, type FileEntry } from "@/features/library";
+import { canMoveIn, deleteForever, moveFiles, undoMove } from "@/features/files";
+import { libraryDb, mergeSnapshot, META, setMeta, type FileEntry } from "@/features/library";
 import { scanFolderSource } from "./sources";
 
-vi.mock("@/infrastructure/telegram", () => ({ telegram: () => ({}) }));
+vi.mock("@/infrastructure/telegram", () => ({
+  telegram: () => ({ deleteMessages: () => Promise.resolve() }),
+}));
 
 /** A folder on the PC, as the File System Access API hands it over. */
 type Tree = { [name: string]: Tree | number };
@@ -67,6 +69,52 @@ async function pcLibrary(tree: Tree) {
   vi.spyOn(db.handles, "get").mockResolvedValue({ sourceId: "pc", handle });
   return db;
 }
+
+describe("files deleted in Shinduk that are still on the PC", () => {
+  it("one in the Trash is not sent again, until it changes on the PC", async () => {
+    const db = await pcLibrary({ "a.jpg": 11, "b.jpg": 12 });
+    await db.files.bulkPut([file("a.jpg", 11, { trashedAt: 5 }), file("b.jpg", 10, { trashedAt: 5 })]);
+    await scanFolderSource("pc");
+    // b.jpg is another size now: a new file.
+    expect((await db.queue.toArray()).map((q) => q.path)).toEqual(["b.jpg"]);
+  });
+
+  it("one deleted for good is not sent again either, also after it was moved in Shinduk", async () => {
+    const db = await pcLibrary({ "a.jpg": 11, "b.jpg": 12 });
+    await db.files.bulkPut([
+      file("a.jpg", 11, { trashedAt: 5 }),
+      file("b.jpg", 12, { path: "Best/b.jpg", originPath: "b.jpg" }),
+    ]);
+    await deleteForever(["a.jpg", "b.jpg"]);
+    expect(await db.files.count()).toBe(0);
+    expect((await scanFolderSource("pc")).queued).toBe(0);
+    // The index names no deleted file.
+    expect(JSON.stringify((await db.sources.get("pc"))?.forgotten)).not.toContain("jpg");
+  });
+
+  it("one deleted for good on another device stays away too", async () => {
+    const db = await pcLibrary({ "a.jpg": 11 });
+    await db.files.put(file("a.jpg", 11));
+    await mergeSnapshot({
+      format: "shinduk-index",
+      version: 1,
+      exportedAt: 1,
+      libraryChatId: 100,
+      sources: [],
+      files: [],
+      vault: null,
+      deleted: ["a.jpg"],
+    });
+    expect(await db.files.count()).toBe(0);
+    expect((await scanFolderSource("pc")).queued).toBe(0);
+  });
+
+  it("an earlier version in the way doesn't keep a file out", async () => {
+    const db = await pcLibrary({ "a.jpg": 11 });
+    await db.files.put(file("a.jpg", 11, { trashedAt: 5, replacedBy: "newer" }));
+    expect((await scanFolderSource("pc")).queued).toBe(1);
+  });
+});
 
 describe("moving files of a PC folder", () => {
   it("is allowed", () => {

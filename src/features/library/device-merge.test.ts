@@ -5,6 +5,10 @@ import { buildCaption } from "./caption";
 import { getMeta, libraryDb, META, setMeta } from "./db";
 import {
   buildSnapshot,
+  importSnapshot,
+  INDEX_BACKUP_BUSY,
+  INDEX_BACKUP_DELAY,
+  indexBackupDue,
   latestBackups,
   mergeSnapshot,
   rebuildFromCaptions,
@@ -190,6 +194,71 @@ describe("rebuildFromCaptions", () => {
     expect(await rebuildFromCaptions(1, new Map([["💻 PC", 5]]))).toBe(1);
     expect(await db.files.get("k1")).toMatchObject({ favorite: true, trashedAt: 3 });
     expect(await db.files.get("n1")).toMatchObject({ name: "n1.jpg" });
+  });
+});
+
+describe("a rebuild after an upload that stopped half-way", () => {
+  const piece = (id: string, messageId: number, pi: number, pc: number, sent: number, extra = {}) => ({
+    chatId: 1,
+    messageId,
+    topicId: 5,
+    date: 100,
+    fileName: `${id}.mp4.part${String(pi + 1)}of${String(pc)}`,
+    mime: "video/mp4",
+    size: sent,
+    caption: buildCaption(
+      { id, src: "src", p: `${id}.mp4`, s: 30, m: 1, h: "hash", pi, pc, ...extra },
+      "today",
+    ),
+    hasThumb: false,
+  });
+
+  it("takes only files whose every piece is there", async () => {
+    fake.searchDocuments.mockResolvedValue({
+      nextOffsetId: null,
+      items: [
+        piece("whole", 1, 0, 2, 20),
+        piece("whole", 2, 1, 2, 10),
+        // Cut after the first piece.
+        piece("cut", 3, 0, 2, 20),
+        // The first piece is gone.
+        piece("headless", 4, 1, 2, 10),
+        // All there, but one is too short.
+        piece("short", 5, 0, 2, 20),
+        piece("short", 6, 1, 2, 4),
+      ],
+    });
+    expect(await rebuildFromCaptions(1, new Map([["💻 PC", 5]]))).toBe(1);
+    expect((await libraryDb().files.toCollection().primaryKeys()).sort()).toEqual(["whole"]);
+  });
+
+  it("takes vault pieces, which are bigger than what they hold", async () => {
+    fake.searchDocuments.mockResolvedValue({
+      nextOffsetId: null,
+      items: [piece("v", 1, 0, 1, 90, { e: 1 })],
+    });
+    expect(await rebuildFromCaptions(1, new Map([["🔐 Vault", 5]]))).toBe(1);
+  });
+});
+
+describe("a new device, restored from two backups", () => {
+  it("doesn't bring back what was deleted for good, from either of them", async () => {
+    await importSnapshot(snapshot({ files: [file("f1"), file("f2")], deleted: ["f2", "f3"] }));
+    // An old phone's backup, from before f3 was deleted.
+    await mergeSnapshot(snapshot({ files: [file("f1"), file("f3")] }), { markChanged: false });
+    expect(await libraryDb().files.toCollection().primaryKeys()).toEqual(["f1"]);
+    expect(await getMeta(META.deletedFiles)).toEqual(["f2", "f3"]);
+  });
+});
+
+describe("when the index is saved", () => {
+  it("a minute after a change, and every ten minutes while files upload", () => {
+    const now = 1_000_000_000;
+    expect(indexBackupDue(null, false, now)).toBe(false);
+    expect(indexBackupDue(now - INDEX_BACKUP_DELAY + 1, false, now)).toBe(false);
+    expect(indexBackupDue(now - INDEX_BACKUP_DELAY, false, now)).toBe(true);
+    expect(indexBackupDue(now - INDEX_BACKUP_DELAY, true, now)).toBe(false);
+    expect(indexBackupDue(now - INDEX_BACKUP_BUSY, true, now)).toBe(true);
   });
 });
 

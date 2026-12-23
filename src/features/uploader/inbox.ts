@@ -17,8 +17,39 @@ export async function takeSharedFiles(): Promise<File[]> {
   return files;
 }
 
-/** Collects files (with their folder path) from a drop, for browsers without folder handles. */
-export async function filesFromDrop(items: DataTransferItemList): Promise<{ file: File; path: string }[]> {
+type DropItem = Pick<DataTransferItem, "kind" | "webkitGetAsEntry"> & {
+  getAsFileSystemHandle?: () => Promise<FileSystemHandle | null>;
+};
+
+export interface Dropped {
+  /** Folders the browser can keep watching (Chrome, Edge). */
+  folders: FileSystemDirectoryHandle[];
+  /** Everything else, with its folder path. */
+  loose: { file: File; path: string }[];
+}
+
+/**
+ * What was dropped. The browser empties the list as soon as the drop event is
+ * over, so every item is asked for before the first wait.
+ */
+export async function readDrop(items: Iterable<DropItem>): Promise<Dropped> {
+  const asked = [...items]
+    .filter((i) => i.kind === "file")
+    .map((i) => ({
+      entry: i.webkitGetAsEntry(),
+      handle: i.getAsFileSystemHandle?.().catch(() => null) ?? null,
+    }));
+  const folders: FileSystemDirectoryHandle[] = [];
+  const entries: FileSystemEntry[] = [];
+  for (const { entry, handle } of asked) {
+    const got = await handle;
+    if (got?.kind === "directory") folders.push(got as FileSystemDirectoryHandle);
+    else if (entry) entries.push(entry);
+  }
+  return { folders, loose: await filesIn(entries) };
+}
+
+async function filesIn(entries: readonly FileSystemEntry[]): Promise<{ file: File; path: string }[]> {
   const out: { file: File; path: string }[] = [];
   const walk = async (entry: FileSystemEntry, prefix: string): Promise<void> => {
     if (entry.isFile) {
@@ -33,7 +64,6 @@ export async function filesFromDrop(items: DataTransferItemList): Promise<{ file
       }
     }
   };
-  const entries = [...items].map((i) => i.webkitGetAsEntry()).filter((e): e is FileSystemEntry => e !== null);
   for (const entry of entries) await walk(entry, "");
   return out;
 }

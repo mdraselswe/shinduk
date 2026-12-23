@@ -14,6 +14,7 @@ import {
   setMeta,
   mimeOf,
   lostIds,
+  newVersion,
   replaceLost,
   type FileEntry,
   type NewCopy,
@@ -703,7 +704,7 @@ class UploadEngine {
           favorite: false,
           trashedAt: null,
         });
-        if (samePath) await db.files.update(samePath.id, replaced(samePath, id, now));
+        if (samePath) await newVersion(samePath, id, now);
         await db.queue.update(item.id, {
           state: "skipped",
           skipReason: "duplicate",
@@ -860,11 +861,10 @@ class UploadEngine {
       );
       const mended = samePath !== undefined && twins[0]?.id === samePath.id;
       await replaceLost(twins, copyOf(entry), mended ? id : undefined);
-      await db.transaction("rw", [db.files, db.queue, db.thumbs], async () => {
+      await db.transaction("rw", [db.files, db.queue, db.thumbs, db.albums, db.albumItems], async () => {
         if (!mended) await db.files.add(entry);
         if (samePath && !mended) {
-          const at = Date.now();
-          await db.files.update(samePath.id, replaced(samePath, id, at));
+          await newVersion(samePath, id, Date.now());
         }
         // Vault files keep no readable thumbnail on the device.
         if (info.thumb && !vault) await db.thumbs.put({ fileId: id, blob: info.thumb, at: Date.now() });
@@ -1022,13 +1022,6 @@ class UploadEngine {
     this.wakeLock = null;
   }
 }
-
-/**
- * The copy a changed file replaces: hidden, and kept as an earlier version of
- * the new one (ADR 0013). The vault has none: it keeps only what is in it now.
- */
-const replaced = (old: FileEntry, by: string, at: number): Partial<FileEntry> =>
-  old.vault ? { trashedAt: at, changedAt: at } : { trashedAt: at, changedAt: at, replacedBy: by };
 
 const copyOf = ({ size, hash, quick, parts, uploadedAt }: FileEntry): NewCopy => ({
   size,

@@ -409,6 +409,7 @@ export const bn = {
   "vaultMove.setUp": "ভল্ট চালু করুন",
   "vaultMove.confirm": "{count}টি ফাইল সরান",
   "vaultMove.preparing": "ফাইলগুলো ভল্টের জন্য তৈরি হচ্ছে… {done}/{count}",
+  "vaultMove.damaged": "{count}টি ফাইল পুরো নামেনি, তাই আগের জায়গাতেই আছে। পরে আবার চেষ্টা করুন।",
   "vaultMove.queued": "{count}টি ফাইল ভল্টে যাচ্ছে। ভল্টের কপি আপলোড হলে Files থেকে সরে যাবে।",
   "vault.recoveryMessage":
     "🔐 শিন্দুক ভল্ট রিকভারি কি\n\n{code}\n\nএটা গোপন রাখুন। এই কি থাকলে যে কেউ আপনার শিন্দুক ভল্ট খুলতে পারবে।",
@@ -596,6 +597,12 @@ export const bn = {
   "settings.signOutTitle": "শিন্দুক থেকে সাইন আউট করবেন?",
   "settings.signOutBody": "এই ব্রাউজার আপনার টেলিগ্রাম লগইন ভুলে যাবে। ফাইল টেলিগ্রামে নিরাপদে থাকবে।",
   "settings.eraseLocal": "এই ডিভাইসের ইনডেক্স আর থাম্বনেইলও মুছে দিন",
+  "settings.signOutKeeps": "না মুছলে ফাইলের নাম, থাম্বনেইল, মানুষের তথ্য আর লিংকের চাবি এই ব্রাউজারে থেকে যাবে।",
+  "settings.signOutWaiting":
+    "আরও {count}টি ফাইল অপেক্ষায় আছে, এখনো ব্যাকআপ হয়নি। আবার সাইন ইন না করা পর্যন্ত আর কিছু পাঠানো হবে না।",
+  "settings.signOutUnsaved":
+    "আপনার সর্বশেষ বদলগুলো (অ্যালবাম, স্টার, সরানো) টেলিগ্রামে সেভ করা যায়নি। এখন মুছলে সেগুলো হারিয়ে যাবে।",
+  "settings.signOutAnyway": "তবু মুছে সাইন আউট করুন",
   "settings.about": "সম্পর্কে",
   "settings.version": "সংস্করণ {version}",
   "settings.support": "সাহায্য ও মতামত: {email}",

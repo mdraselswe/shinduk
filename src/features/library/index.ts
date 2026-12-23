@@ -6,6 +6,7 @@ export * from "./kinds";
 export * from "./library-service";
 export * from "./lost-files";
 export * from "./merge";
+export * from "./new-version";
 export * from "./paths";
 export * from "./people-marks";
 export * from "./read";

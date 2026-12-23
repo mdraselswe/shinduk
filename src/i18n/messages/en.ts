@@ -420,6 +420,8 @@ export const en = {
   "vaultMove.setUp": "Set up the vault",
   "vaultMove.confirm": "Move {count} {count|file|files}",
   "vaultMove.preparing": "Getting files ready for the vault… {done}/{count}",
+  "vaultMove.damaged":
+    "{count} {count|file|files} didn't download whole and {count|stays|stay} where {count|it is|they are}. Try again later.",
   "vaultMove.queued":
     "{count} {count|file goes|files go} into the vault. {count|It leaves|They leave} Files once the vault copy is up.",
   "vault.recoveryMessage":
@@ -611,6 +613,13 @@ export const en = {
   "settings.signOutTitle": "Sign out of Shinduk?",
   "settings.signOutBody": "This browser forgets your Telegram login. Your files stay safe in Telegram.",
   "settings.eraseLocal": "Also erase the index and thumbnails on this device",
+  "settings.signOutKeeps":
+    "File names, thumbnails, people and link keys stay in this browser unless you erase them.",
+  "settings.signOutWaiting":
+    "{count} {count|file is|files are} still waiting and not backed up yet. Nothing more is sent until you sign in again.",
+  "settings.signOutUnsaved":
+    "Your latest changes (albums, stars, moves) couldn't be saved to Telegram. If you erase now, they are lost.",
+  "settings.signOutAnyway": "Erase and sign out anyway",
   "settings.about": "About",
   "settings.version": "Version {version}",
   "settings.support": "Help and feedback: {email}",

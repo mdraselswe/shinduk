@@ -3,6 +3,7 @@ import { parseCaption } from "./caption";
 import { effectiveDate } from "./dates";
 import { applyChanges, changesAreEnough, type IndexBase } from "./file-changes";
 import { libraryDb, logActivity, markDirty, META, getMeta, setMeta } from "./db";
+import { forgetOnDisk } from "./disk-paths";
 import { kindOf, mimeOf } from "./kinds";
 import {
   ENDED_SHARES_MS,
@@ -20,6 +21,7 @@ import type {
   AlbumTombstone,
   FileEntry,
   IndexSnapshot,
+  RemotePart,
   ShareEntry,
   Source,
   VaultKeys,
@@ -215,7 +217,28 @@ const MAX_TOMBSTONES = 20_000;
  * now and then, after many changes, or when asked (`whole`), it is everything,
  * pinned. Older ones are removed.
  */
-export async function backupIndex(options: { whole?: boolean } = {}): Promise<void> {
+export function backupIndex(options: { whole?: boolean } = {}): Promise<void> {
+  // One at a time: two at once would each remove what the other just sent.
+  const next = backingUp.then(
+    () => sendIndex(options),
+    () => sendIndex(options),
+  );
+  backingUp = next;
+  return next;
+}
+
+let backingUp: Promise<void> = Promise.resolve();
+
+/** Changes wait this long for more to come, so a run of edits is one backup. */
+export const INDEX_BACKUP_DELAY = 60_000;
+/** While files upload the index changes all the time; it is still saved this often. */
+export const INDEX_BACKUP_BUSY = 10 * 60_000;
+
+/** Whether the index should be saved now. Pure. `since`: the first change not saved yet. */
+export const indexBackupDue = (since: number | null | undefined, uploading: boolean, now: number): boolean =>
+  Boolean(since) && now - (since ?? 0) >= (uploading ? INDEX_BACKUP_BUSY : INDEX_BACKUP_DELAY);
+
+async function sendIndex(options: { whole?: boolean }): Promise<void> {
   const db = libraryDb();
   const chatId = await requireLibraryChat();
   const topicId = await getMeta<number>(META.systemTopicId);
@@ -447,6 +470,7 @@ export async function mergeSnapshot(
 ): Promise<number> {
   const db = libraryDb();
   const gone = snapshot.deleted ?? [];
+  const leaving = (await db.files.bulkGet([...gone])).filter((f) => f !== undefined);
   const tables = [
     db.files,
     db.sources,
@@ -505,6 +529,8 @@ export async function mergeSnapshot(
     const any = fresh.length + drop.length + newSources.length + albums + people + updated + others > 0;
     return { added: fresh.length, any };
   });
+  // Deleted for good over there: this device's folders don't send them again.
+  await forgetOnDisk(leaving);
   // This device's next backup then carries the union, so every device ends up with the same list.
   if (changed.any && options.markChanged !== false) await markDirty();
   return changed.added;
@@ -589,6 +615,7 @@ async function mergeAlbums(incoming: AlbumsSnapshot | undefined, deletedFiles: R
 }
 
 export async function importSnapshot(snapshot: IndexSnapshot): Promise<void> {
+  const gone = new Set(snapshot.deleted ?? []);
   const db = libraryDb();
   const tables = [
     db.files,
@@ -603,7 +630,9 @@ export async function importSnapshot(snapshot: IndexSnapshot): Promise<void> {
   ];
   await db.transaction("rw", tables, async () => {
     await db.sources.bulkPut(snapshot.sources.map((s) => ({ ...s, lastScanAt: null })));
-    await db.files.bulkPut(snapshot.files);
+    await db.files.bulkPut(snapshot.files.filter((f) => !gone.has(f.id)));
+    // Another device's older backup, merged next, may still list them.
+    await rememberDeleted([...gone]);
     if (snapshot.albums) {
       await db.albums.bulkPut(snapshot.albums.albums);
       await db.albumItems.bulkPut(snapshot.albums.items);
@@ -617,10 +646,26 @@ export async function importSnapshot(snapshot: IndexSnapshot): Promise<void> {
   });
 }
 
+/**
+ * Every piece is there and together they hold the whole file. An upload that
+ * stopped half-way must never count as a backup: "Free up space" and the
+ * duplicate check would trust it.
+ */
+function isWhole(file: FileEntry, pieces: number): boolean {
+  // Array.from: `every` alone skips the holes left by missing pieces.
+  const parts = Array.from<RemotePart | undefined>(file.parts);
+  if (parts.length !== pieces || !parts.every((p) => p !== undefined)) return false;
+  const sent = parts.reduce((n, p) => n + (p?.size ?? 0), 0);
+  // A vault piece is a little bigger than what it holds.
+  return file.vault ? sent > file.size : sent === file.size;
+}
+
 /** Last resort: reads every Shinduk caption in the library group and rebuilds the index. */
 export async function rebuildFromCaptions(chatId: number, topics: Map<string, number>): Promise<number> {
   const db = libraryDb();
   const byFile = new Map<string, FileEntry>();
+  /** How many pieces each file was split into, as its captions say. */
+  const pieceCount = new Map<string, number>();
   const sources = new Map<string, Source>();
   for (const [title, topicId] of topics) {
     if (title === SYSTEM_TOPIC) continue;
@@ -663,6 +708,7 @@ export async function rebuildFromCaptions(chatId: number, topics: Map<string, nu
         };
         entry.parts[meta.pi ?? 0] = { chatId, messageId: doc.messageId, size: doc.size };
         byFile.set(meta.id, entry);
+        pieceCount.set(meta.id, Math.max(meta.pc ?? 1, pieceCount.get(meta.id) ?? 1));
       }
       if (page.nextOffsetId === null) break;
       offsetId = page.nextOffsetId;
@@ -673,7 +719,7 @@ export async function rebuildFromCaptions(chatId: number, topics: Map<string, nu
   const have = new Set(await db.files.toCollection().primaryKeys());
   const haveSources = new Set(await db.sources.toCollection().primaryKeys());
   const complete = [...byFile.values()].filter(
-    (f) => f.parts.every(Boolean) && !have.has(f.id) && !deleted.has(f.id),
+    (f) => isWhole(f, pieceCount.get(f.id) ?? 1) && !have.has(f.id) && !deleted.has(f.id),
   );
   await db.sources.bulkPut([...sources.values()].filter((s) => !haveSources.has(s.id)));
   await db.files.bulkPut(complete);

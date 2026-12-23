@@ -1,6 +1,7 @@
 import { libraryDb } from "./db";
 import { baseName, joinPath, parentPath, uniqueName } from "./paths";
-import type { FileEntry } from "./types";
+import { mergeForgotten } from "./merge";
+import type { FileEntry, ForgottenFile } from "./types";
 
 /**
  * A PC folder's files can be moved in Shinduk (ADR 0010) while they stay put
@@ -17,6 +18,36 @@ export async function vaultedKey(path: string): Promise<string> {
 /** Where the file is on the PC. */
 export const diskPathOf = (file: Pick<FileEntry, "path" | "originPath">): string =>
   file.originPath ?? file.path;
+
+/** Two sightings of a file on a disk are the same version: some disks keep dates to two seconds. */
+export const sameOnDisk = (
+  a: Pick<FileEntry, "size" | "modifiedAt">,
+  b: Pick<FileEntry, "size" | "modifiedAt">,
+): boolean => a.size === b.size && Math.abs(a.modifiedAt - b.modifiedAt) < 2000;
+
+/**
+ * Files deleted for good that may still be on the disk: their folders leave
+ * this version of them alone, or the next scan would back them up again.
+ * Not inside a transaction: it makes hashes.
+ */
+export async function forgetOnDisk(files: readonly FileEntry[]): Promise<void> {
+  const bySource = new Map<string, ForgottenFile[]>();
+  for (const f of files) {
+    // An earlier version is not what the disk has now, and the vault keeps its own list.
+    if (f.vault || f.replacedBy) continue;
+    const list = bySource.get(f.sourceId) ?? [];
+    list.push({ key: await vaultedKey(diskPathOf(f)), size: f.size, modifiedAt: f.modifiedAt });
+    bySource.set(f.sourceId, list);
+  }
+  const db = libraryDb();
+  await db.transaction("rw", db.sources, async () => {
+    for (const [sourceId, list] of bySource) {
+      const source = await db.sources.get(sourceId);
+      if (source?.kind !== "folder") continue;
+      await db.sources.update(sourceId, { forgotten: mergeForgotten(source.forgotten, list) });
+    }
+  });
+}
 
 /** The (not trashed) file of a PC folder source that is at `path` on the disk. */
 export async function fileAtDiskPath(sourceId: string, path: string): Promise<FileEntry | undefined> {

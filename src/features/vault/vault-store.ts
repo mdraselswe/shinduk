@@ -1,6 +1,14 @@
 "use client";
 
-import { getMeta, logActivity, markDirty, META, setMeta, type VaultKeys } from "@/features/library";
+import {
+  backupIndex,
+  getMeta,
+  logActivity,
+  markDirty,
+  META,
+  setMeta,
+  type VaultKeys,
+} from "@/features/library";
 import { decryptJson, encryptJson } from "@/lib/crypto";
 import {
   changePassword as rewrapPassword,
@@ -64,10 +72,17 @@ function setKey(next: CryptoKey | null) {
   emit();
 }
 
+/** The wrapped keys live only in the index backup: without them no vault file opens again, so they never wait. */
+function saveKeys() {
+  // When this fails (offline), the index stays marked as changed and is saved later.
+  void backupIndex().catch(() => undefined);
+}
+
 export async function setupVault(password: string): Promise<string> {
   const vault = await createVaultKeys(password);
   await setMeta(META.vaultKeys, vault.keys);
   await markDirty();
+  saveKeys();
   await logActivity({ kind: "vault", text: "vault" });
   setKey(vault.key);
   return vault.recoveryCode;
@@ -93,6 +108,7 @@ export async function changeVaultPassword(password: string): Promise<void> {
   if (!keys || !key) throw new Error("vault-locked");
   await setMeta(META.vaultKeys, await rewrapPassword(keys, key, password));
   await markDirty();
+  saveKeys();
 }
 
 export async function newRecoveryKey(): Promise<string> {
@@ -101,6 +117,7 @@ export async function newRecoveryKey(): Promise<string> {
   const rotated = await rotateRecovery(keys, key);
   await setMeta(META.vaultKeys, rotated.keys);
   await markDirty();
+  saveKeys();
   return rotated.recoveryCode;
 }
 

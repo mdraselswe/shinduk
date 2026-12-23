@@ -169,7 +169,12 @@ export function PhotosScreen({ people }: { people?: ReactNode } = {}) {
             <Memories memories={memories} onOpen={(entry) => setViewing(entry.id)} />
           ) : null}
           {show === "similar" ? (
-            <LookAlikeView photos={flat} onOpen={(entry) => setViewing(entry.id)} onTrash={actions.trash} />
+            <LookAlikeView
+              photos={flat}
+              ready={!whole.loading}
+              onOpen={(entry) => setViewing(entry.id)}
+              onTrash={actions.trash}
+            />
           ) : flat.length ? (
             <PhotoTimeline
               months={months}

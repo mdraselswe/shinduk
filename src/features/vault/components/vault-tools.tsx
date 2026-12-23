@@ -101,10 +101,11 @@ function MoveDialog({ entries, onClose }: { entries: readonly FileEntry[]; onClo
     setBusy(true);
     const id = toast.loading(t("vaultMove.preparing", { done: 0, count: files }));
     try {
-      const queued = await moveToVault(plan, t("upload.source.vault"), (done, total) =>
+      const { queued, damaged } = await moveToVault(plan, t("upload.source.vault"), (done, total) =>
         toast.loading(t("vaultMove.preparing", { done, count: total }), { id }),
       );
-      toast.success(t("vaultMove.queued", { count: queued }), { id });
+      if (queued) toast.success(t("vaultMove.queued", { count: queued }), { id });
+      if (damaged) toast.error(t("vaultMove.damaged", { count: damaged }), queued ? {} : { id });
       onClose();
     } catch (error) {
       toast.error(

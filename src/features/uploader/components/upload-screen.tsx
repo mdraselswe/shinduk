@@ -35,7 +35,7 @@ import { localeHref } from "@/lib/locale-href";
 import { androidShell, inApp, phoneStorage } from "@/infrastructure/native";
 import { cn } from "@/lib/utils";
 import { uploadEngine } from "../engine";
-import { filesFromDrop, monthFolder, takeSharedFiles } from "../inbox";
+import { monthFolder, readDrop, takeSharedFiles } from "../inbox";
 import {
   addFolderSource,
   canPickFolders,
@@ -228,35 +228,22 @@ export function UploadScreen() {
   const onDrop = async (e: DragEvent) => {
     e.preventDefault();
     setDragging(false);
-    const items = [...e.dataTransfer.items];
     // Chrome/Edge: a dropped folder becomes a real, watched source.
-    const handles = await Promise.all(
-      items.map(
-        (i) =>
-          (
-            i as DataTransferItem & { getAsFileSystemHandle?: () => Promise<FileSystemHandle | null> }
-          ).getAsFileSystemHandle?.() ?? null,
-      ),
-    );
-    const dirs = handles.filter((h): h is FileSystemDirectoryHandle => h?.kind === "directory");
+    const { folders, loose } = await readDrop(e.dataTransfer.items);
     let queued = 0;
-    for (const dir of dirs) {
+    for (const dir of folders) {
       const source = await addFolderSource(dir, { autoSync: true });
       queued += (await scanFolderSource(source.id)).queued;
     }
-    if (dirs.length && queued) uploadEngine.kick();
-    if (dirs.length < handles.filter(Boolean).length || !dirs.length) {
-      const loose = await filesFromDrop(e.dataTransfer.items);
-      const plain = loose.filter((l) => !dirs.some((d) => l.path.startsWith(`${d.name}/`)));
-      if (plain.length) {
-        const source = await ensureDeviceSource("device", phoneLabel);
-        const withPath = plain.map(({ file, path }) => {
-          Object.defineProperty(file, "webkitRelativePath", { value: path });
-          return file;
-        });
-        queued += await queuePickedFiles(source.id, withPath);
-        uploadEngine.kick();
-      }
+    if (folders.length && queued) uploadEngine.kick();
+    if (loose.length) {
+      const source = await ensureDeviceSource("device", phoneLabel);
+      const withPath = loose.map(({ file, path }) => {
+        Object.defineProperty(file, "webkitRelativePath", { value: path });
+        return file;
+      });
+      queued += await queuePickedFiles(source.id, withPath);
+      uploadEngine.kick();
     }
     announce(queued);
   };

@@ -8,11 +8,11 @@ import type { Route } from "next";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
-import { ConfirmDialog, useConfirm } from "@/components/app/confirm-dialog";
+import { useConfirm } from "@/components/app/confirm-dialog";
 import { ListGroup, ListRow } from "@/components/app/list-group";
 import { Screen } from "@/components/app/screen";
 import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
+
 import { Segmented } from "@/components/ui/segmented";
 import { site, THEME_MODES } from "@/config";
 import { LOCALES, localeName, localePath, splitLocale } from "@/config/locale";
@@ -28,7 +28,7 @@ import {
   type ActivityEntry,
 } from "@/features/library";
 import { isOwner, OwnerInvites } from "@/features/invites";
-import { currentUser, signOut } from "@/features/session";
+import { currentUser } from "@/features/session";
 import { BackupPrefs } from "@/features/uploader";
 import { useRelativeTime } from "@/hooks/use-relative-time";
 import { useTheme } from "@/hooks/use-theme";
@@ -36,6 +36,7 @@ import { useLocale, useT } from "@/i18n/client";
 import { STORAGE_KEYS, writeStorage } from "@/lib/storage";
 import { ActivityList } from "./activity";
 import { AccountAvatar } from "./sidebar";
+import { SignOutDialog } from "./sign-out-dialog";
 
 async function estimateStorage(): Promise<{ usage: number; persisted: boolean } | null> {
   if (!navigator.storage?.estimate) return null;
@@ -76,7 +77,7 @@ export function SettingsScreen() {
   const [busy, setBusy] = useState<"backup" | "rebuild" | null>(null);
   const [signingOut, setSigningOut] = useState(false);
   const confirm = useConfirm();
-  const [erase, setErase] = useState(false);
+
   const [storage, setStorage] = useState<{ usage: number; persisted: boolean } | null>(null);
 
   const readStorage = async () => {
@@ -256,20 +257,7 @@ export function SettingsScreen() {
       </div>
 
       {confirm.dialog}
-      <ConfirmDialog
-        open={signingOut}
-        onOpenChange={setSigningOut}
-        title={t("settings.signOutTitle")}
-        body={t("settings.signOutBody")}
-        confirmLabel={t("app.signOut")}
-        cancelLabel={t("common.cancel")}
-        onConfirm={() => signOut({ eraseLocal: erase })}
-      >
-        <label className="flex items-start gap-2.5 text-sm">
-          <Checkbox checked={erase} onCheckedChange={(v) => setErase(Boolean(v))} className="mt-0.5" />
-          {t("settings.eraseLocal")}
-        </label>
-      </ConfirmDialog>
+      {signingOut ? <SignOutDialog onClose={() => setSigningOut(false)} /> : null}
     </Screen>
   );
 }
