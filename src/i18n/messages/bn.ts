@@ -336,6 +336,7 @@ export const bn = {
   "viewer.prev": "আগেরটি",
   "viewer.next": "পরেরটি",
   "viewer.noPreview": "এই ধরনের ফাইলের প্রিভিউ নেই।",
+  "viewer.pdfElsewhere": "এই ব্রাউজার এখানে পিডিএফ দেখাতে পারে না। ডাউনলোড করে পিডিএফ অ্যাপে খুলুন।",
   "viewer.loading": "লোড হচ্ছে {percent}%",
   "viewer.tooBig": "ফাইলটি বড় ({size})। খুলতে ডাউনলোড করুন।",
   "viewer.loadAnyway": "তবুও প্রিভিউ লোড করুন",

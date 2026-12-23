@@ -59,7 +59,13 @@ object Schedule {
      * up. A backup already waiting or running is left alone, unless `again`: it
      * would go on waiting for what was asked of it before.
      */
-    fun now(context: Context, again: Boolean = false) {
+    fun now(context: Context, again: Boolean = false) =
+        enqueue(context, if (again) ExistingWorkPolicy.REPLACE else ExistingWorkPolicy.KEEP)
+
+    /** From a backup that ran out of time but got files sent: another one right after it. */
+    fun goOn(context: Context) = enqueue(context, ExistingWorkPolicy.APPEND_OR_REPLACE)
+
+    private fun enqueue(context: Context, policy: ExistingWorkPolicy) {
         asked.incrementAndGet()
         val network = if (Settings.wifiOnly(context)) NetworkType.UNMETERED else NetworkType.CONNECTED
         val request = OneTimeWorkRequestBuilder<SyncWorker>()
@@ -71,11 +77,7 @@ object Schedule {
             )
             .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, Duration.ofSeconds(30))
             .build()
-        WorkManager.getInstance(context).enqueueUniqueWork(
-            NOW,
-            if (again) ExistingWorkPolicy.REPLACE else ExistingWorkPolicy.KEEP,
-            request,
-        )
+        WorkManager.getInstance(context).enqueueUniqueWork(NOW, policy, request)
     }
 
     fun isWatch(tags: Set<String>) = WATCH in tags

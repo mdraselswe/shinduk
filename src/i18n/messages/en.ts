@@ -345,6 +345,7 @@ export const en = {
   "viewer.prev": "Previous",
   "viewer.next": "Next",
   "viewer.noPreview": "No preview for this kind of file.",
+  "viewer.pdfElsewhere": "This browser can't show a PDF here. Download it and open it in a PDF app.",
   "viewer.loading": "Loading {percent}%",
   "viewer.tooBig": "This file is large ({size}). Download it to open it.",
   "viewer.loadAnyway": "Load preview anyway",

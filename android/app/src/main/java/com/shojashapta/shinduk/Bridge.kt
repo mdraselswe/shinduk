@@ -94,7 +94,12 @@ class Bridge(private val context: Context, private val page: Page, private val s
             val changed = Settings.setWhen(context, args.optBoolean("wifiOnly"), args.optBoolean("chargingOnly"))
             if (changed) page.onWhenChanged()
             page.onStatus(
-                Page.Status(args.optBoolean("busy"), args.optBoolean("waits"), args.optString("text").take(120)),
+                Page.Status(
+                    args.optBoolean("busy"),
+                    args.optBoolean("waits"),
+                    args.optString("text").take(120),
+                    args.optLong("sent"),
+                ),
             )
         }
         "synced" -> page.onSynced(if (args.has("waiting")) args.getInt("waiting") else null)

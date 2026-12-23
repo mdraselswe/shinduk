@@ -79,6 +79,14 @@
     return files.length;
   }
 
+  /** The first Back closes something, as an open photo would; the next finds nothing open. */
+  let layers = 1;
+  window.shindukBack = () => {
+    const answer = layers-- > 0 ? "closed" : null;
+    void log("back", { answer });
+    return answer;
+  };
+
   let working = null;
   function onEvent(event) {
     void log("event", { event });
@@ -167,7 +175,20 @@
       () => "listed",
       (error) => error.message,
     );
-    await log("phone", { storage, keys: folders.map((f) => f.key), outside });
+    const { tree, doc } = kept;
+    const refused = await call("makeFolder", { tree, doc, name: "Back" }).then(
+      () => "done",
+      (error) => error.message,
+    );
+    await call("allowChanges", { tree, delete: false });
+    const back = await call("makeFolder", { tree, doc, name: "Back" });
+    const given = await call("create", { tree, doc: back.doc, name: "given-up.txt" });
+    await write(given, "half");
+    await call("saved", { save: given, cancelled: true });
+    const save = await call("create", { tree, doc: back.doc, name: "new.txt" });
+    await write(save, "hello");
+    const uri = await call("saved", { save });
+    await log("phone", { storage, keys: folders.map((f) => f.key), outside, refused, uri });
     await lookIn(kept, "phone");
   }
 

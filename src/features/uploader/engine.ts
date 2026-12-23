@@ -238,6 +238,8 @@ class UploadEngine {
   private wakeLock: { release: () => Promise<void> } | null = null;
   private speedSamples: { at: number; bytes: number }[] = [];
   private speedTimer: ReturnType<typeof setTimeout> | undefined;
+  /** Sent to Telegram since the page opened. */
+  sentBytes = 0;
   /** When Telegram last took something, or was given a new connection. */
   private aliveAt = 0;
 
@@ -535,6 +537,7 @@ class UploadEngine {
   }
 
   private sampleSpeed(bytes: number) {
+    this.sentBytes += bytes;
     const now = performance.now();
     this.speedSamples.push({ at: now, bytes });
     this.speedSamples = this.speedSamples.filter((s) => now - s.at < 5000);

@@ -13,6 +13,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.io.FileNotFoundException
+import java.io.FileOutputStream
 
 /**
  * Folders read by their place on the phone, with "All files access" (docs/apps.md):
@@ -48,6 +49,12 @@ object Storage {
     } else {
         context.checkSelfPermission(Manifest.permission.READ_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED
     }
+
+    /** May files be changed too? From Android 11 on, the switch gives both; Android 10 asks for it apart. */
+    fun writable(context: Context): Boolean = allowed(context) &&
+        (bySettings || context.checkSelfPermission(WRITE) == PackageManager.PERMISSION_GRANTED)
+
+    const val WRITE = Manifest.permission.WRITE_EXTERNAL_STORAGE
 
     fun isPath(tree: Uri) = tree.scheme == "file"
 
@@ -119,6 +126,33 @@ object Storage {
     /** Deletes a backed-up file and tells Android's media index. */
     fun delete(context: Context, file: File) {
         if (!file.delete()) throw SecurityException("Couldn't delete ${file.name}")
+        tellMediaIndex(context, file)
+    }
+
+    private fun tellMediaIndex(context: Context, file: File) =
         MediaScannerConnection.scanFile(context, arrayOf(file.absolutePath), null, null)
+
+    fun makeFolder(context: Context, tree: Uri, parent: String, name: String): JSONObject {
+        val folder = file(context, tree, File(parent, name).path)
+        if (!folder.isDirectory && !folder.mkdir()) throw SecurityException("Couldn't make $name")
+        return row(folder)
+    }
+
+    /** As Files.create: it gets its name once it is whole, and never takes the place of a file with something in it. */
+    fun create(context: Context, tree: Uri, parent: String, name: String, part: String): NewFile {
+        val rest = file(context, tree, File(parent, name + part).path)
+        val whole = file(context, tree, File(parent, name).path)
+        return NewFile(
+            FileOutputStream(rest),
+            ready = {
+                if (whole.length() > 0 || !rest.renameTo(whole)) {
+                    rest.delete()
+                    throw FileNotFoundException("Couldn't name $name")
+                }
+                tellMediaIndex(context, whole)
+                Uri.fromFile(whole)
+            },
+            drop = { rest.delete() },
+        )
     }
 }

@@ -255,6 +255,53 @@ def doze():
     return f"{len(ticks)} ticks, longest pause {gap:.1f} s"
 
 
+@step("The page's process is killed in the middle: the backup goes on in a new page")
+def killed():
+    time.sleep(20)
+    close_app()
+    plan["seconds"] = 120
+    since = time.time()
+    put("killed.bin", 1000)
+    wait_for(lambda: noted("tick", since), 420, "work to begin")
+    first = noted("tick", since)[0]["page"]
+    try:
+        adb("root")
+        time.sleep(5)
+        adb("wait-for-device")
+        adb("reverse", f"tcp:{PORT}", f"tcp:{PORT}")
+        pids = shell("pgrep -f sandboxed_process", check=False).split()
+        assert pids, "no page process to kill"
+        plan["seconds"] = 3
+        dead = time.time()
+        shell("kill -9 " + " ".join(pids))
+        got = wait_for(
+            lambda: [n for n in noted("finished", dead) if n["page"] != first], 120, "a new page to do the backup"
+        )[0]
+    finally:
+        plan["seconds"] = 3
+    return f"done {got['at'] - dead:.0f} s after the page was killed"
+
+
+def in_front():
+    """Is Shinduk the app on the screen?"""
+    return PACKAGE in shell("dumpsys activity activities | grep -E 'ResumedActivity|topResumed'", check=False)
+
+
+@step("Back closes what is open on the page first, then leaves the app")
+def back():
+    time.sleep(10)
+    since = time.time()
+    shell(f"am start -W -n {PACKAGE}/com.shojashapta.shinduk.MainActivity")
+    wait_for(in_front, 60, "the app to be on the screen")
+    time.sleep(10)
+    shell("input keyevent KEYCODE_BACK")
+    wait_for(lambda: noted("back", since, answer="closed"), 20, "the page to be asked")
+    time.sleep(3)
+    assert in_front(), "it left the app although the page closed something"
+    shell("input keyevent KEYCODE_BACK")
+    wait_for(lambda: not in_front(), 20, "the app to go away")
+
+
 @step("Network lost: stops, and carries on by itself")
 def network():
     time.sleep(20)
@@ -349,6 +396,10 @@ def storage():
     assert said_["storage"]["allowed"], f"no All files access: {said_}"
     assert "pictures" in said_["keys"], said_
     assert said_["outside"] == "NotAllowedError", f"read outside the ticked folder: {said_}"
+    # Put back into a ticked folder: only after a yes, whole, and with nothing left behind.
+    assert said_["refused"] == "NotAllowedError", f"changed without asking: {said_}"
+    assert shell(f"cat {pictures}/../Back/new.txt") == "hello"
+    assert shell(f"ls {pictures}/../Back") == "new.txt", "something was left behind"
     got = wait_for(lambda: noted("file", since, path="Whole/whole1.bin"), 60, "the file to be read")[0]
     assert got["read"] == first and got["hash"], got
     # Closed again: a new file in the ticked folder starts a backup by itself.
@@ -429,7 +480,7 @@ def main():
     print("WebView:", shell("dumpsys webviewupdate | grep -i 'current webview package'", check=False))
     only = next((a.removeprefix("--only=") for a in sys.argv if a.startswith("--only=")), None)
     apks = [a for a in sys.argv[1:] if a.endswith(".apk")]
-    steps = {"closed": closed, "quiet": quiet, "doze": doze, "network": network, "charging": charging, "changes": changes, "storage": storage, "restricted": restricted, "restart": restart}
+    steps = {"closed": closed, "quiet": quiet, "doze": doze, "killed": killed, "network": network, "charging": charging, "changes": changes, "storage": storage, "back": back, "restricted": restricted, "restart": restart}
     if len(apks) > 1:
         steps["release"] = functools.partial(release, apks[1])
     choose()

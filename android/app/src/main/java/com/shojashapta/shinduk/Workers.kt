@@ -52,21 +52,38 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
             false
         }
         Log.i(TAG, "Backup starts, unlimited: $unlimited")
-        val done = withContext(Dispatchers.Main) {
-            val page = Page.get(applicationContext)
-            page.workers += 1
-            try {
-                if (unlimited) {
-                    backUp(page) { setForeground(foreground(it)) }
-                } else {
-                    withTimeoutOrNull(BRIEF) { backUp(page) { } } ?: false
+        var moved = false
+        suspend fun withPages(show: suspend (String) -> Unit): Boolean {
+            // Android may end a page's process to free memory: the work goes on in a new one.
+            repeat(PAGES) {
+                val page = Page.get(applicationContext)
+                val before = page.sent
+                page.workers += 1
+                val done = try {
+                    backUp(page, show)
+                } finally {
+                    if (page.sent > before) moved = true
+                    page.onWorkerEnded()
                 }
-            } finally {
-                page.onWorkerEnded()
+                if (done || !page.closed) return done
+                Log.i(TAG, "The page ended in the middle, opening a new one")
+            }
+            return false
+        }
+        val done = withContext(Dispatchers.Main) {
+            if (unlimited) {
+                withPages { setForeground(foreground(it)) }
+            } else {
+                withTimeoutOrNull(BRIEF) { withPages { } } ?: false
             }
         }
-        Log.i(TAG, "Backup ends, finished: $done")
-        return if (done) Result.success() else Result.retry()
+        Log.i(TAG, "Backup ends, finished: $done, something sent: $moved")
+        if (done) return Result.success()
+        if (!moved) return Result.retry()
+        // It only ran out of time: each "retry" waits twice as long as the one before, up to five
+        // hours, which is meant for things that go wrong. A new round starts without a wait.
+        Schedule.goOn(applicationContext)
+        return Result.success()
     }
 
     /**
@@ -130,6 +147,8 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
     }
 
     private companion object {
+        /** Pages one backup may use up: one that ends every time would only drain the battery. */
+        const val PAGES = 3
         const val CHANNEL = "backup"
         const val NOTIFICATION = 1
 

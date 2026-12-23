@@ -43,7 +43,18 @@ interface Calls {
    * What the notification says, and whether the app must stay awake for it.
    * `waits`: there is something to send, but not before there is Wi-Fi or a charger.
    */
-  status: [{ busy: boolean; waits: boolean; text: string; wifiOnly: boolean; chargingOnly: boolean }, null];
+  status: [
+    {
+      busy: boolean;
+      waits: boolean;
+      text: string;
+      wifiOnly: boolean;
+      chargingOnly: boolean;
+      /** Since version 5. Bytes sent to Telegram since the page opened: a short backup that got on is no failure. */
+      sent: number;
+    },
+    null,
+  ];
   /**
    * The folders were looked through, as the "sync" event asked. `waiting`: files
    * and changes not sent yet. At 0 the app opens the page again only once

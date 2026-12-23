@@ -18,6 +18,11 @@
     <uses-permission
         android:name="android.permission.READ_EXTERNAL_STORAGE"
         android:maxSdkVersion="29" />
+    <!-- And to change files there, only when the person frees up space or puts files back. -->
+    <uses-permission
+        android:name="android.permission.WRITE_EXTERNAL_STORAGE"
+        android:maxSdkVersion="29"
+        tools:ignore="ScopedStorage" />
     <!-- The app lock opens with a finger or face. -->
     <uses-permission android:name="android.permission.USE_BIOMETRIC" />
     <!-- Not on the Play Store; a backup that starts by itself needs it (docs/apps.md). -->

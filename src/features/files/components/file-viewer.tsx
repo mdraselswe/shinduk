@@ -35,7 +35,7 @@ type Loaded =
   | { kind: "loading"; percent: number }
   | { kind: "url"; url: string; mode: "image" | "video" | "audio" | "pdf" }
   | { kind: "text"; text: string }
-  | { kind: "none" }
+  | { kind: "none"; pdf?: boolean }
   | { kind: "big" }
   | { kind: "error" };
 
@@ -50,6 +50,8 @@ function usePreview(entry: FileEntry, force: boolean, attempt: number, whole: bo
     const set = (loaded: Loaded) => !controller.signal.aborted && setState({ id: entry.id, loaded });
     void (async () => {
       if (mode === "none") return set({ kind: "none" });
+      // Android has no PDF viewer inside a page: an empty frame would be all there is, after the whole download.
+      if (mode === "pdf" && !navigator.pdfViewerEnabled) return set({ kind: "none", pdf: true });
       if (mode === "video" || (mode === "audio" && features.media.streamAudio && !whole)) {
         const url = streamUrl(entry);
         if (url) return set({ kind: "url", url, mode });
@@ -472,7 +474,7 @@ function Preview(props: {
             ? t("viewer.tooBig", { size: formatBytes(entry.size) })
             : loaded.kind === "error"
               ? t("viewer.failed")
-              : t("viewer.noPreview")}
+              : t(loaded.kind === "none" && loaded.pdf ? "viewer.pdfElsewhere" : "viewer.noPreview")}
       </p>
       <div className="flex flex-wrap justify-center gap-2">
         {gone ? (

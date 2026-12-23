@@ -191,8 +191,8 @@ class MainActivity : ComponentActivity() {
      */
     suspend fun askToChange(tree: Uri, delete: String?): Boolean {
         if (delete != null && !confirmDelete(delete)) return false
-        // A folder ticked for the whole-phone backup: All files access is the right to write.
-        if (Storage.isPath(tree)) return Storage.allowed(this)
+        // A folder ticked for the whole-phone backup: All files access is the right to write. Android 10 asks apart.
+        if (Storage.isPath(tree)) return Storage.writable(this) || (!Storage.bySettings && askForStorage(Storage.WRITE))
         val write = Intent.FLAG_GRANT_WRITE_URI_PERMISSION
         val allowed = checkUriPermission(tree, Process.myPid(), Process.myUid(), write)
         if (allowed == PackageManager.PERMISSION_GRANTED) return true
@@ -222,16 +222,21 @@ class MainActivity : ComponentActivity() {
         return picked
     }
 
-    /** The switch for "All files access" in Settings (Android 11 and later), or Android 10's window. */
-    suspend fun askStorage(): Boolean {
-        if (Storage.allowed(this)) return true
+    private suspend fun askForStorage(permission: String): Boolean {
         storage?.complete(false)
         val result = CompletableDeferred<Boolean>()
         storage = result
-        if (!Storage.bySettings) {
-            storageAsk.launch(Manifest.permission.READ_EXTERNAL_STORAGE)
-            return result.await()
-        }
+        storageAsk.launch(permission)
+        return result.await()
+    }
+
+    /** The switch for "All files access" in Settings (Android 11 and later), or Android 10's window. */
+    suspend fun askStorage(): Boolean {
+        if (Storage.allowed(this)) return true
+        if (!Storage.bySettings) return askForStorage(Manifest.permission.READ_EXTERNAL_STORAGE)
+        storage?.complete(false)
+        val result = CompletableDeferred<Boolean>()
+        storage = result
         val mine = Intent(
             android.provider.Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
             Uri.parse("package:$packageName"),

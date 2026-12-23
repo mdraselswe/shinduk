@@ -1,11 +1,18 @@
 "use client";
 
-import { useEffect, useSyncExternalStore } from "react";
+import { useEffect, useEffectEvent, useSyncExternalStore } from "react";
 import { restoreTask } from "@/features/files";
 import { lostFiles, useLive } from "@/features/library";
-import { HOLD_TEXT, resumeText, useUploadEngine, useUploadPrefs, waitReason } from "@/features/uploader";
+import {
+  HOLD_TEXT,
+  resumeText,
+  uploadEngine,
+  useUploadEngine,
+  useUploadPrefs,
+  waitReason,
+} from "@/features/uploader";
 import { useFormatter, useLocale, useT } from "@/i18n/client";
-import { androidShell, desktopShell } from "@/infrastructure/native";
+import { androidShell, answerBack, desktopShell } from "@/infrastructure/native";
 import { NO_UPLOADS, summariseQueue } from "./queue-summary";
 
 /** In the installed apps: tells the tray or notification how the backup is doing. Shows nothing itself. */
@@ -55,11 +62,24 @@ export function ShellStatus() {
               ? t(HOLD_TEXT[reason])
               : t("status.working", { count: q.pending });
 
+  const busy = uploading || restoring;
+  const tellPhone = useEffectEvent(() => {
+    const sent = uploadEngine.sentBytes;
+    void androidShell()?.call("status", { busy, waits, text, wifiOnly, chargingOnly, sent });
+  });
   useEffect(() => {
-    const busy = uploading || restoring;
     desktopShell()?.setStatus({ lang, uploading: busy, text });
-    void androidShell()?.call("status", { busy, waits, text, wifiOnly, chargingOnly });
-  }, [lang, uploading, restoring, waits, text, wifiOnly, chargingOnly]);
+    tellPhone();
+  }, [lang, busy, waits, text, wifiOnly, chargingOnly]);
+
+  // One big file says nothing new for a long time: how much of it went up is told all the same.
+  useEffect(() => {
+    if (!uploading || !androidShell()) return;
+    const timer = setInterval(tellPhone, 30_000);
+    return () => clearInterval(timer);
+  }, [uploading]);
+
+  useEffect(() => answerBack(), []);
 
   return null;
 }

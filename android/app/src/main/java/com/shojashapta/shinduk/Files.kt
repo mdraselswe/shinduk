@@ -119,7 +119,7 @@ class Files(private val context: Context) {
     }
 
     private fun deletePath(tree: Uri, doc: String, size: Long, modified: Long) {
-        change(tree, delete = true)
+        change(tree, delete = !doc.endsWith(PART))
         val file = Storage.file(context, tree, doc)
         if (!file.isFile || file.length() != size || file.lastModified() != modified) {
             throw FileNotFoundException("Changed meanwhile: $doc")
@@ -130,6 +130,7 @@ class Files(private val context: Context) {
 
     fun makeFolder(tree: Uri, parent: String, name: String): JSONObject {
         change(tree, delete = false)
+        if (Storage.isPath(tree)) return Storage.makeFolder(context, tree, parent, name)
         val made = DocumentsContract.createDocument(resolver, document(tree, parent), Document.MIME_TYPE_DIR, name)
         return made?.let { stat(it) } ?: throw FileNotFoundException(name)
     }
@@ -141,6 +142,7 @@ class Files(private val context: Context) {
      */
     fun create(tree: Uri, parent: String, name: String, replaces: String?): NewFile {
         change(tree, delete = false)
+        if (Storage.isPath(tree)) return Storage.create(context, tree, parent, name, PART)
         val part = DocumentsContract.createDocument(resolver, document(tree, parent), PART_TYPE, name + PART)
             ?: throw FileNotFoundException(name)
         val file = resolver.openFileDescriptor(part, "w") ?: throw FileNotFoundException(name)

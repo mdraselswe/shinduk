@@ -41,6 +41,8 @@ Vault files are encrypted afresh each time and always start again. They are pick
 
 **iPhones have no app.** Installing one outside the App Store needs a paid Apple account or a new signature every week. They keep the web app, which backs up while it is open.
 
+**A big backup goes on when Android ends its turn** (app 0.5.0). Android gives background work a few minutes to some hours. When the time is up and bytes were sent in it, the app asks for the next turn at once instead of waiting an hour. A page that crashed is opened again, up to three times in a turn. On Android 10, which has no "All files access", the whole-phone backup uses the older storage permission instead. The back button first closes what is open in the page (`window.shindukBack`, `src/infrastructure/native/back.ts`), and leaves the app only when nothing is.
+
 **Apps are downloaded from GitHub releases**, unsigned on computers, and not through any store.
 
 ## Consequences

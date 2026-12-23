@@ -17,7 +17,7 @@ type Loaded =
   | { kind: "loading" }
   | { kind: "url"; url: string; mode: "image" | "video" | "audio" | "pdf" }
   | { kind: "text"; text: string }
-  | { kind: "none" }
+  | { kind: "none"; pdf?: boolean }
   | { kind: "big" }
   | { kind: "error" };
 
@@ -33,6 +33,8 @@ function Preview({ file, load }: { file: BrowserFile; load: (signal: AbortSignal
     const set = (next: Loaded) => !controller.signal.aborted && setLoaded(next);
     void (async () => {
       if (mode === "none" || (mode === "text" && file.size > TEXT_LIMIT)) return set({ kind: "none" });
+      // Android has no PDF viewer inside a page.
+      if (mode === "pdf" && !navigator.pdfViewerEnabled) return set({ kind: "none", pdf: true });
       if (file.size > PREVIEW_LIMIT) return set({ kind: "big" });
       try {
         let blob = await read(controller.signal);
@@ -72,7 +74,13 @@ function Preview({ file, load }: { file: BrowserFile; load: (signal: AbortSignal
       <p className="max-w-sm text-center text-[0.9375rem] text-pretty text-muted-foreground md:text-sm">
         {loaded.kind === "big"
           ? t("viewer.tooBig", { size: formatBytes(file.size) })
-          : t(loaded.kind === "none" ? "viewer.noPreview" : "viewer.failed")}
+          : t(
+              loaded.kind === "error"
+                ? "viewer.failed"
+                : loaded.pdf
+                  ? "viewer.pdfElsewhere"
+                  : "viewer.noPreview",
+            )}
       </p>
     );
   if (loaded.mode === "image")

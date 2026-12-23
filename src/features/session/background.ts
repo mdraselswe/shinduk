@@ -12,7 +12,7 @@ import {
   setMeta,
   syncFromOtherDevices,
 } from "@/features/library";
-import { startPeopleIndexer } from "@/features/people";
+import { forgetGonePhotos, startPeopleIndexer } from "@/features/people";
 import { cleanShareChat } from "@/features/share";
 import {
   dropOldFinished,

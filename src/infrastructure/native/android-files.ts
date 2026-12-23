@@ -239,7 +239,10 @@ export class AndroidFolder implements StoredFolder {
         return app().call("create", { ...place, name, ...(entry ? { replaces: entry.doc } : {}) });
       },
       async (uri) => {
-        const doc = decodeURIComponent(uri.slice(uri.lastIndexOf("/document/") + "/document/".length));
+        // A folder ticked for the whole-phone backup: its files are called by their place.
+        const doc = uri.startsWith("file:")
+          ? decodeURIComponent(uri.slice("file://".length))
+          : decodeURIComponent(uri.slice(uri.lastIndexOf("/document/") + "/document/".length));
         this.relist(entry?.doc ?? null, await app().call("stat", { tree: this.tree, doc }));
       },
     );

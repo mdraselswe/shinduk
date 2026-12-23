@@ -22,6 +22,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 /**
  * The web app, open once per process: shown by MainActivity, used without a
@@ -48,13 +49,25 @@ class Page private constructor(private val app: Context) {
     var waiting: Int? = null
         private set
 
+    /** Its process ended, or nobody needed it: this page never answers again. */
+    var closed = false
+        private set
+
+    /** Bytes the page has sent to Telegram since it opened. */
+    val sent get() = status.sent
+
     private var loadedAt = 0L
     private var status = Status()
     private var synced = 0
     private var whenChanged = false
 
     /** `waits`: there are files to send, but not before there is Wi-Fi or a charger. */
-    data class Status(val busy: Boolean = false, val waits: Boolean = false, val text: String = "")
+    data class Status(
+        val busy: Boolean = false,
+        val waits: Boolean = false,
+        val text: String = "",
+        val sent: Long = 0,
+    )
 
     init {
         setUp()
@@ -117,7 +130,8 @@ class Page private constructor(private val app: Context) {
     }
 
     private fun close() {
-        current = null
+        closed = true
+        if (current === this) current = null
         wake.stop()
         scope.cancel()
         bridge.close()
@@ -157,13 +171,32 @@ class Page private constructor(private val app: Context) {
         waiting = left
     }
 
+    /**
+     * The page closes what is open on top first (src/infrastructure/native/back.ts):
+     * a photo, a menu, a selection. A page that doesn't answer soon must not keep
+     * the person in.
+     */
     fun onBack(nothing: () -> Unit) {
-        if (view.canGoBack()) view.goBack() else nothing()
+        var answered = false
+        fun go(answer: String) {
+            if (answered || closed) return
+            answered = true
+            when {
+                "closed" in answer -> Unit
+                "leave" !in answer && view.canGoBack() -> view.goBack()
+                else -> nothing()
+            }
+        }
+        view.evaluateJavascript("window.shindukBack?.() ?? ''") { go(it.orEmpty()) }
+        scope.launch {
+            delay(BACK_MS)
+            go("")
+        }
     }
 
     /**
      * Has the page look through the folders and waits until it has nothing left
-     * to do. False when the page never answered.
+     * to do. False when the page never answered, or ended meanwhile.
      */
     suspend fun sync(show: suspend (String) -> Unit): Boolean {
         val start = SystemClock.elapsedRealtime()
@@ -173,6 +206,7 @@ class Page private constructor(private val app: Context) {
         var asked = 0L
         var quietSince = 0L
         while (true) {
+            if (closed) return false
             val now = SystemClock.elapsedRealtime()
             if (failed) {
                 if (now - start > GIVE_UP_MS) return false
@@ -239,6 +273,7 @@ class Page private constructor(private val app: Context) {
 
     companion object {
         private const val ASK_EVERY_MS = 15_000L
+        private const val BACK_MS = 700L
         private const val QUIET_MS = 8_000L
         private const val SILENT_MS = 90_000L
         private const val GIVE_UP_MS = 180_000L
