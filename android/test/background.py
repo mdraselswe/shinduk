@@ -476,7 +476,9 @@ def main():
     adb("install", "-r", sys.argv[1], timeout=300)
     adb("reverse", f"tcp:{PORT}", f"tcp:{PORT}")
     shell(f"cmd deviceidle whitelist +{PACKAGE}")
-    shell(f"mkdir -p {CAMERA}")
+    # Android says it has started before its shared storage takes files.
+    writable = f"mkdir -p {CAMERA} && touch {CAMERA}/.try && sleep 3 && rm {CAMERA}/.try && echo writable"
+    wait_for(lambda: shell(writable, check=False).endswith("writable"), 120, "the shared storage")
     print("WebView:", shell("dumpsys webviewupdate | grep -i 'current webview package'", check=False))
     only = next((a.removeprefix("--only=") for a in sys.argv if a.startswith("--only=")), None)
     apks = [a for a in sys.argv[1:] if a.endswith(".apk")]

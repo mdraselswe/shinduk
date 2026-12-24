@@ -27,10 +27,18 @@ async function until(test, what, seconds = 90) {
   throw new Error(`Waited ${seconds} s for ${what}`);
 }
 
-/** One expression in the app's page, over Chromium's debugging port. */
+/** One expression in the app's page, over Chromium's debugging port. No answer in 10 seconds: the caller asks again. */
 function evaluate(address, expression) {
   return new Promise((resolve, reject) => {
     const socket = new WebSocket(address);
+    const late = setTimeout(() => {
+      reject(new Error("no answer"));
+      socket.close();
+    }, 10_000);
+    socket.onclose = () => {
+      clearTimeout(late);
+      reject(new Error("closed"));
+    };
     socket.onerror = () => reject(new Error("no connection"));
     socket.onopen = () =>
       socket.send(
@@ -43,10 +51,10 @@ function evaluate(address, expression) {
     socket.onmessage = ({ data }) => {
       const answer = JSON.parse(data);
       if (answer.id !== 1) return;
-      socket.close();
       // The page was replaced while it loaded: the caller asks again.
       if (answer.error) reject(new Error(answer.error.message));
       else resolve(answer.result.result.value);
+      socket.close();
     };
   });
 }
@@ -81,7 +89,12 @@ try {
     () =>
       evaluate(page.webSocketDebuggerUrl, "navigator.serviceWorker.ready.then((r) => r.active.scriptURL)"),
     "the service worker",
-  );
+  ).catch(async (error) => {
+    const why = `navigator.serviceWorker.register("/sw.js", { scope: "/" }).then(
+      (r) => [r.installing, r.waiting, r.active].map((w) => w?.state ?? "-").join(" "), String)`;
+    console.log("Service worker:", await evaluate(page.webSocketDebuggerUrl, why).catch(String));
+    throw error;
+  });
   console.log("ok: opens the site, knows it is the app, starts with the computer, has its service worker");
 } finally {
   app.kill();
