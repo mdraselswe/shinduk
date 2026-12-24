@@ -50,6 +50,8 @@ const version = createHash("sha256");
 for (const rel of files(OUT).sort()) {
   if (SKIP.has(rel) || SKIP_DIRS.some((d) => rel.startsWith(d))) continue;
   const body = readFileSync(path.join(OUT, rel));
+  // Nothing needs an empty file (.gitkeep), and Chromium can wait for ever while putting one in the copy.
+  if (body.length === 0) continue;
   // As long as the service worker's own (scripts/sw.template.js → digest).
   const hash = createHash("sha256").update(body).digest("hex").slice(0, 16);
   version.update(rel).update(hash);
