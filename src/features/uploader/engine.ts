@@ -846,6 +846,12 @@ class UploadEngine {
       const size = file.size;
       const contentHash = () => hash ?? running?.end(size) ?? "";
       const storedName = vault ? await vault.encryptName(path) : path;
+      // Now, not at the end: the vault may lock itself while a long upload runs.
+      const shownName = vault
+        ? await vault.encryptName(item.name)
+        : placed.originPath
+          ? baseName(path)
+          : item.name;
 
       for (const part of plain.slice(parts.length)) {
         const body = await partBody(file, held, part, vault?.key ?? null);
@@ -914,7 +920,7 @@ class UploadEngine {
         sourceId: item.sourceId,
         path: storedName,
         ...origin,
-        name: vault ? await vault.encryptName(item.name) : placed.originPath ? baseName(path) : item.name,
+        name: shownName,
         size,
         mime,
         kind,
@@ -940,8 +946,23 @@ class UploadEngine {
         (a, b) => Number(b.id === samePath?.id) - Number(a.id === samePath?.id),
       );
       const mended = samePath !== undefined && twins[0]?.id === samePath.id;
-      await replaceLost(twins, copyOf(entry), mended ? id : undefined);
-      await db.transaction("rw", [db.files, db.queue, db.thumbs, db.albums, db.albumItems], async () => {
+      const tables = [
+        db.files,
+        db.queue,
+        db.thumbs,
+        db.albums,
+        db.albumItems,
+        db.faces,
+        db.faceScans,
+        db.meta,
+      ];
+      await db.transaction("rw", tables, async () => {
+        // Cancelled at the last moment: its pieces go, so no file may point at them.
+        if (!(await db.queue.get(item.id))) {
+          setTimeout(() => dropPieces({ parts }));
+          throw new DOMException("Cancelled", "AbortError");
+        }
+        await replaceLost(twins, copyOf(entry), mended ? id : undefined);
         if (!mended) await db.files.add(entry);
         if (samePath && !mended) {
           await newVersion(samePath, id, Date.now());

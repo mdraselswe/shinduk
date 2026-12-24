@@ -16,8 +16,9 @@ export function changeTimes(file: Marked): Times {
   const all = file.changedAt ?? 0;
   const own = file.changed;
   // An older version of the app keeps one time for everything, and leaves the others as they were.
+  // It never changes a date by itself, so its time says nothing about that.
   if (!own || Math.max(...CHANGE_GROUPS.map((g) => own[g] ?? 0)) < all)
-    return { place: all, trash: all, star: all, date: all };
+    return { place: all, trash: all, star: all, date: own?.date ?? 0 };
   return { place: own.place ?? 0, trash: own.trash ?? 0, star: own.star ?? 0, date: own.date ?? 0 };
 }
 

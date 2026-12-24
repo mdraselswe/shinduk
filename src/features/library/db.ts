@@ -161,6 +161,8 @@ export const META = {
   backupCheck: "backupCheck",
   /** Files that look found missing there (ids). */
   lostFiles: "lostFiles",
+  /** Joined files of light copies deleted from Telegram, or still to be (DeadLights[]). */
+  deadLights: "deadLights",
   /** Since when saving the index to Telegram fails; null once it works again. */
   indexFailedSince: "indexFailedSince",
   /** The parts of the index this device's last backup had (INDEX_PARTS). */

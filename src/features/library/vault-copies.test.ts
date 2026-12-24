@@ -5,15 +5,17 @@ import { getMeta, libraryDb, META, setMeta } from "./db";
 import {
   backupIndex,
   buildSnapshot,
+  ensureSourceTopic,
   importSnapshot,
   mergeSnapshot,
+  openLibrary,
   rebuildFromCaptions,
   syncFromOtherDevices,
   VAULT_TOPIC,
 } from "./library-service";
 import { lostIds } from "./lost-files";
 import { mergeVaults } from "./merge";
-import type { FileEntry, IndexSnapshot, VaultKeys } from "./types";
+import type { FileEntry, IndexSnapshot, Source, VaultKeys } from "./types";
 import { allVaultKeys, lookForVault, saveVaultKeys, storeVaultKeys } from "./vault-copies";
 
 /** A small Telegram: messages by number, found by their caption. */
@@ -27,6 +29,7 @@ interface Sent {
 let messages: Sent[] = [];
 let nextId = 1;
 let offline = false;
+let topics: { id: number; title: string }[] = [];
 const gone = new Set<number>();
 const fake = {
   sendDocument: vi.fn((input: Omit<Sent, "messageId">) => {
@@ -56,6 +59,11 @@ const fake = {
     Promise.resolve(ids.map((id) => (gone.has(id) ? null : { messageId: id }))),
   ),
   pin: vi.fn(() => Promise.resolve()),
+  listTopics: vi.fn(() => Promise.resolve(topics)),
+  createTopic: vi.fn((_chat: number, title: string) => {
+    topics.push({ id: 40 + topics.length, title });
+    return Promise.resolve(39 + topics.length);
+  }),
 };
 vi.mock("@/infrastructure/telegram", () => ({
   telegram: () => fake,
@@ -113,6 +121,10 @@ async function newDevice() {
 beforeEach(async () => {
   messages = [];
   offline = false;
+  topics = [
+    { id: 2, title: "⚙️ System" },
+    { id: 3, title: VAULT_TOPIC },
+  ];
   gone.clear();
   vi.clearAllMocks();
   await newDevice();
@@ -164,7 +176,7 @@ describe("the vault's keys in the Vault topic", () => {
     await saveVaultKeys();
     await newDevice();
     expect(await allVaultKeys()).toEqual([]);
-    await rebuildFromCaptions(1, new Map([[VAULT_TOPIC, 3]]));
+    await rebuildFromCaptions(1, topics);
     expect(await allVaultKeys()).toEqual([vault("a")]);
   });
 
@@ -196,7 +208,54 @@ describe("the vault's keys in the Vault topic", () => {
   });
 });
 
+describe("topics", () => {
+  const source = (id: string, kind: Source["kind"], topicId: number | null): Source => ({
+    id,
+    kind,
+    label: "Pictures",
+    topicId,
+    createdAt: 1,
+    lastScanAt: null,
+    autoSync: false,
+    excludes: [],
+  });
+
+  it("with the same title are both kept", async () => {
+    topics.push({ id: 7, title: "💻 Pictures" }, { id: 8, title: "💻 Pictures" });
+    await libraryDb().sources.bulkPut([source("pc1", "folder", 7), source("pc2", "folder", 8)]);
+    await openLibrary();
+    expect((await libraryDb().sources.toArray()).map((s) => s.topicId)).toEqual([7, 8]);
+  });
+
+  it("hold the vault's files and its keys together", async () => {
+    await libraryDb().sources.put(source("vault", "vault", null));
+    expect(await ensureSourceTopic(source("vault", "vault", null))).toBe(3);
+    expect(fake.createTopic).not.toHaveBeenCalled();
+  });
+});
+
 describe("two devices using one Telegram copy", () => {
+  it("leaves no light copy of a photo another device deleted for good", async () => {
+    const light = { chatId: 1, messageId: 60, offset: 0, length: 9 };
+    await libraryDb().files.bulkPut([
+      file("theirs", { light }),
+      file("near", { light: { ...light, offset: 4096 }, parts: [{ chatId: 1, messageId: 501, size: 10 }] }),
+    ]);
+    await mergeSnapshot(snapshot({ deleted: ["theirs"] }));
+    expect(fake.deleteMessages).toHaveBeenCalledWith(1, [60]);
+    // The other device's backup still lists the place: it is not taken over.
+    await mergeSnapshot(snapshot({ files: [file("near", { light: { ...light, offset: 4096 } })] }));
+    expect((await libraryDb().files.get("near"))?.light).toBeUndefined();
+  });
+
+  it("keeps the light copy when a lost file only got a new entry", async () => {
+    const light = { chatId: 1, messageId: 60, offset: 0, length: 9 };
+    await libraryDb().files.put(file("old", { light }));
+    await mergeSnapshot(snapshot({ deleted: ["old"], files: [file("new", { light })] }));
+    expect(fake.deleteMessages).not.toHaveBeenCalled();
+    expect((await libraryDb().files.get("new"))?.light).toEqual(light);
+  });
+
   it("lists a file as missing when the other device deleted the copy for good", async () => {
     await libraryDb().files.bulkPut([file("theirs", { hash: "same" }), file("mine", { hash: "same" })]);
     gone.add(500);

@@ -53,7 +53,7 @@ Shinduk turns a person's own Telegram account into an organised, private backup 
 
 - **Privacy:** the Telegram session never leaves the browser; no analytics, ads or third-party scripts; strict CSP.
 - **Free to run:** static hosting on the owner's existing host; share relay on Cloudflare Workers free plan.
-- **Performance:** first load under 200 KB JS on the landing page; the app shell loads the Telegram client lazily.
+- **Performance:** first load towards 200 KB JS on the landing page (282 KB on 2026-12-24, about 130 of it React and Next.js); the app shell loads the Telegram client lazily.
 - **Accessibility:** keyboard and screen-reader friendly, reduced motion respected, WCAG AA contrast.
 - **Reliability:** an upload is marked done only after Telegram confirms it; the index is backed up after every change batch.
 

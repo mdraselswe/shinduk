@@ -14,6 +14,7 @@ import {
   planAlbumMerge,
   withoutMarks,
 } from "./merge";
+import { deadLights, giveUpLights, withoutDeadLight } from "./light-copies";
 import { lostIds, lostOnTelegram, setLostIds } from "./lost-files";
 import { baseName, joinPath, parentPath, uniqueName } from "./paths";
 import { readPeopleMarks, savePeopleMarks, sharesPeople } from "./people-marks";
@@ -52,10 +53,16 @@ export interface LibraryInfo {
 
 const gw = (): TelegramGateway => telegram();
 
-async function ensureTopic(chatId: number, title: string, metaKey: string, existing: Map<string, number>) {
+/** A topic of the group. Two can have the same title (two PCs that both back up "Pictures"). */
+interface Topic {
+  id: number;
+  title: string;
+}
+
+async function ensureTopic(chatId: number, title: string, metaKey: string, existing: readonly Topic[]) {
   const saved = await getMeta<number>(metaKey);
   if (saved) return saved;
-  const id = existing.get(title) ?? (await gw().createTopic(chatId, title));
+  const id = existing.findLast((t) => t.title === title)?.id ?? (await gw().createTopic(chatId, title));
   await setMeta(metaKey, id);
   return id;
 }
@@ -84,8 +91,8 @@ export async function openLibrary(
     await setMeta(META.libraryChatId, chatId);
   }
 
-  const topics = new Map((await gw().listTopics(chatId)).map((t) => [t.title, t.id]));
-  if (await forgetMissingTopics(new Set(topics.values()))) await markDirty();
+  const topics = await gw().listTopics(chatId);
+  if (await forgetMissingTopics(new Set(topics.map((t) => t.id)))) await markDirty();
   const systemTopicId = await ensureTopic(chatId, SYSTEM_TOPIC, META.systemTopicId, topics);
 
   if (empty) {
@@ -101,8 +108,15 @@ export async function ensureNamedTopic(kind: "vault" | "phone"): Promise<number>
   const title = kind === "vault" ? VAULT_TOPIC : PHONE_TOPIC;
   const saved = await getMeta<number>(key);
   if (saved) return saved;
-  const topics = new Map((await gw().listTopics(chatId)).map((t) => [t.title, t.id]));
-  return ensureTopic(chatId, title, key, topics);
+  return ensureTopic(chatId, title, key, await gw().listTopics(chatId));
+}
+
+/** Its icon tells a vault's topic in every language. */
+const isVaultTopic = (topic: Topic) => topic.title.startsWith("🔐");
+
+/** Every topic with vault files or keys: earlier versions could make more than one. */
+export async function vaultTopics(chatId: number): Promise<number[]> {
+  return (await gw().listTopics(chatId)).filter(isVaultTopic).map((t) => t.id);
 }
 
 export async function requireLibraryChat(): Promise<number> {
@@ -144,8 +158,7 @@ export async function repairTopics(): Promise<boolean> {
   const chatId = await requireLibraryChat();
   const topics = await gw().listTopics(chatId);
   const gone = await forgetMissingTopics(new Set(topics.map((t) => t.id)));
-  if (gone)
-    await ensureTopic(chatId, SYSTEM_TOPIC, META.systemTopicId, new Map(topics.map((t) => [t.title, t.id])));
+  if (gone) await ensureTopic(chatId, SYSTEM_TOPIC, META.systemTopicId, topics);
   return gone;
 }
 
@@ -153,9 +166,12 @@ export async function repairTopics(): Promise<boolean> {
 export async function ensureSourceTopic(source: Source): Promise<number> {
   if (source.topicId) return source.topicId;
   const chatId = await requireLibraryChat();
-  const icon =
-    source.kind === "device" ? "📱" : source.kind === "vault" ? "🔐" : source.kind === "linked" ? "💬" : "💻";
-  const topicId = await gw().createTopic(chatId, `${icon} ${source.label}`.slice(0, 128));
+  const icon = source.kind === "device" ? "📱" : source.kind === "linked" ? "💬" : "💻";
+  const topicId =
+    source.kind === "vault"
+      ? // One topic for the vault's files and its keys.
+        await ensureNamedTopic("vault")
+      : await gw().createTopic(chatId, `${icon} ${source.label}`.slice(0, 128));
   await libraryDb().sources.update(source.id, { topicId });
   return topicId;
 }
@@ -378,7 +394,7 @@ async function sendWhole(chatId: number, topicId: number, keep: number): Promise
 async function restoreIndex(
   chatId: number,
   systemTopicId: number,
-  topics: Map<string, number>,
+  topics: readonly Topic[],
 ): Promise<LibraryInfo["restored"]> {
   const backups = await latestBackups(chatId, systemTopicId);
   for (const [i, backup] of backups.entries()) {
@@ -552,7 +568,9 @@ export async function mergeSnapshot(
   const changed = await db.transaction("rw", tables, async () => {
     const deleted = new Set([...((await getMeta<string[]>(META.deletedFiles)) ?? []), ...gone]);
     const have = new Set(await db.files.toCollection().primaryKeys());
-    const fresh = snapshot.files.filter((f) => !have.has(f.id) && !deleted.has(f.id)).map(withoutMarks);
+    const dead = await deadLights();
+    const incoming = snapshot.files.map((f) => withoutDeadLight(f, dead));
+    const fresh = incoming.filter((f) => !have.has(f.id) && !deleted.has(f.id)).map(withoutMarks);
     const drop = gone.filter((id) => have.has(id));
     const haveSources = new Set(await db.sources.toCollection().primaryKeys());
     // Another device's folders can't sync from here: listed, not watched.
@@ -560,7 +578,7 @@ export async function mergeSnapshot(
       .filter((s) => !haveSources.has(s.id))
       .map((s) => ({ ...s, lastScanAt: null, autoSync: false }));
     if (fresh.length) await db.files.bulkPut(fresh);
-    const updated = await takeNewerChanges(snapshot.files, have, deleted);
+    const updated = await takeNewerChanges(incoming, have, deleted);
     if (drop.length) {
       await db.files.bulkDelete(drop);
       await db.thumbs.bulkDelete(drop);
@@ -592,6 +610,8 @@ export async function mergeSnapshot(
   });
   // Deleted for good over there: this device's folders don't send them again.
   await forgetOnDisk(leaving);
+  // Nor does a small copy stay in Telegram: that device may not know of this one's.
+  await giveUpLights(leaving);
   await checkSharers(leaving).catch((error: unknown) => console.warn("Shared copies not checked:", error));
   // This device's next backup then carries the union, so every device ends up with the same list.
   if (changed.any && options.markChanged !== false) await markDirty();
@@ -752,13 +772,14 @@ function isWhole(file: FileEntry, pieces: number): boolean {
 }
 
 /** Last resort: reads every Shinduk caption in the library group and rebuilds the index. */
-export async function rebuildFromCaptions(chatId: number, topics: Map<string, number>): Promise<number> {
+export async function rebuildFromCaptions(chatId: number, topics: readonly Topic[]): Promise<number> {
   const db = libraryDb();
   const byFile = new Map<string, FileEntry>();
   /** How many pieces each file was split into, as its captions say. */
   const pieceCount = new Map<string, number>();
   const sources = new Map<string, Source>();
-  for (const [title, topicId] of topics) {
+  for (const topic of topics) {
+    const { id: topicId, title } = topic;
     if (title === SYSTEM_TOPIC) continue;
     let offsetId = 0;
     for (;;) {
@@ -769,7 +790,7 @@ export async function rebuildFromCaptions(chatId: number, topics: Map<string, nu
         if (!sources.has(meta.src)) {
           sources.set(meta.src, {
             id: meta.src,
-            kind: title === VAULT_TOPIC ? "vault" : title === PHONE_TOPIC ? "device" : "folder",
+            kind: isVaultTopic(topic) ? "vault" : title === PHONE_TOPIC ? "device" : "folder",
             label: title.replace(/^\S+\s/, ""),
             topicId,
             createdAt: doc.date,
@@ -806,8 +827,8 @@ export async function rebuildFromCaptions(chatId: number, topics: Map<string, nu
     }
   }
   // The captions say nothing about the vault's keys: without them its files could be listed but never opened.
-  const vaultTopic = topics.get(VAULT_TOPIC);
-  if (vaultTopic && (await takeVaultKeys(await readVaultKeys(chatId, vaultTopic)))) await markDirty();
+  for (const topic of topics.filter(isVaultTopic))
+    if (await takeVaultKeys(await readVaultKeys(chatId, topic.id))) await markDirty();
   const deleted = new Set((await getMeta<string[]>(META.deletedFiles)) ?? []);
   // Add-only: files and folders already here keep what this device knows (favourites, trash, fingerprints).
   const have = new Set(await db.files.toCollection().primaryKeys());
@@ -824,6 +845,5 @@ export async function rebuildFromCaptions(chatId: number, topics: Map<string, nu
 /** Settings → "Rebuild from Telegram": re-reads every caption and merges what it finds. */
 export async function rebuildLibrary(): Promise<number> {
   const chatId = await requireLibraryChat();
-  const topics = new Map((await gw().listTopics(chatId)).map((t) => [t.title, t.id]));
-  return rebuildFromCaptions(chatId, topics);
+  return rebuildFromCaptions(chatId, await gw().listTopics(chatId));
 }

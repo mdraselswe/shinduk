@@ -87,8 +87,7 @@ export async function deleteForever(ids: readonly string[]): Promise<{ deleted: 
     if (shared) kept += 1;
   }
   // A small copy of a deleted photo must not stay behind either.
-  for (const { chatId, messageId } of await giveUpLights(doomed))
-    byChat.set(chatId, [...(byChat.get(chatId) ?? []), messageId]);
+  await giveUpLights(doomed);
   for (const [chatId, messageIds] of byChat) await telegram().deleteMessages(chatId, messageIds);
   await db.transaction("rw", [db.files, db.thumbs, db.albumItems], async () => {
     await db.files.bulkDelete([...doomedIds]);
@@ -126,6 +125,7 @@ export async function forgetMissing(ids: readonly string[]): Promise<void> {
   });
   await forgetOpened(ids).catch(() => undefined);
   await rememberDeleted(ids);
+  await giveUpLights(leaving);
   await forgetOnDisk(leaving);
   await logActivity({ kind: "delete", text: "delete", count: ids.length });
   await markDirty();

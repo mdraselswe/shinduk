@@ -723,6 +723,18 @@ describe("upload engine", () => {
     await vi.waitFor(async () => expect(await states()).toEqual({ "bad.bin": "failed", "good.jpg": "done" }));
   });
 
+  it("lists nothing, and leaves no piece, when cancelled at the last moment", async () => {
+    const db = await openLibrary();
+    sendDocument.mockImplementation(async () => {
+      await db.queue.delete("late.bin");
+      return { messageId: 777 };
+    });
+    await db.queue.put(item("late.bin"));
+    uploadEngine.kick();
+    await vi.waitFor(() => expect(deleteMessages).toHaveBeenCalledWith(100, [777]));
+    expect(await db.files.count()).toBe(0);
+  });
+
   it("sends a file again when its copy is no longer in Telegram", async () => {
     const db = await openLibrary();
     sendDocument.mockImplementation(uploaded);

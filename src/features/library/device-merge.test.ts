@@ -191,7 +191,7 @@ describe("rebuildFromCaptions", () => {
     });
     fake.searchDocuments.mockResolvedValue({ nextOffsetId: null, items: [doc("k1", 1), doc("n1", 2)] });
 
-    expect(await rebuildFromCaptions(1, new Map([["💻 PC", 5]]))).toBe(1);
+    expect(await rebuildFromCaptions(1, [{ id: 5, title: "💻 PC" }])).toBe(1);
     expect(await db.files.get("k1")).toMatchObject({ favorite: true, trashedAt: 3 });
     expect(await db.files.get("n1")).toMatchObject({ name: "n1.jpg" });
   });
@@ -228,7 +228,7 @@ describe("a rebuild after an upload that stopped half-way", () => {
         piece("short", 6, 1, 2, 4),
       ],
     });
-    expect(await rebuildFromCaptions(1, new Map([["💻 PC", 5]]))).toBe(1);
+    expect(await rebuildFromCaptions(1, [{ id: 5, title: "💻 PC" }])).toBe(1);
     expect((await libraryDb().files.toCollection().primaryKeys()).sort()).toEqual(["whole"]);
   });
 
@@ -237,7 +237,7 @@ describe("a rebuild after an upload that stopped half-way", () => {
       nextOffsetId: null,
       items: [piece("v", 1, 0, 1, 90, { e: 1 })],
     });
-    expect(await rebuildFromCaptions(1, new Map([["🔐 Vault", 5]]))).toBe(1);
+    expect(await rebuildFromCaptions(1, [{ id: 5, title: "🔐 Vault" }])).toBe(1);
   });
 });
 

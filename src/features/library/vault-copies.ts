@@ -1,6 +1,6 @@
 import { telegram } from "@/infrastructure/telegram";
 import { getMeta, META, setMeta } from "./db";
-import { ensureNamedTopic, requireLibraryChat, syncFromOtherDevices } from "./library-service";
+import { ensureNamedTopic, requireLibraryChat, syncFromOtherDevices, vaultTopics } from "./library-service";
 import { mergeVaults } from "./merge";
 import type { VaultKeys } from "./types";
 
@@ -104,5 +104,5 @@ function vaultsIn(text: string): VaultKeys[] {
 export async function lookForVault(): Promise<void> {
   await syncFromOtherDevices();
   const chatId = await requireLibraryChat();
-  await takeVaultKeys(await readVaultKeys(chatId, await ensureNamedTopic("vault")));
+  for (const topicId of await vaultTopics(chatId)) await takeVaultKeys(await readVaultKeys(chatId, topicId));
 }

@@ -65,14 +65,20 @@ describe("newerFileChanges", () => {
       originPath: undefined,
       trashedAt: null,
       favorite: true,
-      takenAt: null,
-      date: moved.date,
       changedAt: 6,
-      changed: { place: 6, trash: 6, star: 6, date: 6 },
+      changed: { place: 6, trash: 6, star: 6, date: 0 },
     });
     expect(newerFileChanges(here, file("a", { path: "Old/a.jpg", changedAt: 4 }))).toBeNull();
     expect(newerFileChanges(here, file("a", { path: "x.jpg" }))).toBeNull();
     expect(newerFileChanges(file("a"), file("a", { vault: true, changedAt: 9 }))).toBeNull();
+  });
+
+  it("keeps a date set here when an older app starred the file later", () => {
+    const here = file("a", { takenAt: 50, date: 50, changedAt: 5, changed: { date: 5 } });
+    const starred = file("a", { favorite: true, changedAt: 9 });
+    const patch = newerFileChanges(here, starred);
+    expect(patch).toMatchObject({ favorite: true, changed: { star: 9, date: 5 } });
+    expect(patch).not.toHaveProperty("date");
   });
 });
 

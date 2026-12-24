@@ -17,7 +17,7 @@ const KiB = 1024;
 const sent = new Map<number, Uint8Array>();
 const { sendDocument, deleteMessages } = vi.hoisted(() => ({
   sendDocument: vi.fn<(input: { file: Blob }) => Promise<{ messageId: number }>>(),
-  deleteMessages: vi.fn(() => Promise.resolve()),
+  deleteMessages: vi.fn<(chatId: number, ids: number[]) => Promise<void>>(() => Promise.resolve()),
 }));
 vi.mock("@/infrastructure/telegram", () => ({
   telegram: () => ({
@@ -133,6 +133,22 @@ describe("light copies", () => {
     expect(await db.lights.count()).toBe(0);
   });
 
+  it("go again without a photo deleted while they were on their way", async () => {
+    const db = libraryDb();
+    for (const id of ["x", "y"]) {
+      await db.files.add(photo(id));
+      await keepLight(id, jpeg(5000, 1));
+    }
+    const send = sendDocument.getMockImplementation();
+    sendDocument.mockImplementationOnce(async (input) => {
+      await db.files.delete("x");
+      return (await send?.(input)) ?? { messageId: 0 };
+    });
+    expect(await sendLights({ now: true })).toBe(1);
+    expect(deleteMessages).toHaveBeenCalledWith(5, [100]);
+    expect((await db.files.get("y"))?.light?.messageId).toBe(101);
+  });
+
   it("leave Telegram with a photo deleted for good; the others open from their originals", async () => {
     const db = libraryDb();
     for (const id of ["x", "y"]) {
@@ -141,7 +157,15 @@ describe("light copies", () => {
     }
     await sendLights({ now: true });
     const x = await db.files.get("x");
-    expect((await giveUpLights(x ? [x] : [])).map((p) => p.messageId)).toEqual([100]);
+    deleteMessages.mockRejectedValueOnce(new Error("offline"));
+    await giveUpLights(x ? [x] : []);
+    // Tried again until it is gone, and then no more.
+    await sendLights();
+    await sendLights();
+    expect(deleteMessages.mock.calls).toEqual([
+      [5, [100]],
+      [5, [100]],
+    ]);
     const y = await db.files.get("y");
     expect(y?.light).toBeUndefined();
     expect(y && (await lightCopy(y))).toBeNull();

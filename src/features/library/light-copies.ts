@@ -1,5 +1,5 @@
 import { telegram } from "@/infrastructure/telegram";
-import { getMeta, libraryDb, markDirty, META } from "./db";
+import { getMeta, libraryDb, markDirty, META, setMeta } from "./db";
 import type { FileEntry, LightPlace } from "./types";
 
 /**
@@ -76,6 +76,7 @@ export async function sendLights(options: { now?: boolean } = {}): Promise<numbe
   const chatId = await getMeta<number>(META.libraryChatId);
   const topicId = await getMeta<number>(META.systemTopicId);
   if (!chatId || !topicId) return 0;
+  await deleteDeadPacks();
   let sent = 0;
   for (;;) {
     const waiting = await db.lights.orderBy("at").limit(LIGHTS_PER_PACK).toArray();
@@ -103,21 +104,28 @@ export async function sendLights(options: { now?: boolean } = {}): Promise<numbe
       mime: "application/octet-stream",
       caption: "🖼️ Small copies of photos, so Shinduk opens them with little data. Please keep this message.",
     });
-    let used = 0;
-    await db.transaction("rw", [db.files, db.lights], async () => {
+    const all = await db.transaction("rw", [db.files, db.lights], async () => {
       const latest = await db.files.bulkGet(waiting.map((w) => w.fileId));
-      for (const [i, file] of latest.entries()) {
+      const unwanted = waiting.filter((_, i) => !wants(latest[i])).map((w) => w.fileId);
+      if (unwanted.length) {
+        await db.lights.bulkDelete(unwanted);
+        return false;
+      }
+      for (const [i, w] of waiting.entries()) {
         const place = places[i];
-        if (!place || !wants(file)) continue;
-        await db.files.update(file.id, { light: { chatId, messageId, ...place } });
-        used += 1;
+        if (place) await db.files.update(w.fileId, { light: { chatId, messageId, ...place } });
       }
       await db.lights.bulkDelete(waiting.map((w) => w.fileId));
+      return true;
     });
-    // Every photo in it was deleted while it was on its way.
-    if (used === 0) await telegram().deleteMessages(chatId, [messageId]);
-    else await markDirty();
-    sent += used;
+    if (!all) {
+      // One was deleted or locked away while they were on their way: its copy may not stay. The others go again.
+      await endPacks([{ chatId, messageId }], true);
+      await deleteDeadPacks();
+      continue;
+    }
+    await markDirty();
+    sent += waiting.length;
   }
 }
 
@@ -145,25 +153,91 @@ export async function lightCopy(entry: FileEntry): Promise<Blob | null> {
     return new Blob([bytes], { type: "image/jpeg" });
   } catch (error) {
     console.warn("Light copy not read:", error);
+    await forgetIfGone(light).catch(() => undefined);
     return null;
   }
 }
 
+/** A joined file that is gone from Telegram, or (`todo`) still has to be deleted there. */
+interface DeadLights {
+  chatId: number;
+  messageId: number;
+  todo?: boolean;
+}
+const MAX_DEAD = 2000;
+
+export async function deadLights(): Promise<ReadonlySet<number>> {
+  return new Set(((await getMeta<DeadLights[]>(META.deadLights)) ?? []).map((d) => d.messageId));
+}
+
+/** Another device's backup may still list a place in a file that is gone. Pure. */
+export function withoutDeadLight(file: FileEntry, dead: ReadonlySet<number>): FileEntry {
+  if (!file.light || !dead.has(file.light.messageId)) return file;
+  const { light: _light, ...rest } = file;
+  return rest;
+}
+
+/** These joined files are no more: their photos open from the originals. `todo`: delete them from Telegram too. */
+async function endPacks(packs: readonly Omit<DeadLights, "todo">[], todo: boolean): Promise<void> {
+  const db = libraryDb();
+  const ids = new Set(packs.map((p) => p.messageId));
+  await db.transaction("rw", [db.files, db.meta], async () => {
+    const known = (await getMeta<DeadLights[]>(META.deadLights)) ?? [];
+    const next = [
+      ...known.filter((d) => !ids.has(d.messageId)),
+      ...packs.map(({ chatId, messageId }) => ({ chatId, messageId, ...(todo ? { todo } : {}) })),
+    ];
+    await setMeta(META.deadLights, next.slice(-MAX_DEAD));
+    const sharing: string[] = [];
+    await db.files.each((f) => {
+      if (f.light && ids.has(f.light.messageId)) sharing.push(f.id);
+    });
+    await db.files.where("id").anyOf(sharing).modify({ light: undefined });
+  });
+}
+
+/** Deletes the joined files that have to go. What fails is tried again with the next copies sent. */
+async function deleteDeadPacks(): Promise<void> {
+  const waiting = ((await getMeta<DeadLights[]>(META.deadLights)) ?? []).filter((d) => d.todo);
+  for (const [chatId, packs] of Map.groupBy(waiting, (d) => d.chatId)) {
+    const ids = new Set(packs.map((d) => d.messageId));
+    try {
+      await telegram().deleteMessages(chatId, [...ids]);
+    } catch (error) {
+      console.warn("Light copies not deleted yet:", error);
+      continue;
+    }
+    const now = (await getMeta<DeadLights[]>(META.deadLights)) ?? [];
+    await setMeta(
+      META.deadLights,
+      now.map((d) => (ids.has(d.messageId) ? { chatId: d.chatId, messageId: d.messageId } : d)),
+    );
+  }
+}
+
+/** The copy couldn't be read: if its message is gone, nobody has to ask for it again. */
+async function forgetIfGone({ chatId, messageId }: LightPlace): Promise<void> {
+  const [found] = await telegram().getDocuments(chatId, [messageId]);
+  if (found === null) await endPacks([{ chatId, messageId }], false);
+}
+
 /**
- * For files deleted for good: the joined files their copies are in are to be
- * deleted from Telegram too. The other photos in them lose their light copy
- * and open from their originals. Returns the messages to delete.
+ * For files deleted for good: the joined files their copies are in are deleted
+ * from Telegram too. The other photos in them lose their light copy and open
+ * from their originals. A copy that another file still uses (the same content,
+ * or the entry that took a lost file's place) stays.
  */
-export async function giveUpLights(doomed: readonly FileEntry[]): Promise<LightPlace[]> {
+export async function giveUpLights(doomed: readonly FileEntry[]): Promise<void> {
   const db = libraryDb();
   await db.lights.bulkDelete(doomed.map((f) => f.id));
-  const packs = new Map(doomed.flatMap((f) => (f.light ? [[f.light.messageId, f.light]] : [])));
-  if (!packs.size) return [];
-  const sharing: string[] = [];
+  const placeOf = (p: LightPlace) => `${String(p.messageId)}:${String(p.offset)}`;
+  const places = new Map(doomed.flatMap((f) => (f.light ? [[placeOf(f.light), f.light]] : [])));
+  if (!places.size) return;
   const gone = new Set(doomed.map((f) => f.id));
   await db.files.each((f) => {
-    if (f.light && packs.has(f.light.messageId) && !gone.has(f.id)) sharing.push(f.id);
+    if (f.light && !gone.has(f.id)) places.delete(placeOf(f.light));
   });
-  await db.files.where("id").anyOf(sharing).modify({ light: undefined });
-  return [...packs.values()];
+  if (!places.size) return;
+  await endPacks([...new Map([...places.values()].map((p) => [p.messageId, p])).values()], true);
+  await deleteDeadPacks();
 }
