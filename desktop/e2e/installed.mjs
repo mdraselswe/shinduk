@@ -93,6 +93,14 @@ try {
     const why = `navigator.serviceWorker.register("/sw.js", { scope: "/" }).then(
       (r) => [r.installing, r.waiting, r.active].map((w) => w?.state ?? "-").join(" "), String)`;
     console.log("Service worker:", await evaluate(page.webSocketDebuggerUrl, why).catch(String));
+    const missing = `(async () => {
+      const list = JSON.parse((await (await fetch("/sw.js")).text()).match(/const PRECACHE = (.*);/)[1]);
+      const [name] = (await caches.keys()).filter((k) => k.startsWith("site-"));
+      const has = new Set((await (await caches.open(name)).keys()).map((r) => new URL(r.url).pathname));
+      const left = list.map(([url]) => url).filter((url) => !has.has(decodeURI(url)) && !has.has(url));
+      return left.length + " of " + list.length + " files missing: " + left.slice(0, 12).join(" ");
+    })()`;
+    console.log("Offline copy:", await evaluate(page.webSocketDebuggerUrl, missing).catch(String));
     throw error;
   });
   console.log("ok: opens the site, knows it is the app, starts with the computer, has its service worker");

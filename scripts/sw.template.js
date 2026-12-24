@@ -20,11 +20,38 @@ const SHELL_PRIVATE = __SHELL_PRIVATE__;
 const CACHE = `site-${VERSION}`;
 /** How long a page request may take before the cached copy is shown. */
 const NETWORK_TIMEOUT_MS = 3500;
+/** How long one file of the offline copy may take, try by try: a request that hangs would hold up the install for ever. */
+const FILE_TRIES_MS = [25000, 60000, 180000];
 
 /** The start of a file's SHA-256, as long as the hashes in PRECACHE. */
 async function digest(response) {
   const hash = await crypto.subtle.digest("SHA-256", await response.arrayBuffer());
   return Array.from(new Uint8Array(hash, 0, 8), (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+/** Puts one file from the network in the copy; asks again when no answer comes. */
+async function download(cache, url) {
+  for (const [i, limit] of FILE_TRIES_MS.entries()) {
+    const stop = new AbortController();
+    const timer = setTimeout(() => stop.abort(), limit);
+    let response;
+    try {
+      // Only build files have a new name for new content; for the rest, ask past the browser's cache.
+      // Again: without that cache, where the request may be waiting for another one to end.
+      const how = i > 0 ? "no-store" : url.startsWith("/_next/static/") ? "default" : "no-cache";
+      response = await fetch(url, { cache: how, signal: stop.signal });
+      if (response.ok) {
+        await cache.put(url, response);
+        return;
+      }
+    } catch (error) {
+      if (i === FILE_TRIES_MS.length - 1) throw error;
+      continue;
+    } finally {
+      clearTimeout(timer);
+    }
+    throw new Error(`${url}: ${response.status}`);
+  }
 }
 
 /**
@@ -49,10 +76,7 @@ async function fill() {
     for (let next = todo.pop(); next; next = todo.pop()) {
       const [url, hash] = next;
       if (await reuse(url, hash)) continue;
-      // Only build files have a new name for new content; for the rest, ask past the browser's cache.
-      const response = await fetch(url, { cache: url.startsWith("/_next/static/") ? "default" : "no-cache" });
-      if (!response.ok) throw new Error(`${url}: ${response.status}`);
-      await cache.put(url, response);
+      await download(cache, url);
     }
   };
   await Promise.all(Array.from({ length: 8 }, work));

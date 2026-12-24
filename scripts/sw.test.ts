@@ -11,6 +11,8 @@ type Files = Record<string, string>;
 
 let storage: Map<string, Map<string, Response>>;
 let downloads: string[];
+/** Files whose first request never gets an answer. */
+const hangsOnce = new Set<string>();
 
 const caches = {
   keys: () => Promise.resolve([...storage.keys()]),
@@ -32,7 +34,8 @@ async function install(version: string, files: Files, onUse: Files = {}, served:
     .replace("__PRECACHE__", () => list(files))
     .replace("__KEPT_ON_USE__", () => list(onUse))
     .replace("__PRIVATE__", "[]")
-    .replace("__SHELL_PRIVATE__", "true");
+    .replace("__SHELL_PRIVATE__", "true")
+    .replace("[25000,", "[20,");
   const handlers = new Map<string, (event: { waitUntil: (job: Promise<unknown>) => void }) => void>();
   const self = {
     addEventListener: (type: string, handler: never) => handlers.set(type, handler),
@@ -40,12 +43,27 @@ async function install(version: string, files: Files, onUse: Files = {}, served:
     clients: { claim: () => Promise.resolve() },
     location: { origin: "https://example.test" },
   };
-  const fetch = (url: string) => {
+  const fetch = (url: string, { signal }: { signal: AbortSignal }) => {
     downloads.push(url);
+    if (hangsOnce.delete(url))
+      return new Promise<Response>((_, reject) =>
+        signal.addEventListener("abort", () => reject(new Error("aborted"))),
+      );
     const body = served[url];
     return Promise.resolve(new Response(body ?? "", { status: body === undefined ? 404 : 200 }));
   };
-  runInNewContext(code, { self, caches, fetch, crypto: webcrypto, Uint8Array, URL, Response });
+  runInNewContext(code, {
+    self,
+    caches,
+    fetch,
+    crypto: webcrypto,
+    Uint8Array,
+    URL,
+    Response,
+    AbortController,
+    setTimeout,
+    clearTimeout,
+  });
   for (const step of ["install", "activate"]) {
     const jobs: Promise<unknown>[] = [];
     handlers.get(step)?.({ waitUntil: (job) => jobs.push(job) });
@@ -125,6 +143,13 @@ describe("the service worker's offline copy", () => {
     expect([...storage.keys()]).toEqual(["site-2"]);
     expect([...(storage.get("site-2")?.keys() ?? [])].sort()).toEqual(["/", "/a.js", "/c.js"]);
     expect(await saved("2", "/")).toBe("home 2");
+  });
+
+  it("asks again for a file that never came, instead of waiting for ever", async () => {
+    hangsOnce.add("/b.js");
+    await install("1", { "/a.js": "a", "/b.js": "b" });
+    expect(downloads.filter((url) => url === "/b.js")).toHaveLength(2);
+    expect(await storage.get("site-1")?.get("/b.js")?.clone().text()).toBe("b");
   });
 
   it("does not trust an old copy whose content is different", async () => {
