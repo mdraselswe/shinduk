@@ -69,9 +69,11 @@ const wants = (file: FileEntry | undefined): file is FileEntry =>
 
 /**
  * Sends the waiting copies when there are enough of them, or they have waited
- * long enough (`now`: whatever there is). Returns how many went.
+ * long enough (`now`: whatever there is). `stop` is asked before each joined
+ * file: hundreds of megabytes can be waiting, and a pause holds for them too.
+ * Returns how many went.
  */
-export async function sendLights(options: { now?: boolean } = {}): Promise<number> {
+export async function sendLights(options: { now?: boolean; stop?: () => boolean } = {}): Promise<number> {
   const db = libraryDb();
   const chatId = await getMeta<number>(META.libraryChatId);
   const topicId = await getMeta<number>(META.systemTopicId);
@@ -79,6 +81,7 @@ export async function sendLights(options: { now?: boolean } = {}): Promise<numbe
   await deleteDeadPacks();
   let sent = 0;
   for (;;) {
+    if (options.stop?.()) return sent;
     const waiting = await db.lights.orderBy("at").limit(LIGHTS_PER_PACK).toArray();
     const files = await db.files.bulkGet(waiting.map((w) => w.fileId));
     // Deleted meanwhile, moved into the vault, or it has one already.

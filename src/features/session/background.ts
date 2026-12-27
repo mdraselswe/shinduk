@@ -148,11 +148,13 @@ export function startBackground(): () => void {
 
   // Light copies of new photos: joined and sent now and then, while uploads may use this connection.
   let lights: Promise<unknown> | null = null;
-  const sendWaitingLights = (now = false): Promise<unknown> => {
+  const lightsWait = () => {
     const { paused, holding } = uploadEngine.getSnapshot();
-    if (!features.media.lightCopy.enabled || !navigator.onLine || paused || holding !== null)
-      return Promise.resolve();
-    lights ??= sendLights({ now })
+    return !navigator.onLine || paused || holding !== null;
+  };
+  const sendWaitingLights = (now = false): Promise<unknown> => {
+    if (!features.media.lightCopy.enabled || lightsWait()) return Promise.resolve();
+    lights ??= sendLights({ now, stop: lightsWait })
       .catch((error: unknown) => console.warn("Light copies:", error))
       .finally(() => (lights = null));
     return lights;

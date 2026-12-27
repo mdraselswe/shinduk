@@ -13,7 +13,6 @@ import type {
   TgTopic,
   TgUser,
 } from "./types";
-import { joinPieces, piecesOf } from "./pieces";
 import { onlyWhenBack } from "./network-events";
 import { onceMoreWhenStale, isStaleReference, Remembered } from "./remembered";
 import { isExpiredUpload, RESUMABLE_FROM, uploadResumable, usableCheckpoint } from "./resumable-upload";
@@ -39,6 +38,10 @@ export interface GatewayOptions {
 const MESSAGE_CACHE = 400;
 /** Parts on their way per upload connection (as mtcute does). */
 const REQUESTS_PER_CONNECTION = 3;
+/** Whole files come in parts of 1 MB, the most Telegram gives at once. */
+const DOWNLOAD_PART_KB = 1024;
+/** A video waits this long when Telegram says "not now", instead of stopping with an error. */
+const DOWNLOAD_WAIT_MS = 30_000;
 
 const captionOf = ({ caption }: Pick<SendDocumentInput, "caption">) =>
   typeof caption === "function" ? caption() : caption;
@@ -585,6 +588,8 @@ export function createGateway(options: GatewayOptions): TelegramGateway {
             ...(input.limit ? { limit: input.limit } : {}),
             ...(input.onProgress ? { progressCallback: input.onProgress } : {}),
             ...(input.signal ? { abortSignal: input.signal } : {}),
+            // The biggest there is; see downloadChunk.
+            partSize: DOWNLOAD_PART_KB,
             highWaterMark: 4 * 1024 * 1024,
           })
           .getReader();
@@ -614,21 +619,19 @@ export function createGateway(options: GatewayOptions): TelegramGateway {
 
     async downloadChunk({ chatId, messageId, offset, limit }) {
       const tg = await client();
-      // Without a kind everything goes over the one connection for questions, where a megabyte took ten seconds.
+      // Not over the one connection for questions. And whole, never cut smaller: Telegram answers a
+      // burst of small questions (256 KB) with waits of up to 25 s, and gives 1 MB ones at full speed.
       const files = tg.withParams({ kind: "download" });
-      return withFile(chatId, messageId, async (media) => {
-        const pieces = await Promise.all(
-          piecesOf(offset, limit).map((piece) =>
-            files.downloadChunk({
-              location: media,
-              ...piece,
-              // A file copied from someone else's chat can live in another data centre than this account.
-              ...(media.dcId ? { dcId: media.dcId } : {}),
-            }),
-          ),
-        );
-        return joinPieces(pieces);
-      });
+      return withFile(chatId, messageId, (media) =>
+        files.downloadChunk({
+          location: media,
+          offset,
+          limit,
+          floodSleepThreshold: DOWNLOAD_WAIT_MS,
+          // A file copied from someone else's chat can live in another data centre than this account.
+          ...(media.dcId ? { dcId: media.dcId } : {}),
+        }),
+      );
     },
 
     async thumbnail(chatId, messageId, size = "m") {

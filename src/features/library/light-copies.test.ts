@@ -123,6 +123,17 @@ describe("light copies", () => {
     expect(await sendLights()).toBe(LIGHTS_PER_PACK);
   });
 
+  it("stop after the joined file on its way when uploads are paused", async () => {
+    const db = libraryDb();
+    for (let i = 0; i < LIGHTS_PER_PACK * 2; i += 1) {
+      await db.files.add(photo(`p${String(i)}`));
+      await keepLight(`p${String(i)}`, jpeg(5000, 1));
+    }
+    expect(await sendLights({ stop: () => sendDocument.mock.calls.length > 0 })).toBe(LIGHTS_PER_PACK);
+    expect(sendDocument).toHaveBeenCalledTimes(1);
+    expect(await db.lights.count()).toBe(LIGHTS_PER_PACK);
+  });
+
   it("are never sent for a vault photo or a deleted one", async () => {
     const db = libraryDb();
     await db.files.add(photo("secret", { vault: true }));
