@@ -13,6 +13,7 @@ import type {
   TgTopic,
   TgUser,
 } from "./types";
+import { joinPieces, piecesOf } from "./pieces";
 import { onlyWhenBack } from "./network-events";
 import { onceMoreWhenStale, isStaleReference, Remembered } from "./remembered";
 import { isExpiredUpload, RESUMABLE_FROM, uploadResumable, usableCheckpoint } from "./resumable-upload";
