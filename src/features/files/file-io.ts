@@ -83,11 +83,28 @@ const blockCache = new Map<string, Promise<Uint8Array>>();
 /** Pieces nobody asks for any more leave the memory (up to 24 MB) after this. */
 const BLOCKS_IDLE_MS = 2 * 60_000;
 let blocksTimer: ReturnType<typeof setTimeout> | undefined;
+/** A video that plays on has this many blocks ready or on their way: a few seconds, also of a 4K one. */
+const MAX_AHEAD = 6;
+let lastBlock = "";
+let inARow = 0;
+
+/**
+ * How many blocks to fetch ahead: one after opening or a jump, more with each
+ * block played in a row, so looking around in a video costs little data.
+ */
+function blocksAhead(file: string, offset: number): number {
+  const key = `${file}:${String(offset)}`;
+  // The player asks twice for a block now and then.
+  if (key !== lastBlock) inARow = lastBlock === `${file}:${String(offset - BLOCK)}` ? inARow + 1 : 0;
+  lastBlock = key;
+  return Math.min(MAX_AHEAD, 1 + inARow * 2);
+}
 
 /** The viewer closed: the pieces of its video leave the memory. */
 export function forgetBlocks(): void {
   clearTimeout(blocksTimer);
   blockCache.clear();
+  lastBlock = "";
 }
 
 function block(chatId: number, messageId: number, offset: number): Promise<Uint8Array> {
@@ -115,10 +132,14 @@ export async function readRange(entry: FileEntry, start: number, end: number): P
     if (start < partEnd) {
       const local = start - partStart;
       const aligned = Math.floor(local / BLOCK) * BLOCK;
-      const data = await block(part.chatId, part.messageId, aligned);
+      const now = block(part.chatId, part.messageId, aligned);
       // The player asks for the next piece only when this one ends: have it ready by then.
-      if (features.media.videoAhead && aligned + BLOCK < part.size)
-        void block(part.chatId, part.messageId, aligned + BLOCK).catch(() => undefined);
+      if (features.media.videoAhead) {
+        const ahead = blocksAhead(`${String(part.chatId)}:${String(part.messageId)}`, aligned);
+        for (let next = aligned + BLOCK; next <= aligned + ahead * BLOCK && next < part.size; next += BLOCK)
+          void block(part.chatId, part.messageId, next).catch(() => undefined);
+      }
+      const data = await now;
       const from = local - aligned;
       const to = Math.min(data.byteLength, from + (Math.min(end, partEnd) - start));
       return data.slice(from, to);

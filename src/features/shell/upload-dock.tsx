@@ -18,7 +18,7 @@ import { inApp } from "@/infrastructure/native";
 import { localeHref } from "@/lib/locale-href";
 import { cn } from "@/lib/utils";
 import { useActive } from "./nav";
-import { NO_UPLOADS, summariseQueue } from "./queue-summary";
+import { bytesLeft, NO_UPLOADS, summariseQueue } from "./queue-summary";
 
 function duration(seconds: number, locale: string): string {
   const fmt = (value: number, unit: "hour" | "minute" | "second") =>
@@ -45,6 +45,7 @@ export function UploadDock() {
     tables: ["queue"],
     throttleMs: 700,
   });
+  const { data: left } = useLive("dock-bytes", bytesLeft, 0, { tables: ["queue"], throttleMs: 30_000 });
   const [open, setOpen] = useState(false);
   const [celebrate, setCelebrate] = useState(0);
   const wasPending = useRef(false);
@@ -67,7 +68,7 @@ export function UploadDock() {
   if (!shown) return null;
 
   const finished = celebrate > 0 && q.pending === 0;
-  const secondsLeft = engine.speed > 0 ? q.bytesLeft / engine.speed : null;
+  const secondsLeft = engine.speed > 0 ? left / engine.speed : null;
   const waits = waitReason(engine);
   const title = finished
     ? t("dock.finished", { count: celebrate })

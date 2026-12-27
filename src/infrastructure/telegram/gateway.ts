@@ -613,15 +613,21 @@ export function createGateway(options: GatewayOptions): TelegramGateway {
 
     async downloadChunk({ chatId, messageId, offset, limit }) {
       const tg = await client();
-      return withFile(chatId, messageId, (media) =>
-        tg.downloadChunk({
-          location: media,
-          offset,
-          limit,
-          // A file copied from someone else's chat can live in another data centre than this account.
-          ...(media.dcId ? { dcId: media.dcId } : {}),
-        }),
-      );
+      // Without a kind everything goes over the one connection for questions, where a megabyte took ten seconds.
+      const files = tg.withParams({ kind: "download" });
+      return withFile(chatId, messageId, async (media) => {
+        const pieces = await Promise.all(
+          piecesOf(offset, limit).map((piece) =>
+            files.downloadChunk({
+              location: media,
+              ...piece,
+              // A file copied from someone else's chat can live in another data centre than this account.
+              ...(media.dcId ? { dcId: media.dcId } : {}),
+            }),
+          ),
+        );
+        return joinPieces(pieces);
+      });
     },
 
     async thumbnail(chatId, messageId, size = "m") {

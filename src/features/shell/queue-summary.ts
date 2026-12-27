@@ -8,7 +8,6 @@ export interface QueueSummary {
   /** Of those pending: in a folder that needs the person's permission first. */
   blocked: number;
   failed: number;
-  bytesLeft: number;
 }
 
 export const NO_UPLOADS: QueueSummary = {
@@ -17,17 +16,29 @@ export const NO_UPLOADS: QueueSummary = {
   pending: 0,
   blocked: 0,
   failed: 0,
-  bytesLeft: 0,
 };
 
-/** The upload queue in five numbers. Only files still to send are read; finished ones are counted. */
+/**
+ * The upload queue in five numbers, from the index alone. It runs every few
+ * seconds of a backup, also in the tray: reading the rows of 30,000 waiting
+ * files each time kept a fifth of a processor core busy for days.
+ */
 export async function summariseQueue(): Promise<QueueSummary> {
-  const { finished, failed } = await countQueue();
-  const s = { ...NO_UPLOADS, finished, failed };
-  for (const q of await rowsWith(libraryDb().queue, "state", WAITING_STATES)) {
-    s.pending += 1;
-    if (q.error === "permission") s.blocked += 1;
-    s.bytesLeft += Math.max(0, q.size - q.uploaded);
-  }
-  return { ...s, total: s.pending + finished + failed };
+  const [{ waiting, finished, failed }, noAccess] = await Promise.all([
+    countQueue(),
+    libraryDb().queue.where("error").equals("permission").count(),
+  ]);
+  return {
+    total: waiting + finished + failed,
+    finished,
+    pending: waiting,
+    blocked: Math.min(noAccess, waiting),
+    failed,
+  };
+}
+
+/** Bytes still to send. Reads every waiting file, so ask for it seldom. */
+export async function bytesLeft(): Promise<number> {
+  const rows = await rowsWith(libraryDb().queue, "state", WAITING_STATES);
+  return rows.reduce((sum, q) => sum + Math.max(0, q.size - q.uploaded), 0);
 }
