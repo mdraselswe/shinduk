@@ -106,3 +106,36 @@ test("Google Photos and Telegram chats are offered on the upload screen", async 
   await expect(page.getByRole("heading", { name: m["chats.title"] }).first()).toBeVisible();
   expect(await axe(page)).toEqual([]);
 });
+
+test("an iPhone that drops a whole pick says so, and one closed at once does not", async ({ browser }) => {
+  const context = await browser.newContext({
+    userAgent:
+      "Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.5 Mobile/15E148 Safari/604.1",
+    viewport: { width: 390, height: 844 },
+    reducedMotion: "reduce",
+  });
+  const page = await context.newPage();
+  await openDemoLibrary(page);
+  await page.goto(url("/app/upload"));
+  const pickAndCancel = async (after: number) => {
+    const chooser = page.waitForEvent("filechooser");
+    await page.getByRole("button", { name: new RegExp(m["upload.pickPhotos"]) }).click();
+    await chooser;
+    await page.evaluate((ms) => {
+      const real = Date.now;
+      Date.now = () => real() + ms;
+      document
+        .querySelector('input[type="file"][accept="image/*,video/*"]')
+        ?.dispatchEvent(new Event("cancel", { bubbles: true }));
+      Date.now = real;
+    }, after);
+  };
+  const message = page.getByText(m["upload.pickEmpty"]);
+  await pickAndCancel(0);
+  await expect(message).toHaveCount(0);
+  await pickAndCancel(60_000);
+  await expect(message).toBeVisible();
+  await expect(page.getByRole("button", { name: m["upload.pickAgain"] })).toBeVisible();
+  expect(await axe(page)).toEqual([]);
+  await context.close();
+});

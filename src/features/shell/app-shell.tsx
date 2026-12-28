@@ -1,8 +1,10 @@
 "use client";
 
-import { useEffect, type ReactNode } from "react";
+import { useEffect, useEffectEvent, type ReactNode } from "react";
+import { toast } from "sonner";
 import { LockScreen, startAppLock, useAppLock } from "@/features/app-lock";
 import { AppGate, startBackground, startQueueWatch, startSession, useSession } from "@/features/session";
+import { takeLostPick } from "@/features/uploader";
 import { useRootFlag } from "@/hooks/use-root-flag";
 import { useT } from "@/i18n/client";
 import { prepareAndroid } from "@/infrastructure/native";
@@ -29,6 +31,15 @@ export function AppShell({ children }: { children: ReactNode }) {
   useEffect(() => (ready ? startQueueWatch() : undefined), [ready]);
 
   useEffect(() => (ready ? startAppLock() : undefined), [ready]);
+
+  // The phone closed Shinduk while getting a big pick ready. It may open again on
+  // any screen (the installed app starts at Home), so this is said here.
+  const lostPick = useEffectEvent(() => {
+    if (takeLostPick()) toast.warning(t("upload.pickLost"), { duration: Infinity, closeButton: true });
+  });
+  useEffect(() => {
+    if (ready) lostPick();
+  }, [ready]);
 
   useRootFlag("app", ready);
 

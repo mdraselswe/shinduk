@@ -191,7 +191,7 @@ export const en = {
   "upload.pickFolder": "Choose a whole folder",
   "upload.pickSub": "Pick again any time: duplicates are skipped.",
   "upload.pickSubIos":
-    "Picking hundreds? iPhone gets them ready first, so its Add button stays grey for a while: wait, don't tap again. 200–300 at a time is quicker. Duplicates are skipped.",
+    "Picking hundreds? iPhone gets them ready first, so its Add button stays grey for a while: wait, don't tap again. One photo it can't open drops them all, so 50–100 at a time is safer. Duplicates are skipped.",
   "upload.drop": "Or drop files and folders anywhere on this page.",
   "upload.dropActive": "Drop to back up",
   "upload.noFolderApi": "This browser can't watch folders. Chrome or Edge on a PC can.",
@@ -764,8 +764,11 @@ export const en = {
   "upload.allBackedUp": "Already backed up, nothing to upload",
   "upload.unreadable":
     "{count} {count|file|files} would not open and {count|was|were} left out. Pick {count|it|them} again later.",
+  "upload.pickEmpty":
+    "Your iPhone gave Shinduk no files. If even one photo can't be opened, often one that is only in iCloud, iPhone drops the whole selection. Turn on Wi-Fi and pick 50–100 at a time. If you closed the picker yourself, ignore this.",
+  "upload.pickAgain": "Choose again",
   "upload.pickLost":
-    "Your phone closed Shinduk while it was getting the files ready, so they didn't arrive. Pick fewer at a time (200–300); ones already backed up are skipped.",
+    "Your phone closed Shinduk while it was getting the files ready, so they didn't arrive. Pick fewer at a time (50–100); ones already backed up are skipped.",
   "upload.err.repick": "Shinduk closed before this uploaded. Choose it again.",
   "upload.err.unreadable": "This phone couldn't read the file. Choose it again.",
   "upload.err.permission": "Shinduk lost access to this folder. On Backup, tap Allow access.",

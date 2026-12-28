@@ -56,6 +56,7 @@ import { ensureDeviceSource, queuePickedFiles, uploadEngine } from "@/features/u
 import { notInVault } from "../move-to-vault";
 import { useT } from "@/i18n/client";
 import { telegram } from "@/infrastructure/telegram";
+import { openFilePicker } from "@/lib/file-picker";
 import { cn } from "@/lib/utils";
 import { MIN_PASSWORD, passwordStrength } from "../vault-keys";
 import {
@@ -435,6 +436,11 @@ function VaultFiles() {
     toast.success(t("upload.queued", { count }));
   };
 
+  const pick = () =>
+    openFilePicker(input.current, {
+      empty: () => toast.warning(t("upload.pickEmpty"), { duration: Infinity, closeButton: true }),
+    });
+
   const trash = (entries: readonly FileEntry[]) => {
     actions.trash(entries);
     selection.clear();
@@ -491,7 +497,7 @@ function VaultFiles() {
             <Lock aria-hidden="true" />
             {t("vault.lock")}
           </Button>
-          <Button onClick={() => input.current?.click()} className="max-md:hidden">
+          <Button onClick={pick} className="max-md:hidden">
             <Plus aria-hidden="true" />
             {t("vault.add")}
           </Button>
@@ -499,7 +505,7 @@ function VaultFiles() {
       }
     >
       <input ref={input} type="file" multiple hidden onChange={(e) => void add(e)} />
-      <Button size="lg" onClick={() => input.current?.click()} className="mb-5 w-full md:hidden">
+      <Button size="lg" onClick={pick} className="mb-5 w-full md:hidden">
         <Plus aria-hidden="true" />
         {t("vault.add")}
       </Button>

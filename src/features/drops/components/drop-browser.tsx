@@ -32,6 +32,7 @@ import { Label } from "@/components/ui/label";
 import { Segmented } from "@/components/ui/segmented";
 import { formatBytes, previewMode } from "@/features/library";
 import { useFormatter, useT } from "@/i18n/client";
+import { openFilePicker } from "@/lib/file-picker";
 import { cn } from "@/lib/utils";
 import { uniqueNames, zipSize, zipStream } from "@/lib/zip-write";
 import { cleanPath, joinPath } from "../drop-link";
@@ -390,6 +391,10 @@ export function DropBrowser({
   const senders = people
     ?.map((p) => ({ ...p, count: files.filter((f) => !f.trashed && f.who === p.id).length }))
     .filter((p) => p.count > 0 || folders.some((f) => f.who === p.id));
+  const pick = (input: HTMLInputElement | null) =>
+    openFilePicker(input, {
+      empty: () => toast.warning(t("upload.pickEmpty"), { duration: Infinity, closeButton: true }),
+    });
   const empty = choosingPerson ? !senders?.length : subfolders.length === 0 && here.length === 0;
 
   return (
@@ -433,11 +438,11 @@ export function DropBrowser({
       <div className="flex flex-wrap items-center gap-2">
         {canAdd && onSend ? (
           <>
-            <Button onClick={() => pickFiles.current?.click()} disabled={busy}>
+            <Button onClick={() => pick(pickFiles.current)} disabled={busy}>
               <Upload aria-hidden="true" />
               {t("drops.upload")}
             </Button>
-            <Button variant="outline" onClick={() => pickFolder.current?.click()} disabled={busy}>
+            <Button variant="outline" onClick={() => pick(pickFolder.current)} disabled={busy}>
               <FolderUp aria-hidden="true" />
               {t("drops.uploadFolder")}
             </Button>

@@ -51,7 +51,8 @@ import {
   type FolderContents,
   type PickResult,
 } from "../sources";
-import { markPicking, pickEnded, takeLostPick } from "../pick-guard";
+import { markPicking, pickEnded } from "../pick-guard";
+import { openFilePicker } from "@/lib/file-picker";
 import { phonePlatform } from "@/lib/phone-platform";
 import { useUploadEngine } from "../use-upload-engine";
 import { loadLibraryStats, loadQueueOverview, type QueueOverview } from "../overview";
@@ -139,21 +140,20 @@ export function UploadScreen() {
     if (unreadable) toast.warning(t("upload.unreadable", { count: unreadable }), { duration: 15_000 });
   };
 
-  // The phone closed Shinduk while getting a big pick ready: say so instead of showing nothing.
-  const lostPick = useEffectEvent(() => {
-    if (takeLostPick()) toast.warning(t("upload.pickLost"), { duration: 30_000 });
-  });
-  useEffect(() => lostPick(), []);
-
   /** Opens a picker; on a phone, leaves a note in case the phone closes Shinduk meanwhile. */
   const openPicker = (input: HTMLInputElement | null) => {
     if (!input) return;
-    if (platform !== "other") {
-      markPicking();
-      // A closed picker without files ends the pick too (React has no onCancel for inputs).
-      input.addEventListener("cancel", () => pickEnded(), { once: true });
-    }
-    input.click();
+    if (platform !== "other") markPicking();
+    openFilePicker(input, {
+      cancel: () => pickEnded(),
+      // Stays until closed: getting the files ready takes minutes, and few people watch the screen meanwhile.
+      empty: () =>
+        toast.warning(t("upload.pickEmpty"), {
+          duration: Infinity,
+          closeButton: true,
+          action: { label: t("upload.pickAgain"), onClick: () => openPicker(input) },
+        }),
+    });
   };
 
   const takeInbox = useEffectEvent(async () => {
