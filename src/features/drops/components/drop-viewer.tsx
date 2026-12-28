@@ -130,7 +130,7 @@ export function DropViewer({
             if (e.key === "ArrowRight") step(1);
           }}
         >
-          <header className="flex items-center gap-2 border-b border-border px-2 py-2 pt-[max(0.5rem,env(safe-area-inset-top))]">
+          <header className="flex items-center gap-2 border-b border-border px-2 py-2 pt-[max(0.5rem,var(--safe-t))]">
             <Button variant="ghost" size="icon" aria-label={t("viewer.close")} onClick={() => onView(null)}>
               <X aria-hidden="true" />
             </Button>

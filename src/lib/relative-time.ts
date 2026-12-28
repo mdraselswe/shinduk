@@ -23,3 +23,10 @@ export function relativeParts(ms: number, now: number): { value: number; unit: I
   }
   return { value: Math.round(diff / size), unit };
 }
+
+/**
+ * The same for something that already happened. The clock on screen ticks every
+ * 30 seconds and Telegram's may run ahead of the phone's, so a fresh event can
+ * seem to lie ahead: that is "now", never "in 10 seconds".
+ */
+export const pastParts = (ms: number, now: number) => relativeParts(Math.min(ms, now), now);

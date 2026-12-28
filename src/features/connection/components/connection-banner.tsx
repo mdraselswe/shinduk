@@ -21,7 +21,7 @@ export function ConnectionBanner() {
     <div
       role="status"
       aria-live="polite"
-      className="pointer-events-none fixed inset-x-0 top-[calc(env(safe-area-inset-top,0px)+4rem)] z-50 flex justify-center px-4"
+      className="pointer-events-none fixed inset-x-0 top-[calc(var(--safe-t)+4rem)] z-50 flex justify-center px-4"
     >
       {status === "online" ? null : (
         <p

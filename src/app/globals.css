@@ -729,6 +729,18 @@ svg.lucide {
   --safe-b: env(safe-area-inset-bottom, 0px);
   --safe-t: env(safe-area-inset-top, 0px);
 }
+/*
+ * In an iPhone browser tab the browser's own bar already covers the clock and
+ * camera, but Chrome still reports their height. Only the installed app needs
+ * the room. (Only iOS knows touch-callout; the Android app keeps its own.)
+ */
+@supports (-webkit-touch-callout: none) {
+  @media (display-mode: browser) {
+    :root {
+      --safe-t: 0px;
+    }
+  }
+}
 @media (width >= 48rem) {
   :root {
     --side-w: 6.25rem;

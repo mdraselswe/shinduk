@@ -2,7 +2,7 @@
 
 import { useSyncExternalStore } from "react";
 import { useFormatter } from "@/i18n/client";
-import { relativeParts } from "@/lib/relative-time";
+import { pastParts } from "@/lib/relative-time";
 
 const listeners = new Set<() => void>();
 let timer: ReturnType<typeof setInterval> | undefined;
@@ -45,7 +45,7 @@ export function useRelativeTime(): (ms: number) => string {
   );
   return (ms: number) => {
     if (!current) return "";
-    const { value, unit } = relativeParts(ms, current);
+    const { value, unit } = pastParts(ms, current);
     return fmt.relative(value, unit);
   };
 }
