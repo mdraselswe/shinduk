@@ -493,6 +493,33 @@ describe("public view links", () => {
     expect((await sendPiece(room, 4, asView())).status).toBe(403);
   });
 
+  it("keeps a link's faces for the owner to write and the link to read, until it is stopped", async () => {
+    const { room, store } = await twoFiles();
+    await addView(room, { files: [FILE_A] });
+    const faces = new Uint8Array(250_000).map((_, i) => i % 251);
+    const put = (headers: Record<string, string>) =>
+      call(room, `/views/${VIEW}/faces`, { method: "PUT", headers, body: faces });
+    expect((await call(room, "/faces", { headers: asView() })).status).toBe(404);
+    expect((await put(asView())).status).toBe(403);
+    expect((await put(asGuest())).status).toBe(404);
+    expect((await put(asOwner)).status).toBe(201);
+    expect(await (await call(room, `/views/${VIEW}`, { headers: asOwner })).json()).toEqual({
+      files: [FILE_A],
+      faces: true,
+    });
+    expect(await (await call(room, "/me", { headers: asView() })).json()).toMatchObject({ faces: true });
+    for (const headers of [asView(), asOwner]) {
+      const res = await call(room, headers === asOwner ? `/views/${VIEW}/faces` : "/faces", { headers });
+      expect(new Uint8Array(await res.arrayBuffer())).toEqual(faces);
+    }
+    // A smaller index leaves no old parts behind.
+    await call(room, `/views/${VIEW}/faces`, { method: "PUT", headers: asOwner, body: faces.slice(0, 10) });
+    expect([...store.data.keys()].filter((k) => k.startsWith("faces:"))).toHaveLength(1);
+    await call(room, `/views/${VIEW}`, { method: "PATCH", headers: asOwner, body: json({ revoke: true }) });
+    expect([...store.data.keys()].filter((k) => k.startsWith("faces:"))).toHaveLength(0);
+    expect((await put(asOwner)).status).toBe(404);
+  });
+
   it("finds a piece's file without reading every file, in an older folder too", async () => {
     const { room, store, piece } = await twoFiles();
     await addView(room);

@@ -16,8 +16,8 @@ import { features, site } from "../src/config/index.ts";
 import { DEFAULT_LOCALE, LOCALES, localeDir, localePath, privatePathVariants } from "../src/config/locale.ts";
 import { pageUrl, ROUTES, SITEMAP_ROUTES } from "../src/config/routes.ts";
 import { SECURITY_HEADERS } from "../src/config/security.ts";
-import { FACE_MODELS } from "../src/features/people/models.ts";
 import { READ_LANGUAGES } from "../src/features/read-text/models.ts";
+import { FACE_MODELS } from "../src/lib/faces/models.ts";
 import { toHexColor } from "./lib/color.ts";
 
 const PUBLIC = path.resolve("public");
@@ -236,7 +236,7 @@ process.stdout.write(
 
 // People (face) models: served from this site, loaded only by people who use the People view.
 // Not precached by the service worker (scripts/service-worker.ts skips models/); the browser caches them.
-if (features.people) {
+if (features.people || features.faceSearch) {
   const HUMAN = path.resolve("node_modules/@vladmandic/human");
   const MODELS = path.join(PUBLIC, "models", "human");
   rmSync(MODELS, { recursive: true, force: true });

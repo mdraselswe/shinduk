@@ -144,6 +144,8 @@ export const featuresSchema = z.object({
   scan: z.boolean(),
   /** Reading the words in scans and pictures, on the device (src/features/read-text). */
   readText: z.boolean(),
+  /** Public links where a guest finds their own photos with a selfie (src/features/face-search, docs/adr/0015). */
+  faceSearch: z.boolean(),
   /** Opening photos, videos and music faster, with less data (docs/performance-guide-2026-12-23.md, step 2). */
   media: z.object({
     /** Photos opened lately stay on the device (never vault files), up to this many MB. */

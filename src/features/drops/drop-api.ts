@@ -42,7 +42,14 @@ export interface RemoteGuest {
 
 export type GuestMe = { owner: false; welcome: string; expiresAt: number; quota: number; used: number };
 
-export type ViewMe = { owner: false; view: true; bundle: string; expiresAt: number };
+export type ViewMe = {
+  owner: false;
+  view: true;
+  bundle: string;
+  expiresAt: number;
+  /** Its guests can find their photos with a selfie. */
+  faces?: boolean;
+};
 
 export class DropError extends Error {
   constructor(
@@ -95,7 +102,27 @@ export function dropApi(dropId: string, auth: DropAuth) {
       method,
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     });
+  /** A link's face index as the relay keeps it (encrypted); null when there is none. */
+  const bytes = async (path: string): Promise<Uint8Array<ArrayBuffer> | null> => {
+    const base = dropRelay();
+    if (!base) throw new DropError("no-relay", 0);
+    const res = await fetch(`${base}${at}${path}`, { headers: headersOf(auth) });
+    if (res.status === 404) return null;
+    if (!res.ok) throw new DropError(`relay-${String(res.status)}`, res.status);
+    return new Uint8Array(await res.arrayBuffer());
+  };
   return {
+    /** Which files a public link shows (none listed: all), for the owner. */
+    viewFiles: (viewId: string) => call<{ files?: string[]; faces: boolean }>(`${at}/views/${viewId}`, auth),
+    faces: (viewId: string) => bytes(`/views/${viewId}/faces`),
+    /** The same, for whoever opened the link. */
+    viewFaces: () => bytes("/faces"),
+    putFaces: (viewId: string, sealed: Uint8Array<ArrayBuffer>) =>
+      call<{ ok: boolean }>(`${at}/views/${viewId}/faces`, auth, {
+        method: "PUT",
+        body: sealed,
+        headers: { "Content-Type": "application/octet-stream" },
+      }),
     me: () => call<GuestMe | { owner: true; name: string; createdAt: number }>(`${at}/me`, auth),
     viewMe: () => call<ViewMe>(`${at}/me`, auth),
     addView: (view: {

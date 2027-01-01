@@ -42,6 +42,8 @@ export interface SendMemory {
   done: Set<File>;
   /** Big files half sent: the same nonce makes the same encrypted pieces again. */
   parts: Map<File, { nonce: Uint8Array<ArrayBuffer>; pieces: RemotePiece[] }>;
+  /** Told of each file that arrived, with its id there. */
+  sent?: (id: string, file: File) => void;
 }
 export const newMemory = (): SendMemory => ({ done: new Set(), parts: new Map() });
 
@@ -170,6 +172,7 @@ export async function sendFiles(
       signal,
     );
     memory.done.add(o.file);
+    memory.sent?.(id, o.file);
     progress.sent += 1;
   };
 

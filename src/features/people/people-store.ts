@@ -19,8 +19,16 @@ import {
   type PersonMark,
 } from "@/features/library";
 import { readStorage, writeStorage } from "@/lib/storage";
-import { addToMean, CLEAR_WIDTH, closest, MAYBE_SAME, mergeMeans, similarity, thresholdFor } from "./match";
-import type { FoundFace } from "./faces.worker";
+import {
+  addToMean,
+  CLEAR_WIDTH,
+  closest,
+  MAYBE_SAME,
+  mergeMeans,
+  similarity,
+  thresholdFor,
+} from "@/lib/faces/match";
+import type { FoundFace } from "@/lib/faces/faces.worker";
 
 /**
  * Faces and their descriptors stay on this device: each device finds faces by
