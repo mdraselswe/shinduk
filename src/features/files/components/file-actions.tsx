@@ -4,11 +4,13 @@ import { useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { formatBytes, libraryDb, useLive, type FileEntry, sourceLabel } from "@/features/library";
+import { TextDialog } from "@/features/read-text";
 import { ShareDialog, type ShareTarget } from "@/features/share";
 import { useFormatter, useT } from "@/i18n/client";
 import { missingOnTelegram, saveFile, saveZip, zipItems } from "../file-io";
 import { forgetMissing, moveToTrash, restoreFromTrash } from "../library-actions";
 import { renameFile } from "../move-files";
+import { pictureBlob } from "../opened";
 import { EarlierVersions } from "./earlier-versions";
 import { displayNameOf, useDisplayName } from "./file-thumb";
 import { RenameDialog } from "./rename-dialog";
@@ -25,12 +27,15 @@ export function useFileActions(): {
   share: (entries: readonly FileEntry[], group?: string) => void;
   info: (entry: FileEntry) => void;
   rename: (entry: FileEntry) => void;
+  /** The words in a picture or a scan. */
+  text: (entry: FileEntry) => void;
   trash: (entries: readonly FileEntry[]) => void;
   dialogs: ReactNode;
 } {
   const t = useT();
   const [shareTarget, setShareTarget] = useState<ShareTarget | null>(null);
   const [infoEntry, setInfoEntry] = useState<FileEntry | null>(null);
+  const [textEntry, setTextEntry] = useState<FileEntry | null>(null);
   const [renamed, setRenamed] = useState<FileEntry | null>(null);
   const [renaming, setRenaming] = useState(false);
 
@@ -118,11 +123,19 @@ export function useFileActions(): {
       setRenamed(entry);
       setRenaming(true);
     },
+    text: setTextEntry,
     trash,
     dialogs: (
       <>
         <ShareDialog target={shareTarget} onClose={() => setShareTarget(null)} />
         <InfoDialog entry={infoEntry} onClose={() => setInfoEntry(null)} download={download} />
+        <TextDialog
+          entry={textEntry}
+          load={(entry) =>
+            pictureBlob(entry, { signal: new AbortController().signal, onProgress: () => undefined })
+          }
+          onClose={() => setTextEntry(null)}
+        />
         {renamed ? (
           <RenameDialog
             open={renaming}

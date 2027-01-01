@@ -2,10 +2,11 @@
 import "fake-indexeddb/auto";
 import { describe, expect, it, vi } from "vitest";
 import { libraryDb, type FileEntry } from "@/features/library";
+import { openInbox } from "@/infrastructure/native";
 import { fullHash, quickFingerprint } from "./hashing";
 import type * as pickedModule from "./picked";
 import { heldFile, numberedPath } from "./picked";
-import { copiesWritten, isMediaFile, keepCopies, queuePicked } from "./sources";
+import { copiesWritten, inboxInQueue, isMediaFile, keepCopies, queueInbox, queuePicked } from "./sources";
 
 vi.mock("@/infrastructure/telegram", () => ({
   telegram: () => ({}),
@@ -216,5 +217,75 @@ describe("isMediaFile", () => {
       expect(isMediaFile(name)).toBe(true);
     for (const name of ["report.pdf", "setup.exe", "notes.txt", "song.mp3", "archive.zip", "noext"])
       expect(isMediaFile(name)).toBe(false);
+  });
+});
+
+describe("files from the Android app's inbox", () => {
+  const BODY = new TextEncoder().encode("a scanned page");
+  /** The phone's end, as Bridge.kt answers. */
+  function android() {
+    const dropped: string[] = [];
+    const port = {
+      onmessage: null as ((event: { data: string | ArrayBuffer }) => void) | null,
+      postMessage(message: string) {
+        const { id, call, args } = JSON.parse(message) as {
+          id: number;
+          call: string;
+          args: { docs: string[]; start: number; length: number };
+        };
+        if (call === "dropInbox") dropped.push(...args.docs);
+        let data: string | ArrayBuffer = JSON.stringify({
+          id,
+          result: call === "hello" ? { version: 6 } : null,
+        });
+        if (call === "read") {
+          const bytes = BODY.slice(args.start, args.start + args.length);
+          const out = new Uint8Array(4 + bytes.length);
+          new DataView(out.buffer).setInt32(0, id);
+          out.set(bytes, 4);
+          data = out.buffer;
+        }
+        queueMicrotask(() => port.onmessage?.({ data }));
+      },
+    };
+    vi.stubGlobal("window", { shindukAndroid: port });
+    return dropped;
+  }
+  const scan = (doc: string, name: string) =>
+    openInbox({ doc, name, type: "application/pdf", size: BODY.length, modified: 1 });
+
+  it("waits by its place there, with the words read in it, and lets go of a second copy", async () => {
+    const dropped = android();
+    try {
+      const db = await phone();
+      const first = await queueInbox(
+        "phone",
+        [{ folder: "Scans", files: [scan("scan-1-pdf", "Deed.pdf")] }],
+        {
+          text: () => "deed of land",
+        },
+      );
+      expect(first.queued).toBe(1);
+      const [item] = await db.queue.toArray();
+      expect(item).toMatchObject({
+        path: "Scans/Deed.pdf",
+        text: "deed of land",
+        inbox: { doc: "scan-1-pdf", name: "Deed.pdf" },
+      });
+      expect(item?.blob).toBeUndefined();
+      expect(await inboxInQueue()).toEqual(new Set(["scan-1-pdf"]));
+      expect(dropped).toEqual([]);
+
+      // The same thing shared once more, while the first still waits.
+      const second = await queueInbox("phone", [
+        { folder: "Scans", files: [scan("share-2-000", "Deed.pdf")] },
+      ]);
+      // Counted as waiting, but it is the same row.
+      expect(second.queued).toBe(1);
+      expect(await db.queue.count()).toBe(1);
+      expect(dropped).toEqual(["share-2-000"]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

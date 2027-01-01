@@ -7,6 +7,8 @@ const features: FeaturesConfig = {
   installPrompt: { enabled: true, delaySeconds: 25, snoozeDays: 14 },
   offlineBanner: true,
   people: true,
+  scan: true,
+  readText: true,
   media: {
     keepOpened: { enabled: true, phoneMB: 200, desktopMB: 500 },
     lightCopy: { enabled: true, px: 1280, fromMB: 1 },

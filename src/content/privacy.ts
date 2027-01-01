@@ -40,6 +40,14 @@ export const privacyContent: Record<string, PrivacyContent> = {
         ],
       },
       {
+        title: "স্ক্যান আর লেখা পড়া",
+        points: [
+          "অ্যান্ড্রয়েড অ্যাপে কাগজ স্ক্যান হয় গুগলের স্ক্যানার (ML Kit) দিয়ে। পাতার সব কাজ আপনার ফোনেই হয়, পাতাগুলো ফোনেই থাকে।",
+          "ওই স্ক্যানার থেকে গুগল কিছু কারিগরি তথ্য পায়: ফোনের মডেল, অ্যাপের নাম ও ভার্সন, এই ইনস্টলের একটা আইডি, স্ক্যানার কেমন চলল আর তার এরর। স্ক্যানার ব্যবহার না করলে কিছুই যায় না।",
+          "স্ক্যান ও ছবির লেখা পড়া হয় আপনার নিজের ডিভাইসে, শুধু আপনি চাইলে। লেখাটা ফাইলের তালিকার সঙ্গে আপনার নিজের গ্রুপে সেভ হয়, যাতে অন্য ডিভাইসেও খোঁজা যায়। ভল্টের ফাইলের লেখা পড়া বা রাখা হয় না।",
+        ],
+      },
+      {
         title: "শেয়ার লিংক",
         points: [
           "লিংক বানালে ফাইলটি আপনার ব্রাউজারে নতুন একটা চাবি দিয়ে এনক্রিপ্ট হয়। চাবি থাকে লিংকের # এর পরের অংশে, যা কোনো সার্ভারে যায় না।",
@@ -64,7 +72,7 @@ export const privacyContent: Record<string, PrivacyContent> = {
       {
         title: "যা আমরা করি না",
         points: [
-          "কোনো বিজ্ঞাপন, অ্যানালিটিক্স বা থার্ড-পার্টি স্ক্রিপ্ট নেই।",
+          "কোনো বিজ্ঞাপন, আমাদের কোনো অ্যানালিটিক্স বা থার্ড-পার্টি স্ক্রিপ্ট নেই।",
           "আপনার পিসি বা ফোন থেকে নিজে থেকে কিছু মুছি না। জায়গা খালি করার আগে সবসময় জিজ্ঞেস করি।",
           "শিন্দুক টেলিগ্রামের অফিশিয়াল অ্যাপ নয়, এবং টেলিগ্রামের সাথে যুক্তও নয়। এটা টেলিগ্রামের পাবলিক API ব্যবহার করে।",
         ],
@@ -107,6 +115,14 @@ export const privacyContent: Record<string, PrivacyContent> = {
         ],
       },
       {
+        title: "Scanning and reading text",
+        points: [
+          "In the Android app, papers are scanned with Google's scanner (ML Kit). The pages are worked on and stay on your phone.",
+          "Google receives technical data from that scanner: the phone's model, the app's name and version, an id for this installation, how well it ran and its errors. This happens only if you use the scanner.",
+          "Text in scans and pictures is read on your own device, only when you ask for it. It is saved with the file list in your own group, so search finds it on your other devices. Nothing is read or kept for vault files.",
+        ],
+      },
+      {
         title: "Share links",
         points: [
           "When you make a link, the file is encrypted in your browser with a new key. The key is in the part of the link after #, which browsers never send to any server.",
@@ -131,7 +147,7 @@ export const privacyContent: Record<string, PrivacyContent> = {
       {
         title: "What we don't do",
         points: [
-          "No ads, no analytics, no third-party scripts.",
+          "No ads, no analytics of our own, no third-party scripts.",
           "Nothing is ever deleted from your PC or phone on its own. Freeing up space always asks first.",
           "Shinduk is not an official Telegram app and is not affiliated with Telegram. It uses Telegram's public API.",
         ],

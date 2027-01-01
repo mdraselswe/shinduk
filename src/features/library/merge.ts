@@ -40,9 +40,15 @@ export function newerFileChanges(local: FileEntry, remote: FileEntry): Partial<F
   const newer = CHANGE_GROUPS.filter((g) => there[g] > here[g]);
   // Its light copy was sent after the file itself.
   const light = !local.light && !local.vault && remote.light ? { light: remote.light } : null;
-  if (!newer.length) return light;
+  // The words in it were read there, or read again.
+  const text =
+    !local.vault && (remote.textAt ?? 0) > (local.textAt ?? 0)
+      ? { text: remote.text ?? "", textAt: remote.textAt ?? 0 }
+      : null;
+  const more = light || text ? { ...light, ...text } : null;
+  if (!newer.length) return more;
   const times = { ...here };
-  let patch: Partial<FileEntry> = { ...light };
+  let patch: Partial<FileEntry> = { ...more };
   for (const g of newer) {
     times[g] = there[g];
     patch = { ...patch, ...GROUP_FIELDS[g](remote) };

@@ -44,6 +44,8 @@ A WebView around the live site, in Kotlin. It is installed by hand from the down
 | `Storage.kt`      | The whole phone: All files access, the usual folders, ticked folders read by place    |
 | `Finger.kt`       | The phone's finger or face window, for the app lock                                   |
 | `Saves.kt`        | Saving to Downloads/Shinduk and sharing                                               |
+| `Inbox.kt`        | Files other apps shared, and scans, until they are sent (docs/adr/0016)               |
+| `Scanner.kt`      | Google's document scanner: is it there, its window, its pages                         |
 | `Schedule.kt`     | When to look: new photos, every so often, after a restart, when the internet is back  |
 | `Look.kt`         | Has anything in the folders changed? If not, the page stays closed                    |
 | `Workers.kt`      | The background work itself, with its notification                                     |

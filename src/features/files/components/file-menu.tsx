@@ -1,9 +1,10 @@
 "use client";
 
-import { CircleCheck, Download, Info, Pencil, Share2, Star, Trash2 } from "lucide-react";
+import { CircleCheck, Download, Info, Pencil, ScanText, Share2, Star, Trash2 } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { ActionMenu, type Action, type MenuAnchor } from "@/components/ui/action-menu";
-import { formatBytes, type FileEntry } from "@/features/library";
+import { features } from "@/config";
+import { formatBytes, previewMode, type FileEntry } from "@/features/library";
 import { useFormatter, useT } from "@/i18n/client";
 import { setFavorite } from "../library-actions";
 import { useSelectionTools } from "../selection-tools";
@@ -22,6 +23,10 @@ const starOf = (actions: FileActions) =>
       entries.map((f) => f.id),
       on,
     ));
+
+/** Words were read in it already, or it is a picture they can be read in. Nothing readable is kept of vault files. */
+const hasWords = (entry: FileEntry) =>
+  !entry.vault && (Boolean(entry.text) || ["image", "heic"].includes(previewMode(entry.name, entry.mime)));
 
 /** The usual actions for one file, in menu order. */
 export function useEntryActions(actions: FileActions): (entry: FileEntry) => Action[] {
@@ -51,6 +56,9 @@ export function useEntryActions(actions: FileActions): (entry: FileEntry) => Act
             onSelect: () => actions.rename(entry),
           },
         ]),
+    ...(features.readText && hasWords(entry)
+      ? [{ key: "text", label: t("text.action"), icon: ScanText, onSelect: () => actions.text(entry) }]
+      : []),
     { key: "info", label: t("files.info"), icon: Info, onSelect: () => actions.info(entry) },
     {
       key: "trash",

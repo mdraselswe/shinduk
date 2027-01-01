@@ -6,4 +6,5 @@ savePrefix: ""
 minimumReleaseAge: 4320
 allowBuilds:
   sharp: false
+  tesseract.js: false
   unrs-resolver: false

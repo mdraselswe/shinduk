@@ -36,7 +36,7 @@ import {
   UploadExpiredError,
   type UploadCheckpoint,
 } from "@/infrastructure/telegram";
-import { AndroidFile, inMemory } from "@/infrastructure/native";
+import { AndroidFile, dropInbox, inMemory, openInbox } from "@/infrastructure/native";
 import { encryptBlob, encryptedSize } from "@/lib/crypto";
 import { bytesHash, quickFingerprint, readBytes, runningHash, type RunningHash } from "./hashing";
 import { followOnDisk, movedOnDisk } from "./disk-moves";
@@ -45,7 +45,7 @@ import { readMediaInfo } from "./media-info";
 import { nextQueued } from "./next-item";
 import { dropPieces } from "./pieces";
 import { maxPartSize, partFileName, planParts, SAFE_PIECE, type PartPlan } from "./parts";
-import { heldFile, numberedPath, releaseFile } from "./picked";
+import { heldFile, holdFile, numberedPath, releaseFile } from "./picked";
 import {
   battery,
   connectionType,
@@ -167,6 +167,14 @@ async function partBody(
   const cut = file.slice(part.start, part.end);
   const slice = vaultKey || cut.size <= RESUMABLE_FROM ? await inMemory(cut) : cut;
   return vaultKey ? encryptBlob(slice, vaultKey) : slice;
+}
+
+/** A file shared with the Android app or scanned there, opened again after a restart. */
+function fromInbox(item: QueueItem): File | null {
+  if (!item.inbox) return null;
+  const file = openInbox(item.inbox);
+  holdFile(item.id, file);
+  return file;
 }
 
 /**
@@ -317,6 +325,7 @@ class UploadEngine {
     const item = await libraryDb().queue.get(id);
     await libraryDb().queue.delete(id);
     releaseFile(id);
+    if (item?.inbox) void dropInbox([item.inbox.doc]).catch(() => undefined);
     dropPieces(item?.resume);
   }
 
@@ -356,6 +365,7 @@ class UploadEngine {
       releaseFile(item.id);
       dropPieces(item.resume);
     }
+    void dropInbox(items.flatMap((item) => (item.inbox ? [item.inbox.doc] : []))).catch(() => undefined);
     this.blocked.clear();
   }
 
@@ -596,6 +606,7 @@ class UploadEngine {
       const file =
         heldFile(item.id) ??
         item.blob ??
+        fromInbox(item) ??
         (source.kind === "folder" ? await fileFromSource(item.sourceId, item.path) : null);
       // A big phone pick lives in memory only: after the app closed it must be picked again.
       if (!file && source.kind === "folder" && (await folderPermission(item.sourceId)) !== "granted")
@@ -782,6 +793,7 @@ class UploadEngine {
           uploadedAt: now,
           favorite: false,
           trashedAt: null,
+          ...(item.text ? { text: item.text, textAt: now } : {}),
         });
         if (samePath) await newVersion(samePath, id, now);
         await db.queue.update(item.id, {
@@ -940,6 +952,7 @@ class UploadEngine {
         ...(info.duration ? { duration: info.duration } : {}),
         // Vault files keep nothing readable, not even a colour.
         ...(info.tint && !vault ? { tint: info.tint } : {}),
+        ...(item.text && !vault ? { text: item.text, textAt: Date.now() } : {}),
       };
       // Those first whose messages carry this id: the file at this very place, if it was lost.
       const twins = (await lostTwins(entry.hash ?? "")).sort(

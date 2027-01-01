@@ -2,7 +2,6 @@
 
 import {
   Check,
-  ChevronRight,
   FileUp,
   FolderPlus,
   FolderUp,
@@ -15,16 +14,24 @@ import {
   Play,
   RotateCcw,
   X,
-  type LucideIcon,
   Trash2,
 } from "lucide-react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useEffect, useEffectEvent, useRef, useState, type ChangeEvent, type DragEvent } from "react";
+import {
+  useEffect,
+  useEffectEvent,
+  useRef,
+  useState,
+  type ChangeEvent,
+  type DragEvent,
+  type ReactNode,
+} from "react";
 import { toast } from "sonner";
 import { ConfirmDialog, useConfirm } from "@/components/app/confirm-dialog";
 import { ProgressRing } from "@/components/app/progress-ring";
-import { IconTile, toneAt, type Tone } from "@/components/app/icon-tile";
+import { toneAt } from "@/components/app/icon-tile";
 import { ListGroup } from "@/components/app/list-group";
+import { PickRow } from "@/components/app/pick-row";
 import { Screen } from "@/components/app/screen";
 import { Button } from "@/components/ui/button";
 import { site } from "@/config";
@@ -88,7 +95,8 @@ async function queueDevice(
   return result;
 }
 
-export function UploadScreen() {
+/** `scan`: the "Scan paper" row (src/features/scan), passed in by the page. */
+export function UploadScreen({ scan }: { scan?: ReactNode }) {
   const t = useT();
   const params = useSearchParams();
   const router = useRouter();
@@ -310,6 +318,7 @@ export function UploadScreen() {
             note={folderApi ? t("upload.drop") : platform === "other" ? t("upload.noFolderApi") : undefined}
             className="max-lg:order-2"
           >
+            {scan}
             {folderApi ? (
               <>
                 {canWholePhone ? (
@@ -433,40 +442,6 @@ export function UploadScreen() {
       <TakeoutDialog open={takeout} onOpenChange={setTakeout} />
       <PhoneBackupDialog open={wholePhone} onOpenChange={setWholePhone} />
     </Screen>
-  );
-}
-
-function PickRow({
-  icon,
-  tone,
-  title,
-  sub,
-  onClick,
-}: {
-  icon: LucideIcon;
-  tone: Tone;
-  title: string;
-  sub?: string;
-  onClick: () => void;
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      className="group/pick flex min-h-18 w-full items-center gap-3.5 px-4 py-3 text-left transition-colors duration-(--motion-fast) outline-none hover:bg-muted/60 focus-visible:bg-muted active:bg-muted md:px-5"
-    >
-      <IconTile icon={icon} tone={tone} className="size-11" />
-      <span className="grid min-w-0 flex-1 gap-0.5">
-        <span className="text-[0.9375rem] font-semibold md:text-sm">{title}</span>
-        {sub ? (
-          <span className="text-[0.8125rem] text-pretty text-muted-foreground md:text-xs">{sub}</span>
-        ) : null}
-      </span>
-      <ChevronRight
-        aria-hidden="true"
-        className="size-4.5 shrink-0 text-muted-foreground transition-[translate] duration-(--motion-base) group-hover/pick:translate-x-0.5"
-      />
-    </button>
   );
 }
 

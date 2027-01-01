@@ -80,6 +80,15 @@ describe("newerFileChanges", () => {
     expect(patch).toMatchObject({ favorite: true, changed: { star: 9, date: 5 } });
     expect(patch).not.toHaveProperty("date");
   });
+
+  it("takes the words read in it later, and nothing for a vault file", () => {
+    const read = file("a", { text: "Rent 500", textAt: 7 });
+    expect(newerFileChanges(file("a"), read)).toEqual({ text: "Rent 500", textAt: 7 });
+    expect(newerFileChanges(file("a", { text: "Rent", textAt: 8 }), read)).toBeNull();
+    expect(newerFileChanges(file("a", { vault: true }), { ...read, vault: true })).toBeNull();
+    const moved = file("a", { ...read, path: "Trip/a.jpg", changedAt: 6 });
+    expect(newerFileChanges(file("a"), moved)).toMatchObject({ path: "Trip/a.jpg", text: "Rent 500" });
+  });
 });
 
 describe("planAlbumMerge", () => {
@@ -124,6 +133,12 @@ describe("planAlbumMerge", () => {
 });
 
 describe("mergeSnapshot with moves and albums", () => {
+  it("takes the words another device read in a file", async () => {
+    await libraryDb().files.put(file("a"));
+    await mergeSnapshot(backup({ files: [file("a", { text: "Rent 500", textAt: 7 })] }));
+    expect((await libraryDb().files.get("a"))?.text).toBe("Rent 500");
+  });
+
   it("shows another device's newer move, never adding or losing a file", async () => {
     const db = libraryDb();
     await db.files.bulkPut([file("a", { changedAt: 1 }), file("b", { path: "Keep/b.jpg", changedAt: 50 })]);

@@ -35,6 +35,7 @@ import {
   libraryDb,
   listFolder,
   matchesWords,
+  searchable,
   searchWords,
   useFileList,
   useLive,
@@ -210,7 +211,7 @@ export function FilesScreen() {
         (!source || (f.sourceId === source.id && f.path.startsWith(prefix))) &&
         (show === "all" || (show === "favorites" ? f.favorite : f.kind === show)) &&
         (!filtering || matchesFilters(f, filters, now)) &&
-        matchesWords(f.path, words),
+        matchesWords(searchable(f), words),
     );
   } else if (source) {
     const listing = listFolder(

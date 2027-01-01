@@ -79,6 +79,14 @@ interface Calls {
   phoneFolders: [Record<string, never>, { key: string; tree: string; doc: string; name: string }[]];
   /** Since version 4. Remembers a ticked folder, also after a restart. */
   keepPhoneFolder: [{ tree: string }, AndroidPlace & { name: string }];
+  /** Since version 6. Files other apps shared, and scans, that wait to be sent (inbox.ts). */
+  inbox: [Record<string, never>, AndroidEntry[]];
+  /** Since version 6. Lets go of them. */
+  dropInbox: [{ docs: string[] }, null];
+  /** Since version 6. Is there a document scanner on this phone? */
+  canScan: [Record<string, never>, boolean];
+  /** Since version 6. Opens it; true once a scan is in the inbox. */
+  scan: [Record<string, never>, boolean];
   /** `change`: to put files in, not to back up; the right to it isn't kept. */
   pickFolder: [{ change: boolean }, (AndroidPlace & { name: string }) | null];
   /** Asks the person whether files in a folder may be changed for now. */
@@ -105,8 +113,9 @@ interface Calls {
 /**
  * `sync`: look through the folders now and say `synced`. `changed`: files on the
  * phone changed. `away`, `back`: the app left the screen, or is on it again.
+ * `inbox`: another app shared files, or a scan is ready.
  */
-export type AndroidEvent = "sync" | "changed" | "away" | "back";
+export type AndroidEvent = "sync" | "changed" | "away" | "back" | "inbox";
 
 /** Four bytes in front of file bytes say which call they belong to. */
 const ID_BYTES = 4;

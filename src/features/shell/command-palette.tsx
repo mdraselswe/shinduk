@@ -14,6 +14,7 @@ import {
   formatBytes,
   libraryDb,
   matchesWords,
+  searchable,
   searchText,
   searchWords,
   useLive,
@@ -44,7 +45,7 @@ async function findFiles(words: readonly string[]): Promise<FileEntry[]> {
   return libraryDb()
     .files.orderBy("date")
     .reverse()
-    .filter((f) => !f.trashedAt && !f.vault && matchesWords(f.path, words))
+    .filter((f) => !f.trashedAt && !f.vault && matchesWords(searchable(f), words))
     .limit(MAX_FILES)
     .toArray();
 }

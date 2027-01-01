@@ -18,7 +18,7 @@ export { UploadScreen } from "./components/upload-screen";
 export { BackupStatus, BackupStatusSkeleton, type BackupHealth } from "./components/backup-status";
 export { BackupPrefs } from "./components/backup-prefs";
 export { onPausedElsewhere, useUploadPrefs } from "./upload-prefs";
-export { takeSharedFiles } from "./inbox";
+export { monthFolder, takeSharedFiles } from "./inbox";
 export { takeLostPick } from "./pick-guard";
 export { filesStillHere, sendAgain } from "./send-again";
 export { runningHash } from "./hashing";

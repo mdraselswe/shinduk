@@ -1,3 +1,4 @@
+import type { InboxFile } from "@/infrastructure/native";
 import type { UploadCheckpoint } from "@/infrastructure/telegram";
 import type { FileKind } from "./kinds";
 
@@ -61,6 +62,9 @@ export interface FileEntry {
   duration?: number;
   /** Average colour of a photo or video frame ("#rrggbb"), shown while the thumbnail loads. */
   tint?: string;
+  /** The words in it, read on a device of this person (src/features/read-text). Never on a vault file. */
+  text?: string;
+  textAt?: number;
   /** Where its light copy is (light-copies.ts). Never on a vault file. */
   light?: LightPlace;
 }
@@ -164,6 +168,10 @@ export interface QueueItem {
   updatedAt: number;
   /** Files picked on a phone have no folder handle; small picks keep the File itself (IndexedDB stores Blobs). */
   blob?: File;
+  /** Shared with the Android app or scanned there: where the app keeps it until it is sent. */
+  inbox?: InboxFile | undefined;
+  /** The words in it, read before it was sent. */
+  text?: string;
   /** Quick fingerprint of a picked file, to match it when the same file is picked again. */
   quick?: string;
   /** When set, this upload replaces a changed file. */

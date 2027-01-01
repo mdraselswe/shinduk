@@ -654,7 +654,9 @@ async function takeNewerChanges(
   deleted: ReadonlySet<string>,
 ): Promise<number> {
   const db = libraryDb();
-  const candidates = incoming.filter((f) => (f.changedAt || f.light) && have.has(f.id) && !deleted.has(f.id));
+  const candidates = incoming.filter(
+    (f) => (f.changedAt || f.light || f.textAt) && have.has(f.id) && !deleted.has(f.id),
+  );
   if (!candidates.length) return 0;
   const locals = await db.files.bulkGet(candidates.map((f) => f.id));
   let changed = 0;

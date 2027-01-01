@@ -13,7 +13,7 @@ import {
 import type { Collection, InsertType } from "dexie";
 import { compileExcludes, DEFAULT_EXCLUDES } from "./exclude";
 import { quickFingerprint } from "./hashing";
-import { forgetFolder, reviveFolder } from "@/infrastructure/native";
+import { dropInbox, forgetFolder, inboxOf, reviveFolder } from "@/infrastructure/native";
 import { mapLimit, yieldToMain } from "@/lib/concurrency";
 import { hashOffThread } from "./media-worker-client";
 import { heldFile, holdFile, KEEP_COPY_LIMIT } from "./picked";
@@ -690,7 +690,11 @@ export interface PickResult {
 export async function queuePicked(
   sourceId: string,
   groups: readonly { folder: string; files: readonly File[] }[],
-  options: { onProgress?: (checked: number, total: number) => void } = {},
+  options: {
+    onProgress?: (checked: number, total: number) => void;
+    /** The words in a file, when they were read already. */
+    text?: (file: File) => string | undefined;
+  } = {},
 ): Promise<PickResult> {
   const db = libraryDb();
   const source = await db.sources.get(sourceId);
@@ -778,7 +782,7 @@ export async function queuePicked(
     const pending = waiting.get(quick);
     if (pending) {
       // Picked again after the app closed: give the waiting item its file back.
-      holdFile(pending.id, file);
+      if (!pending.inbox) holdFile(pending.id, file);
       if (pending.state === "failed") {
         await db.queue.update(pending.id, { state: "queued", attempts: 0, error: null, updatedAt: now });
       }
@@ -797,11 +801,14 @@ export async function queuePicked(
         size: file.size,
         lastModified: file.lastModified || now,
         quick,
+        inbox: inboxOf(file) ?? undefined,
         updatedAt: now,
       });
       result.queued += 1;
       continue;
     }
+    const inbox = inboxOf(file);
+    const text = options.text?.(file);
     const relative = (file as File & { webkitRelativePath?: string }).webkitRelativePath || file.name;
     const id = crypto.randomUUID();
     // Read from the picked file while the app stays open; the stored copy is for after a restart.
@@ -820,6 +827,8 @@ export async function queuePicked(
       createdAt: now,
       updatedAt: now,
       quick,
+      ...(inbox ? { inbox } : {}),
+      ...(text ? { text } : {}),
     });
   }
   for (let i = 0; i < items.length; i += 200) {
@@ -841,7 +850,11 @@ export function copiesWritten(): Promise<void> {
   return copying;
 }
 
-const heldOrNot = (id: string) => heldFile(id) ?? null;
+/** A file in the Android app's inbox has its copy there already, and has no bytes of its own to store. */
+const heldOrNot = (id: string) => {
+  const file = heldFile(id);
+  return file && !inboxOf(file) ? file : null;
+};
 
 /**
  * Keeps a copy of each small pick in browser storage, so it can still be
@@ -878,6 +891,30 @@ export async function queuePickedFiles(
   folder = "",
 ): Promise<number> {
   return (await queuePicked(sourceId, [{ folder, files: [...files] }])).queued;
+}
+
+/**
+ * Puts files from the Android app's inbox in the queue, which reads them from
+ * there until they are sent. Those it doesn't want (backed up already) go.
+ */
+export async function queueInbox(
+  sourceId: string,
+  groups: readonly { folder: string; files: readonly File[] }[],
+  options: Parameters<typeof queuePicked>[2] = {},
+): Promise<PickResult> {
+  const result = await queuePicked(sourceId, groups, options);
+  const wanted = await inboxInQueue();
+  const docs = groups.flatMap(({ files }) => files.flatMap((file) => inboxOf(file)?.doc ?? []));
+  await dropInbox(docs.filter((doc) => !wanted.has(doc)));
+  return result;
+}
+
+/** Inbox files the queue has, those just sent too: their copy is on its way out. */
+export async function inboxInQueue(): Promise<Set<string>> {
+  const waiting = await libraryDb()
+    .queue.filter((q) => q.inbox !== undefined)
+    .toArray();
+  return new Set(waiting.flatMap((q) => q.inbox?.doc ?? []));
 }
 
 /**

@@ -6,6 +6,8 @@
  * left off: the uploaded ones are skipped by fingerprint.
  */
 
+import { dropInbox, inboxOf } from "@/infrastructure/native";
+
 /** Picks up to this size are kept in browser storage until uploaded. */
 export const KEEP_COPY_LIMIT = 300 * 1024 * 1024;
 
@@ -19,7 +21,11 @@ export function heldFile(id: string): File | undefined {
   return held.get(id);
 }
 
+/** Nobody needs the file any more. The Android app's own copy of a shared or scanned one goes too. */
 export function releaseFile(id: string): void {
+  const file = held.get(id);
+  const kept = file && inboxOf(file);
+  if (kept) void dropInbox([kept.doc]).catch(() => undefined);
   held.delete(id);
 }
 

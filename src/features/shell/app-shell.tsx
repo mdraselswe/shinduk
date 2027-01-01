@@ -3,6 +3,7 @@
 import { useEffect, useEffectEvent, type ReactNode } from "react";
 import { toast } from "sonner";
 import { LockScreen, startAppLock, useAppLock } from "@/features/app-lock";
+import { InboxHost } from "@/features/scan";
 import { AppGate, startBackground, startQueueWatch, startSession, useSession } from "@/features/session";
 import { takeLostPick } from "@/features/uploader";
 import { useRootFlag } from "@/hooks/use-root-flag";
@@ -64,7 +65,8 @@ export function AppShell({ children }: { children: ReactNode }) {
       <TabBar />
       <ShellStatus />
       <CommandPalette />
-      {lock.status === "locked" ? <LockScreen /> : null}
+      {/* Its dialog would lie above the lock. */}
+      {lock.status === "locked" ? <LockScreen /> : <InboxHost />}
     </div>
   );
 }

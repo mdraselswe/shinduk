@@ -20,3 +20,7 @@ export function matchesWords(text: string, words: readonly string[]): boolean {
   const ready = searchText(text);
   return words.every((word) => ready.includes(word));
 }
+
+/** What search looks through for a file: its folder and name, and the words read in it. */
+export const searchable = (file: { path: string; text?: string }): string =>
+  file.text ? `${file.path}\n${file.text}` : file.path;

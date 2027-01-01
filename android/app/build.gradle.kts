@@ -18,8 +18,8 @@ android {
         minSdk = 29
         targetSdk = 36
         // Raise both with every release; `site.apps.androidVersion` in the web app announces it.
-        versionCode = 5
-        versionName = "0.5.0"
+        versionCode = 6
+        versionName = "0.6.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("String", "SITE", "\"$liveSite\"")
         manifestPlaceholders["cleartext"] = "false"

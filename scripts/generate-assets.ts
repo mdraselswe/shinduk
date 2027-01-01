@@ -9,7 +9,7 @@
  *
  * Run with Node's built-in TypeScript support: `node scripts/generate-assets.ts`.
  */
-import { copyFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import sharp from "sharp";
 import { features, site } from "../src/config/index.ts";
@@ -17,6 +17,7 @@ import { DEFAULT_LOCALE, LOCALES, localeDir, localePath, privatePathVariants } f
 import { pageUrl, ROUTES, SITEMAP_ROUTES } from "../src/config/routes.ts";
 import { SECURITY_HEADERS } from "../src/config/security.ts";
 import { FACE_MODELS } from "../src/features/people/models.ts";
+import { READ_LANGUAGES } from "../src/features/read-text/models.ts";
 import { toHexColor } from "./lib/color.ts";
 
 const PUBLIC = path.resolve("public");
@@ -247,5 +248,25 @@ if (features.people) {
     if (!model.includes(`"${name}.bin"`)) throw new Error(`generate-assets: ${name}.json names no .bin file`);
     writeFileSync(path.join(MODELS, `${name}.json`), model.replace(`"${name}.bin"`, `"${name}.weights"`));
     copyFileSync(path.join(HUMAN, "models", `${name}.bin`), path.join(MODELS, `${name}.weights`));
+  }
+}
+
+// Reading text (Tesseract): its worker, its engine for each kind of processor, and its languages. Loaded only when used.
+if (features.readText) {
+  const OCR = path.join(PUBLIC, "models", "ocr");
+  const from = (...parts: string[]) => path.resolve("node_modules", ...parts);
+  // The engine is Tesseract's own dependency, so it lies next to it in pnpm's store.
+  const engine = path.join(realpathSync(from("tesseract.js")), "..", "tesseract.js-core");
+  rmSync(OCR, { recursive: true, force: true });
+  mkdirSync(OCR, { recursive: true });
+  copyFileSync(from("tesseract.js", "dist", "worker.min.js"), path.join(OCR, "worker.min.js"));
+  for (const kind of ["", "-simd", "-relaxedsimd"]) {
+    const name = `tesseract-core${kind}-lstm.wasm.js`;
+    copyFileSync(path.join(engine, name), path.join(OCR, name));
+  }
+  // Without ".gz": download managers (IDM) would take them over. The engine sees for itself that they are packed.
+  for (const language of READ_LANGUAGES) {
+    const packed = from("@tesseract.js-data", language, "4.0.0_best_int", `${language}.traineddata.gz`);
+    copyFileSync(packed, path.join(OCR, `${language}.traineddata`));
   }
 }

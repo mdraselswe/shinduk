@@ -22,7 +22,7 @@ No server stores your files or your Telegram session. The only server part is a 
 
 ## Stack
 
-Built from **next-starter**: Next.js 16 (static export) · React 19 · TypeScript 6 strict · Tailwind CSS 4 · shadcn/ui on Base UI · zod 4 · Vitest · Playwright + axe. Telegram: [mtcute](https://mtcute.dev) in the browser. Local data: Dexie (IndexedDB). Decisions: [docs/adr/0007](docs/adr/0007-browser-only-telegram-client.md), [0008](docs/adr/0008-library-layout-and-relay.md), [0009](docs/adr/0009-people-on-device.md). Faces: [Human](https://github.com/vladmandic/human) (MIT), on the device.
+Built from **next-starter**: Next.js 16 (static export) · React 19 · TypeScript 6 strict · Tailwind CSS 4 · shadcn/ui on Base UI · zod 4 · Vitest · Playwright + axe. Telegram: [mtcute](https://mtcute.dev) in the browser. Local data: Dexie (IndexedDB). Decisions: [docs/adr/0007](docs/adr/0007-browser-only-telegram-client.md), [0008](docs/adr/0008-library-layout-and-relay.md), [0009](docs/adr/0009-people-on-device.md). Faces: [Human](https://github.com/vladmandic/human) (MIT), on the device. Text in scans: [Tesseract](https://github.com/naptha/tesseract.js) (Apache-2.0), on the device ([0016](docs/adr/0016-scanning-and-reading-text.md)).
 
 ## Run it
 

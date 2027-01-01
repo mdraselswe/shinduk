@@ -132,7 +132,10 @@ def close_app():
 
 def explain():
     """What the app logged, and what Android is waiting for before it runs the app's work."""
-    print(adb("logcat", "-d", "-s", "Shinduk:*", "AndroidRuntime:E", check=False)[-3000:])
+    log = adb("logcat", "-d", "-s", "Shinduk:*", "AndroidRuntime:E", check=False)
+    # What went wrong, without the long way there.
+    print("\n".join([line for line in log.splitlines() if "\tat " not in line][-60:]))
+    print(log[-3000:])
     jobs = shell(f"dumpsys jobscheduler {PACKAGE}", check=False)
     blocks = re.findall(r"^  JOB .*\n(?:    .*\n)*", jobs, re.M)
     ours = [b for b in blocks if PACKAGE in b]
@@ -416,7 +419,12 @@ def share_from_another_app(uris, kind="*/*"):
     """As another app's share sheet does; adb stands in for that app."""
     many = len(uris) > 1
     action = "android.intent.action.SEND_MULTIPLE" if many else "android.intent.action.SEND"
-    extra = f"--eua android.intent.extra.STREAM {','.join(uris)}" if many else f"--eu android.intent.extra.STREAM {uris[0]}"
+    # Android hands on the right to read what an app shares; for adb it does so only with an intent's own data.
+    extra = (
+        f"--eua android.intent.extra.STREAM {','.join(uris)}"
+        if many
+        else f"-d {uris[0]} --eu android.intent.extra.STREAM {uris[0]}"
+    )
     print("   ", shell(
         f"am start -W -a {action} -t '{kind}' {extra} --grant-read-uri-permission"
         f" -n {PACKAGE}/com.shojashapta.shinduk.MainActivity"
@@ -440,7 +448,8 @@ def share():
     done = wait_for(lambda: noted("inbox", since, count=1), 30, "the inbox to be emptied")[0]
     assert done["left"] == 0 and done["outside"] == "NotAllowedError", done
 
-    # Open already, two at once.
+    # Open already, two at once. adb can't hand on the right to read both, so the app may read all files here.
+    shell(f"appops set --uid {PACKAGE} MANAGE_EXTERNAL_STORAGE allow")
     one, two = put("one.bin", 300_000, into="/sdcard/Download"), put("two.bin", 400_000, into="/sdcard/Download")
     since = time.time()
     share_from_another_app([media_uri("one.bin"), media_uri("two.bin")])
@@ -482,7 +491,13 @@ def scan():
             answer = wait_for(lambda: noted("scanned", since), 60, "the page to hear that it was closed")
         crash = adb("logcat", "-d", "-s", "AndroidRuntime:E", check=False)
         assert "FATAL" not in crash, crash[-1500:]
-        return f"on the screen: {front.strip()[:200]}; answer: {answer[0]}"
+        why = ""
+        if "error" in answer[0]:
+            log = adb("logcat", "-d", "-s", "Shinduk:W", check=False)
+            why = " | ".join(line for line in log.splitlines() if "\tat " not in line)[-1500:]
+            # Google's own refusal (an emulator without its module) is fine; a mistake of ours isn't.
+            assert "MlKitException" in why, why
+        return f"on the screen: {front.strip()[:200]}; answer: {answer[0]}; {why}"
     finally:
         plan["scan"] = False
 

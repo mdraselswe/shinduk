@@ -140,6 +140,10 @@ export const featuresSchema = z.object({
   }),
   /** People: faces found on this device in photo thumbnails, grouped by person (src/features/people). */
   people: z.boolean(),
+  /** Scanning papers in the Android app, and how to do it on an iPhone (src/features/scan). */
+  scan: z.boolean(),
+  /** Reading the words in scans and pictures, on the device (src/features/read-text). */
+  readText: z.boolean(),
   /** Opening photos, videos and music faster, with less data (docs/performance-guide-2026-12-23.md, step 2). */
   media: z.object({
     /** Photos opened lately stay on the device (never vault files), up to this many MB. */
