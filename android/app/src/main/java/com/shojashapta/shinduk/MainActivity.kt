@@ -24,6 +24,7 @@ import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.addCallback
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
@@ -31,8 +32,10 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** The window on the page. Closing it doesn't stop a backup: the page lives on in SyncWorker. */
 class MainActivity : ComponentActivity() {
@@ -65,6 +68,20 @@ class MainActivity : ComponentActivity() {
     private val storageAsk = registerForActivityResult(ActivityResultContracts.RequestPermission()) {
         storage?.complete(it)
         storage = null
+    }
+
+    private var scanning: CompletableDeferred<Boolean>? = null
+
+    /** Android may have closed the app behind the scanner: then nobody waits, and the page finds the scan in the inbox. */
+    private val scanWindow = registerForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { result ->
+        val waiting = scanning
+        scanning = null
+        val data = result.data.takeIf { result.resultCode == RESULT_OK }
+        takeIn {
+            val whole = data != null && Scanner.take(applicationContext, data)
+            if (data != null && !whole) say(R.string.scan_failed)
+            waiting?.complete(whole)
+        }
     }
 
     val chrome = object : WebChromeClient() {
@@ -121,6 +138,9 @@ class MainActivity : ComponentActivity() {
             WindowInsetsCompat.CONSUMED
         }
         setContentView(frame)
+        // Opened again from the list of recent apps, or after a restart, Android hands over the old share once more.
+        val old = savedInstanceState != null || intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0
+        if (!old) takeShared(intent)
         if (shown.failed) showWaiting() else showPage()
 
         // Out of the app like Home: the page stays as it is for the next time.
@@ -133,6 +153,48 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        takeShared(intent)
+    }
+
+    /** Files another app sent with its share sheet go into the inbox; the page asks where to keep them. */
+    private fun takeShared(intent: Intent) {
+        if (intent.action != Intent.ACTION_SEND && intent.action != Intent.ACTION_SEND_MULTIPLE) return
+        val uris = sharedFiles(intent)
+        if (uris.isEmpty()) return say(R.string.share_empty)
+        say(R.string.share_taking)
+        takeIn { if (Inbox.share(applicationContext, uris) > 0) say(R.string.share_failed) }
+    }
+
+    @Suppress("DEPRECATION") // The typed getters are Android 13's, and fail on some phones that have it.
+    private fun sharedFiles(intent: Intent): List<Uri> = runCatching {
+        if (intent.action == Intent.ACTION_SEND_MULTIPLE) {
+            intent.getParcelableArrayListExtra<Uri>(Intent.EXTRA_STREAM).orEmpty().filterNotNull()
+        } else {
+            listOfNotNull(intent.getParcelableExtra<Uri>(Intent.EXTRA_STREAM))
+        }
+    }.getOrDefault(emptyList())
+
+    /** Copying goes on while the window is there, then the page hears of it. */
+    private fun takeIn(copy: () -> Unit) {
+        lifecycleScope.launch {
+            withContext(Dispatchers.IO) { copy() }
+            page?.onInbox()
+        }
+    }
+
+    private fun say(text: Int) = runOnUiThread { Toast.makeText(this, text, Toast.LENGTH_LONG).show() }
+
+    /** Opens the document scanner. True once a scan is in the inbox. */
+    suspend fun scan(): Boolean {
+        scanning?.complete(false)
+        val result = CompletableDeferred<Boolean>()
+        scanning = result
+        scanWindow.launch(IntentSenderRequest.Builder(Scanner.window(this)).build())
+        return result.await()
     }
 
     override fun onStart() {
@@ -150,6 +212,7 @@ class MainActivity : ComponentActivity() {
         power?.complete(false)
         deleting?.complete(false)
         storage?.complete(false)
+        scanning?.complete(false)
         chosen?.onReceiveValue(null)
         page?.detach(this)
         super.onDestroy()

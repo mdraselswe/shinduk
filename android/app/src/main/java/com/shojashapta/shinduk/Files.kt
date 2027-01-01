@@ -48,7 +48,9 @@ class Files(private val context: Context) {
     private val filling = ConcurrentHashMap<Uri, Long>()
     private val emptying = ConcurrentHashMap<Uri, Long>()
 
-    fun document(tree: Uri, doc: String): Uri = if (Storage.isPath(tree)) {
+    fun document(tree: Uri, doc: String): Uri = if (Inbox.isInbox(tree)) {
+        Uri.fromFile(Inbox.file(context, doc))
+    } else if (Storage.isPath(tree)) {
         Uri.fromFile(Storage.file(context, tree, doc))
     } else {
         DocumentsContract.buildDocumentUriUsingTree(tree, doc)

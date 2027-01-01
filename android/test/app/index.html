@@ -90,8 +90,29 @@
   let working = null;
   function onEvent(event) {
     void log("event", { event });
+    if (event === "inbox") return void takeInbox().catch((e) => log("error", { error: String(e) }));
     if (event !== "sync") return;
     working ??= work().finally(() => (working = null));
+  }
+
+  /** Reads what other apps shared or what was scanned, then lets go of it. */
+  async function takeInbox() {
+    const tree = "inbox:/";
+    const files = await call("inbox");
+    for (const f of files) {
+      const parts = [];
+      for (let at = 0; at < f.size; at += 524288)
+        parts.push(await call("read", { tree, doc: f.doc, start: at, length: 524288 }));
+      const bytes = await new Blob(parts).arrayBuffer();
+      const read = hex(await crypto.subtle.digest("SHA-256", bytes));
+      await log("shared", { doc: f.doc, name: f.name, type: f.type, size: f.size, read });
+    }
+    const outside = await call("read", { tree, doc: "../shared_prefs", start: 0, length: 10 }).then(
+      () => "read",
+      (error) => error.message,
+    );
+    await call("dropInbox", { docs: files.map((f) => f.doc) });
+    await log("inbox", { count: files.length, outside, left: (await call("inbox")).length });
   }
 
   /** Looks at the folder, then pretends to upload for as long as the test says. */
@@ -215,6 +236,18 @@
       await change();
     } else if ((await (await fetch("/plan")).json()).storage && !phone()) {
       await wholePhone();
+    }
+    await takeInbox();
+    if ((await (await fetch("/plan")).json()).scan) {
+      const can = await call("canScan");
+      await log("canScan", { can });
+      const scanned = can
+        ? await call("scan").then(
+            (done) => ({ done }),
+            (error) => ({ error: error.message }),
+          )
+        : {};
+      await log("scanned", scanned);
     }
   })().catch((e) => log("error", { error: String(e) }));
 </script>

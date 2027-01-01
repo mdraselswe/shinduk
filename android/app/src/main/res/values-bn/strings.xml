@@ -10,4 +10,8 @@
     <string name="delete_body">জায়গা খালি করার সময় আপনি যেসব ব্যাকআপ হওয়া ফাইল বেছেছেন, শুধু সেগুলোই মোছা হবে। এরপর অ্যান্ড্রয়েড এই ফোল্ডার দেখালে “এই ফোল্ডার ব্যবহার করুন” চাপুন।</string>
     <string name="allow">অনুমতি দিন</string>
     <string name="no_app">এই ফোনের কোনো অ্যাপ এটি খুলতে পারে না।</string>
+    <string name="share_taking">ফাইলগুলো শিন্দুকে নেওয়া হচ্ছে…</string>
+    <string name="share_empty">যা শেয়ার হয়েছে, তাতে কোনো ফাইল ছিল না।</string>
+    <string name="share_failed">কিছু ফাইল পড়া যায়নি। আবার শেয়ার করুন।</string>
+    <string name="scan_failed">স্ক্যানটি রাখা যায়নি। আবার চেষ্টা করুন।</string>
 </resources>

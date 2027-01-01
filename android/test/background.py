@@ -29,7 +29,7 @@ CAMERA = "/sdcard/DCIM/Camera"
 LONG_RUN = int(os.environ.get("LONG_RUN_SECONDS", "720"))
 
 notes = []
-plan = {"seconds": 3, "chargingOnly": False, "changes": False, "storage": False}
+plan = {"seconds": 3, "chargingOnly": False, "changes": False, "storage": False, "scan": False}
 results = []
 
 
@@ -412,6 +412,81 @@ def storage():
     return f"seen after {got['at'] - since:.0f} s"
 
 
+def share_from_another_app(uris, kind="*/*"):
+    """As another app's share sheet does; adb stands in for that app."""
+    many = len(uris) > 1
+    action = "android.intent.action.SEND_MULTIPLE" if many else "android.intent.action.SEND"
+    extra = f"--eua android.intent.extra.STREAM {','.join(uris)}" if many else f"--eu android.intent.extra.STREAM {uris[0]}"
+    print("   ", shell(
+        f"am start -W -a {action} -t '{kind}' {extra} --grant-read-uri-permission"
+        f" -n {PACKAGE}/com.shojashapta.shinduk.MainActivity"
+    ), flush=True)
+
+
+def media_uri(name):
+    row = shell(f"content query --uri content://media/external/file --projection _id --where \"_display_name='{name}'\"")
+    return f"content://media/external/file/{re.search(r'_id=([0-9]+)', row)[1]}"
+
+
+@step("Shared from another app: taken in, app closed or open, and never a file of its own")
+def share():
+    time.sleep(15)
+    close_app()
+    sha = put("letter.pdf", 2_300_000, into="/sdcard/Download")
+    since = time.time()
+    share_from_another_app([media_uri("letter.pdf")], "application/pdf")
+    got = wait_for(lambda: noted("shared", since), 120, "the shared file to reach the page")[0]
+    assert got["read"] == sha and got["name"] == "letter.pdf" and got["type"] == "application/pdf", got
+    done = wait_for(lambda: noted("inbox", since, count=1), 30, "the inbox to be emptied")[0]
+    assert done["left"] == 0 and done["outside"] == "NotAllowedError", done
+
+    # Open already, two at once.
+    one, two = put("one.bin", 300_000, into="/sdcard/Download"), put("two.bin", 400_000, into="/sdcard/Download")
+    since = time.time()
+    share_from_another_app([media_uri("one.bin"), media_uri("two.bin")])
+    wait_for(lambda: len(noted("shared", since)) == 2, 60, "both files to reach the page")
+    assert {n["read"] for n in noted("shared", since)} == {one, two}
+
+    # Another app names a file that is Shinduk's own.
+    since = time.time()
+    share_from_another_app([f"content://{PACKAGE}.files/shared/1/secret.txt"])
+    wait_for(lambda: noted("inbox", since), 60, "the page to look")
+    assert not noted("shared", since), "it took in a file of its own"
+    assert said("Not another app's file"), "it was refused for another reason"
+
+
+@step("The document scanner opens, or says it can't")
+def scan():
+    time.sleep(15)
+    shell(f"am force-stop {PACKAGE}")
+    shell("logcat -c", check=False)
+    plan["scan"] = True
+    since = time.time()
+    try:
+        shell(f"am start -W -n {PACKAGE}/com.shojashapta.shinduk.MainActivity")
+        can = wait_for(lambda: noted("canScan", since), 120, "the page to ask")[0]["can"]
+        if not can:
+            return "this phone has no scanner"
+        # Google Play services fetches it the first time; an emulator may not be given it.
+        end = time.time() + 90
+        while time.time() < end and not noted("scanned", since) and in_front():
+            time.sleep(2)
+        time.sleep(15)
+        picture("scan.png")
+        front = shell("dumpsys activity activities | grep -E 'ResumedActivity|topResumed'", check=False)
+        answer = noted("scanned", since)
+        if not answer:
+            shell("input keyevent KEYCODE_BACK")
+            time.sleep(3)
+            tap("discard|ok|exit", 5, needed=False)
+            answer = wait_for(lambda: noted("scanned", since), 60, "the page to hear that it was closed")
+        crash = adb("logcat", "-d", "-s", "AndroidRuntime:E", check=False)
+        assert "FATAL" not in crash, crash[-1500:]
+        return f"on the screen: {front.strip()[:200]}; answer: {answer[0]}"
+    finally:
+        plan["scan"] = False
+
+
 @step("Not allowed to run unrestricted: still backs up")
 def restricted():
     time.sleep(20)
@@ -482,7 +557,7 @@ def main():
     print("WebView:", shell("dumpsys webviewupdate | grep -i 'current webview package'", check=False))
     only = next((a.removeprefix("--only=") for a in sys.argv if a.startswith("--only=")), None)
     apks = [a for a in sys.argv[1:] if a.endswith(".apk")]
-    steps = {"closed": closed, "quiet": quiet, "doze": doze, "killed": killed, "network": network, "charging": charging, "changes": changes, "storage": storage, "back": back, "restricted": restricted, "restart": restart}
+    steps = {"closed": closed, "quiet": quiet, "doze": doze, "killed": killed, "network": network, "charging": charging, "changes": changes, "storage": storage, "share": share, "scan": scan, "back": back, "restricted": restricted, "restart": restart}
     if len(apks) > 1:
         steps["release"] = functools.partial(release, apks[1])
     choose()

@@ -41,6 +41,11 @@ android {
             applicationIdSuffix = ".debug"
             buildConfigField("String", "SITE", "\"$testSite\"")
             manifestPlaceholders["cleartext"] = "true"
+            // On GitHub the tried build is shrunk like the real one, so what shrinking breaks shows there.
+            if (providers.gradleProperty("shrinkDebug").isPresent) {
+                isMinifyEnabled = true
+                proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
+            }
         }
         release {
             isMinifyEnabled = true
@@ -66,6 +71,8 @@ dependencies {
     implementation("androidx.exifinterface:exifinterface:1.4.2")
     implementation("androidx.webkit:webkit:1.18.0")
     implementation("androidx.work:work-runtime-ktx:2.12.0")
+    // The document scanner's window lives in Google Play services; this only opens it.
+    implementation("com.google.android.gms:play-services-mlkit-document-scanner:16.0.0")
 
     androidTestImplementation("androidx.test:runner:1.7.0")
     androidTestImplementation("androidx.test:core-ktx:1.7.0")

@@ -109,6 +109,9 @@ class Page private constructor(private val app: Context) {
     /** The page itself always counts as visible (AwakeWebView): it is told when its window comes and goes. */
     fun onWindow(shown: Boolean) = bridge.event(if (shown) "back" else "away")
 
+    /** Files came into the inbox: shared by another app, or scanned. */
+    fun onInbox() = bridge.event("inbox")
+
     /** With an app lock on, the list of open apps shows no picture of the page. */
     fun hide(on: Boolean) {
         Settings.setHidden(app, on)

@@ -93,7 +93,7 @@ jobs:
       - run: |
           export ANDROID_KEYSTORE="$RUNNER_TEMP/try.p12" ANDROID_KEYSTORE_PASSWORD=only-for-this-job
           keytool -genkeypair -storetype PKCS12 -keystore "$ANDROID_KEYSTORE" -storepass "$ANDROID_KEYSTORE_PASSWORD" -alias shinduk -keyalg RSA -keysize 4096 -validity 2 -dname "CN=Shinduk trial"
-          gradle lintRelease assembleRelease assembleDebug -Psite=http://localhost:8787
+          gradle lintRelease assembleRelease assembleDebug -Psite=http://localhost:8787 -PshrinkDebug
       - uses: actions/upload-artifact@v7
         with:
           name: android-test-build
@@ -121,6 +121,8 @@ jobs:
             charging,
             changes,
             storage,
+            share,
+            scan,
             back,
             restricted,
             restart,

@@ -132,6 +132,13 @@ class Bridge(private val context: Context, private val page: Page, private val s
             val replaces = if (args.has("replaces")) args.getString("replaces") else null
             saves.open(files.create(tree(args), args.getString("doc"), args.getString("name"), replaces))
         }
+        "inbox" -> io { Inbox.list(context) }
+        "dropInbox" -> io {
+            val docs = args.getJSONArray("docs")
+            for (n in 0 until docs.length()) Inbox.drop(context, docs.getString(n))
+        }
+        "canScan" -> io { Scanner.works(context) }
+        "scan" -> page.activity?.scan() ?: false
         "forgetFolder" -> files.forget(tree(args))
         "allowed" -> files.allowed(tree(args))
         "list" -> io { files.list(tree(args), args.getString("doc")) }
