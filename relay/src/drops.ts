@@ -116,6 +116,8 @@ export interface ViewRecord {
   passHash?: string;
   revokedAt?: number;
   createdAt: number;
+  /** The faces in its photos, encrypted with the link's key, kept in parts at `faces:<id>:<n>`. */
+  faceParts?: number;
 }
 
 export const OWNER = "owner";
@@ -125,6 +127,9 @@ export const MAX_PIECE = 19 * 1024 * 1024 + 64 * 1024;
 export const MAX_THUMB = 100_000;
 /** Files a view link may list by id: a stored value may be at most 128 KiB. */
 export const MAX_VIEW_FILES = 3000;
+/** A link's face index (12 MB and its encryption), and the size of the parts it is kept in. */
+export const MAX_FACES = 12 * 1024 * 1024 + 4096;
+const FACES_PART = 100_000;
 /** What one guest may have in a folder: its records must stay within the free plan's storage. */
 export const MAX_GUEST_FILES = 10_000;
 export const MAX_GUEST_FOLDERS = 2000;
@@ -348,7 +353,10 @@ export class DropRoom {
     if (action === "me" && request.method === "GET") return this.me(info, who);
     if (action === "views" && who.kind === "owner") {
       if (!itemId && request.method === "POST") return this.addView(request);
-      if (itemId && request.method === "PATCH") return this.changeView(request, itemId);
+      if (itemId && !sub && request.method === "GET") return this.viewFiles(itemId);
+      if (itemId && !sub && request.method === "PATCH") return this.changeView(request, itemId);
+      if (itemId && sub === "faces" && request.method === "GET") return this.faces(itemId);
+      if (itemId && sub === "faces" && request.method === "PUT") return this.putFaces(request, itemId);
     }
     if (action === "guests" && who.kind === "owner") {
       if (!itemId && request.method === "POST") return this.addGuest(request);
@@ -380,7 +388,14 @@ export class DropRoom {
     const [, action, itemId, sub] = path;
     if (request.method !== "GET") return reply({ error: "forbidden" }, 403);
     if (action === "me" && !itemId)
-      return reply({ owner: false, view: true, bundle: view.bundle, expiresAt: view.expiresAt });
+      return reply({
+        owner: false,
+        view: true,
+        bundle: view.bundle,
+        expiresAt: view.expiresAt,
+        faces: Boolean(view.faceParts),
+      });
+    if (action === "faces" && !itemId) return this.faces(view.id);
     const allowed = view.files ? new Set(view.files) : null;
     const shown = (file: DropFile) => !file.trashedAt && (!allowed || allowed.has(file.id));
     if (action === "files" && !itemId) {
@@ -473,6 +488,57 @@ export class DropRoom {
     return reply({ ok: true }, 201);
   }
 
+  /** Which files the link shows, so the owner's device reads the faces of those alone. */
+  private async viewFiles(id: string): Promise<Response> {
+    const view = await this.store.get<ViewRecord>(`view:${id}`);
+    if (!view || view.revokedAt) return reply({ error: "not_found" }, 404);
+    return reply({ ...(view.files ? { files: view.files } : {}), faces: Boolean(view.faceParts) });
+  }
+
+  private async putFaces(request: Request, id: string): Promise<Response> {
+    const view = await this.store.get<ViewRecord>(`view:${id}`);
+    if (!view || view.revokedAt || view.expiresAt < Date.now()) return reply({ error: "not_found" }, 404);
+    if (Number(request.headers.get("Content-Length") ?? 0) > MAX_FACES)
+      return reply({ error: "bad_size" }, 400);
+    const bytes = await request.arrayBuffer();
+    if (bytes.byteLength === 0 || bytes.byteLength > MAX_FACES) return reply({ error: "bad_size" }, 400);
+    const parts = Math.ceil(bytes.byteLength / FACES_PART);
+    for (let n = 0; n < parts; n += 1)
+      await this.store.put(`faces:${id}:${String(n)}`, bytes.slice(n * FACES_PART, (n + 1) * FACES_PART));
+    for (let n = parts; n < (view.faceParts ?? 0); n += 1)
+      await this.store.delete(`faces:${id}:${String(n)}`);
+    // Read again: the link may have been stopped while the bytes were being written.
+    const now = (await this.store.get<ViewRecord>(`view:${id}`)) ?? view;
+    await this.store.put(`view:${id}`, { ...now, faceParts: parts });
+    if (now.revokedAt) await this.dropFaces(id);
+    else await this.wake(now.expiresAt + 60_000);
+    return reply({ ok: true }, 201);
+  }
+
+  private async faces(id: string): Promise<Response> {
+    const view = await this.store.get<ViewRecord>(`view:${id}`);
+    if (!view?.faceParts || view.revokedAt) return reply({ error: "not_found" }, 404);
+    const parts: ArrayBuffer[] = [];
+    for (let n = 0; n < view.faceParts; n += 1) {
+      const part = await this.store.get<ArrayBuffer>(`faces:${id}:${String(n)}`);
+      if (!part) return reply({ error: "not_found" }, 404);
+      parts.push(part);
+    }
+    return new Response(new Blob(parts), {
+      headers: { "Content-Type": "application/octet-stream", "Cache-Control": "no-store" },
+    });
+  }
+
+  /** A link that ended or was stopped keeps no faces. */
+  private async dropFaces(id: string): Promise<void> {
+    const view = await this.store.get<ViewRecord>(`view:${id}`);
+    if (!view?.faceParts) return;
+    for (let n = 0; n < view.faceParts; n += 1) await this.store.delete(`faces:${id}:${String(n)}`);
+    const rest: ViewRecord = { ...view };
+    delete rest.faceParts;
+    await this.store.put(`view:${id}`, rest);
+  }
+
   private async changeView(request: Request, id: string): Promise<Response> {
     const view = await this.store.get<ViewRecord>(`view:${id}`);
     if (!view) return reply({ error: "not_found" }, 404);
@@ -484,6 +550,7 @@ export class DropRoom {
       // A person added after the link was made: their key goes into its bundle.
       ...(typeof b.bundle === "string" && b.bundle.length <= 100_000 ? { bundle: b.bundle } : {}),
     });
+    if (b.revoke) await this.dropFaces(id);
     return reply({ ok: true });
   }
 
@@ -914,6 +981,11 @@ export class DropRoom {
       if (this.sending > 0 || !guest) break;
       const real = used.get(id) ?? 0;
       if (guest.used > real) await this.store.put(`guest:${id}`, { ...guest, used: real });
+    }
+    for (const view of (await this.store.list<ViewRecord>({ prefix: "view:" })).values()) {
+      if (!view.faceParts) continue;
+      if (view.revokedAt || view.expiresAt <= now) await this.dropFaces(view.id);
+      else next = Math.min(next, view.expiresAt);
     }
     if (next !== Infinity) await this.wake(next + 60_000);
     await this.sweep(info);

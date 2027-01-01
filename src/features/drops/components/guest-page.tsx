@@ -7,9 +7,11 @@ import { LogoMark } from "@/components/brand/logo";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { features } from "@/config";
+import { decodeIndex, SelfieSearch, type FaceMatches } from "@/features/face-search";
 import { formatBytes, mimeOf } from "@/features/library";
 import { useFormatter, useT } from "@/i18n/client";
-import { decryptJson, encryptJson } from "@/lib/crypto";
+import { decryptBytes, decryptJson, encryptJson } from "@/lib/crypto";
 import { dropApi, DropError, type DropApi, type GuestMe, type RemoteFile, type ViewMe } from "../drop-api";
 import {
   dropKey,
@@ -77,6 +79,9 @@ export function GuestPage() {
     typeof window === "undefined" ? null : parseViewFragment(window.location.hash),
   );
   const [keyOf, setKeyOf] = useState<{ get: KeyOf } | null>(null);
+  /** The photos a selfie was found in, on a public link. */
+  const [matches, setMatches] = useState<FaceMatches | null>(null);
+  const [withMaybe, setWithMaybe] = useState(false);
 
   const api = (given = pass): DropApi | null => {
     const more = given ? { pass: given } : {};
@@ -209,6 +214,11 @@ export function GuestPage() {
     if (!a || !found || !k) throw new Error("missing");
     return openFile(a, found, k);
   };
+  const loadFaces = async () => {
+    if (!a || !viewLink) return null;
+    const sealed = await a.viewFaces();
+    return sealed ? decodeIndex(await decryptBytes(sealed, await dropKey(viewLink.key))) : null;
+  };
   const afterDelete = () => {
     if (a && keyOf) return refresh(a, keyOf.get);
     return Promise.resolve();
@@ -269,6 +279,14 @@ export function GuestPage() {
     );
 
   const { me, welcome } = state;
+  // Their photos only, best matches first, in one place rather than in folders.
+  const byId = new Map(files.map((f) => [f.id, f]));
+  const mine = matches
+    ? [...matches.sure, ...(withMaybe ? matches.maybe : [])].flatMap((id) => {
+        const file = byId.get(id);
+        return file ? [{ ...file, folder: "" }] : [];
+      })
+    : null;
   return (
     <div className="mx-auto grid w-full max-w-5xl content-start gap-6 px-4 py-6 md:px-8 md:py-10">
       <header className="flex items-start gap-3">
@@ -295,10 +313,24 @@ export function GuestPage() {
               })}
         </p>
       </section>
-      {a && keyOf ? (
+      {features.faceSearch && "view" in me && me.faces ? (
+        <SelfieSearch
+          loadIndex={loadFaces}
+          matches={matches}
+          withMaybe={withMaybe}
+          onMatches={(found) => {
+            setMatches(found);
+            // Nothing sure: the possible ones are shown at once.
+            setWithMaybe(found !== null && found.sure.length === 0);
+          }}
+          onWithMaybe={setWithMaybe}
+        />
+      ) : null}
+      {a && keyOf && mine?.length !== 0 ? (
         <DropBrowser
-          files={files}
-          folders={folders}
+          key={mine ? "mine" : "all"}
+          files={mine ?? files}
+          folders={mine ? [] : folders}
           zipName={welcome.folder}
           sending={upload.sending}
           left={upload.left}

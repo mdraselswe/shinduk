@@ -4,8 +4,8 @@ import Dexie from "dexie";
 import { features } from "@/config";
 import { thumbnailBlob } from "@/features/files";
 import { getMeta, libraryDb, META, setMeta, touches } from "@/features/library";
-import type { FacesRequest, FacesResponse, FoundFace } from "./faces.worker";
-import { MODELS_MISSING } from "./models";
+import { faceFinder } from "@/lib/faces/client";
+import { MODELS_MISSING } from "@/lib/faces/models";
 import {
   applyPeopleMarks,
   GROUPING_VERSION,
@@ -27,8 +27,6 @@ const BATCH = 8;
 /** A rest between batches; longer on a phone. */
 const PAUSE_MS = 400;
 const PAUSE_PHONE_MS = 1500;
-/** A thumbnail that takes longer than this (a stuck worker) is skipped for now. */
-const PHOTO_LIMIT_MS = 60_000;
 /** Open, the worker holds about 200 MB of graphics memory: it is closed when done, and after a pause this long. */
 const WORKER_REST_MS = 60_000;
 /** During a long look-through, newly added photos move to the front at most this often. */
@@ -54,55 +52,7 @@ function set(patch: Partial<typeof state>) {
   for (const fn of listeners) fn();
 }
 
-let worker: Worker | null = null;
-let usedAt = 0;
-let nextId = 1;
-const pending = new Map<number, { resolve: (faces: FoundFace[]) => void; reject: (error: Error) => void }>();
-
-function getWorker(): Worker {
-  if (worker) return worker;
-  const w = new Worker(new URL("./faces.worker.ts", import.meta.url), {
-    type: "module",
-    name: "shinduk-faces",
-  });
-  w.addEventListener("message", (event: MessageEvent<FacesResponse>) => {
-    const job = pending.get(event.data.id);
-    if (!job) return;
-    pending.delete(event.data.id);
-    if (event.data.type === "result") job.resolve(event.data.faces);
-    else job.reject(new Error(event.data.message));
-  });
-  w.addEventListener("error", () => stopWorker("worker-failed"));
-  worker = w;
-  return w;
-}
-
-function stopWorker(reason: string) {
-  for (const job of pending.values()) job.reject(new Error(reason));
-  pending.clear();
-  worker?.terminate();
-  worker = null;
-}
-
-function findFaces(image: Blob): Promise<FoundFace[]> {
-  const w = getWorker();
-  usedAt = Date.now();
-  const id = nextId++;
-  return new Promise((resolve, reject) => {
-    const timer = setTimeout(() => stopWorker("timeout"), PHOTO_LIMIT_MS);
-    pending.set(id, {
-      resolve: (faces) => {
-        clearTimeout(timer);
-        resolve(faces);
-      },
-      reject: (error) => {
-        clearTimeout(timer);
-        reject(error);
-      },
-    });
-    w.postMessage({ id, type: "faces", image } satisfies FacesRequest);
-  });
-}
+const finder = faceFinder("shinduk-faces");
 
 /** Wait this long after the app opens before starting. */
 const START_DELAY_MS = 15_000;
@@ -171,7 +121,7 @@ export function startPeopleIndexer(busy: () => boolean): () => void {
     while (!stopped) {
       if (!mayRun(busy)) {
         set({ running: false });
-        if (Date.now() - usedAt > WORKER_REST_MS) stopWorker("resting");
+        if (Date.now() - finder.usedAt > WORKER_REST_MS) finder.stop("resting");
         await sleep(5000);
         continue;
       }
@@ -187,7 +137,7 @@ export function startPeopleIndexer(busy: () => boolean): () => void {
       });
       if (todo.length === 0) {
         set({ running: false });
-        stopWorker("done");
+        finder.stop("done");
         await sleep(30_000);
         continue;
       }
@@ -207,7 +157,7 @@ export function startPeopleIndexer(busy: () => boolean): () => void {
           continue;
         }
         try {
-          await saveFaces(photo.id, await findFaces(image));
+          await saveFaces(photo.id, await finder.find(image));
           failures = 0;
         } catch (error) {
           const message = error instanceof Error ? error.message : String(error);
@@ -223,7 +173,7 @@ export function startPeopleIndexer(busy: () => boolean): () => void {
           // The models can't load here (offline, old browser, no memory): try again much later.
           if (failures >= MAX_FAILURES) {
             set({ running: false });
-            stopWorker("failed");
+            finder.stop("failed");
             await sleep(10 * 60_000);
             failures = 0;
             break;
@@ -237,7 +187,7 @@ export function startPeopleIndexer(busy: () => boolean): () => void {
   return () => {
     stopped = true;
     Dexie.on.storagemutated.unsubscribe(onChange);
-    stopWorker("stopped");
+    finder.stop("stopped");
     set({ running: false });
   };
 }

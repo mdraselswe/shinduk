@@ -14,7 +14,7 @@ import {
   type PeopleMarks,
   type PersonMark,
 } from "@/features/library";
-import type { FoundFace } from "./faces.worker";
+import type { FoundFace } from "@/lib/faces/faces.worker";
 import {
   applyPeopleMarks,
   forgetGonePhotos,

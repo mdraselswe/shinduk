@@ -246,6 +246,8 @@ export interface DropViewEntry {
   folders?: string[];
   /** Whose files its record on the relay opens (guest ids). */
   senders?: string[];
+  /** Guests can find their photos with a selfie: this device keeps the link's face index. */
+  faces?: boolean;
   expiresAt: number;
   hasPassword: boolean;
   createdAt: number;

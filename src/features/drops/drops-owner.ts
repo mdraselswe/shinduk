@@ -175,6 +175,8 @@ export interface NewView {
   password: string;
   /** Only these folders ("" for files outside any folder), with the files in them now; absent: everything. */
   chosen?: { folders: string[]; files: { id: string; guestId: string }[] };
+  /** Guests can find their photos with a selfie. */
+  faces?: boolean;
 }
 
 export async function addView(drop: DropEntry, input: NewView, origin: string): Promise<string> {
@@ -185,6 +187,7 @@ export async function addView(drop: DropEntry, input: NewView, origin: string): 
     key: newKey(),
     ...(input.chosen ? { folders: input.chosen.folders } : {}),
     senders,
+    ...(input.faces ? { faces: true } : {}),
     expiresAt: Date.now() + input.days * DAY,
     hasPassword: Boolean(input.password),
     createdAt: Date.now(),

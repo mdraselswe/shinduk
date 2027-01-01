@@ -1,14 +1,15 @@
 import type { Config, Human } from "@vladmandic/human";
 import { FACE_MODELS, MODELS_MISSING } from "./models";
+import { distinct, isCut, regions, type Box } from "./regions";
 
 /**
- * The faces worker: finds faces in a photo thumbnail and describes each one
+ * The faces worker: finds faces in a photo and describes each one
  * with the Human library (MIT), off the page's main thread. The library and
  * its three models (about 10 MB) are served from this site under /models/human/
  * and load only when People is in use; nothing leaves the device.
  */
 
-export type FacesRequest = { id: number; type: "faces"; image: Blob };
+export type FacesRequest = { id: number; type: "faces"; image: Blob; far?: boolean };
 
 export interface FoundFace {
   box: [number, number, number, number];
@@ -27,6 +28,12 @@ const scope = self as unknown as {
 
 /** Faces smaller than this share of the thumbnail are too blurry to tell apart. */
 const MIN_FACE = 0.06;
+/** A full-size photo is looked at no bigger than this: enough for faces at the back, and memory stays low. */
+const FAR_MAX = 2048;
+/** In a full-size photo, faces narrower than this many pixels are too blurry. */
+const FAR_MIN_PX = 32;
+/** A group photo has many faces; each part of it may give this many. */
+const FAR_FACES = 30;
 
 let human: Promise<Human> | null = null;
 
@@ -82,11 +89,15 @@ async function start(): Promise<Human> {
   return h;
 }
 
-async function faces(blob: Blob): Promise<FoundFace[]> {
-  const h = await (human ??= start().catch((error: unknown) => {
+function ready(): Promise<Human> {
+  return (human ??= start().catch((error: unknown) => {
     human = null;
     throw error;
   }));
+}
+
+async function faces(blob: Blob): Promise<FoundFace[]> {
+  const h = await ready();
   const image = await createImageBitmap(blob);
   try {
     const result = await h.detect(image);
@@ -107,9 +118,54 @@ async function faces(blob: Blob): Promise<FoundFace[]> {
   }
 }
 
+/** A full-size photo: whole, then in quarters, so people far away are found too (./regions). */
+async function farFaces(blob: Blob): Promise<FoundFace[]> {
+  const h = await ready();
+  let image = await createImageBitmap(blob);
+  try {
+    const scale = Math.min(1, FAR_MAX / Math.max(image.width, image.height));
+    if (scale < 1) {
+      const smaller = await createImageBitmap(image, {
+        resizeWidth: Math.round(image.width * scale),
+        resizeHeight: Math.round(image.height * scale),
+        resizeQuality: "high",
+      });
+      image.close();
+      image = smaller;
+    }
+    const { width, height } = image;
+    const found: FoundFace[] = [];
+    for (const region of regions(width, height)) {
+      const [rx, ry, rw, rh] = region;
+      const part = await createImageBitmap(image, rx, ry, rw, rh);
+      try {
+        // Each part is a picture of its own: nothing is taken over from the one before.
+        const result = await h.detect(part, {
+          cacheSensitivity: 0,
+          face: { detector: { maxDetected: FAR_FACES } },
+        } as Partial<Config>);
+        for (const face of result.face) {
+          const [x = 0, y = 0, w = 0, hh = 0] = face.box;
+          const box: Box = [rx + x, ry + y, w, hh];
+          if (!face.embedding?.length || w < FAR_MIN_PX || isCut(box, region, width, height)) continue;
+          found.push({ box, score: face.score, embedding: Float32Array.from(face.embedding) });
+        }
+      } finally {
+        part.close();
+      }
+    }
+    return distinct(found).map((face) => ({
+      ...face,
+      box: [face.box[0] / width, face.box[1] / height, face.box[2] / width, face.box[3] / height],
+    }));
+  } finally {
+    image.close();
+  }
+}
+
 scope.addEventListener("message", (event) => {
-  const { id, image } = event.data;
-  faces(image).then(
+  const { id, image, far } = event.data;
+  (far ? farFaces(image) : faces(image)).then(
     (found) => scope.postMessage({ id, type: "result", faces: found }),
     (error: unknown) =>
       scope.postMessage({

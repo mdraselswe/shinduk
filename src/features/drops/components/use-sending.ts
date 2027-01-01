@@ -29,11 +29,13 @@ export function useSending({
   target,
   there,
   onEnd,
+  onSent,
 }: {
   target: () => Promise<{ api: DropApi; key: CryptoKey } | null>;
   /** This sender's files in the folder now. */
   there: readonly There[];
   onEnd: () => void;
+  onSent?: (id: string, file: File) => void;
 }) {
   const t = useT();
   const [sending, setSending] = useState<SendProgress | null>(null);
@@ -56,6 +58,7 @@ export function useSending({
     if (!to) return;
     const known = memory.current ?? newMemory();
     memory.current = known;
+    if (onSent) known.sent = onSent;
     const stop = new AbortController();
     stopper.current = stop;
     setSending({ done: 0, total: 1, files: fresh.length, sent: 0 });

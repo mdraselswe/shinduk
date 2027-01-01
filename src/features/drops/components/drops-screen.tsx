@@ -11,6 +11,7 @@ import {
   Loader2,
   TimerReset,
   Plus,
+  QrCode,
   UserMinus,
   UserPlus,
 } from "lucide-react";
@@ -31,6 +32,8 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Segmented } from "@/components/ui/segmented";
+import { features } from "@/config";
+import type { BuildProgress } from "@/features/face-search";
 import {
   formatBytes,
   mimeOf,
@@ -43,6 +46,7 @@ import { ensureDeviceSource, queuePicked, uploadEngine } from "@/features/upload
 import { useFormatter, useT } from "@/i18n/client";
 import { encryptJson } from "@/lib/crypto";
 import { cleanPath, dropKey, joinPath, newId, OWNER_GUEST } from "../drop-link";
+import { originals, syncFaces } from "../face-sync";
 import { fetchFile, fetchThumb, openFile } from "../drop-transfer";
 import { useNow } from "@/hooks/use-relative-time";
 import {
@@ -69,6 +73,7 @@ import {
   type NewView,
 } from "../drops-owner";
 import { DropBrowser, type BrowserFile } from "./drop-browser";
+import { QrDialog } from "./qr-dialog";
 import { useSending } from "./use-sending";
 
 const message = (t: ReturnType<typeof useT>, error: unknown) =>
@@ -238,6 +243,8 @@ function DropView({
   const [publicLink, setPublicLink] = useState<string | null>(null);
   const [closing, setClosing] = useState(false);
   const [publishing, setPublishing] = useState(false);
+  const [qr, setQr] = useState<string | null>(null);
+  const [reading, setReading] = useState<BuildProgress | null>(null);
   const confirm = useConfirm();
   const now = useNow();
   const api = ownerApi(drop);
@@ -291,6 +298,7 @@ function DropView({
     target: async () => ({ api, key: await dropKey(drop.ownerKey) }),
     there: files.filter((f) => f.who === OWNER_GUEST && !f.trashed),
     onEnd: () => void refresh(),
+    onSent: (id, file) => originals.set(id, file),
   });
 
   const copy = async (chosen: BrowserFile[]) => {
@@ -345,6 +353,37 @@ function DropView({
     v.folders
       ? v.folders.map((f) => (f === "" ? t("drops.publicRoot") : f)).join(", ")
       : t("drops.publicEverything");
+  // Links with "find my photos": their faces are read here, again when photos come or go.
+  const faceViews = features.faceSearch && !closed ? views.filter((v) => v.faces) : [];
+  const faceWork =
+    loading || faceViews.length === 0
+      ? ""
+      : [
+          ...faceViews.map((v) => v.id),
+          ...items.filter((i) => !i.remote.trashedAt).map((i) => i.remote.id),
+        ].join();
+  const readFaces = useEffectEvent(async (signal: AbortSignal) => {
+    try {
+      for (const view of faceViews) {
+        const result = await syncFaces(drop, view, items, {
+          signal,
+          onProgress: (p) => setReading(p.done < p.total ? p : null),
+        });
+        if (result.full) toast.info(t("drops.facesFull"));
+        if (result.missed > 0) toast.info(t("drops.facesMissed", { count: result.missed }));
+      }
+    } catch (error) {
+      if (!signal.aborted) toast.error(message(t, error));
+    }
+  });
+  useEffect(() => {
+    if (!faceWork) return;
+    const stop = new AbortController();
+    void readFaces(stop.signal).then(() => {
+      if (!stop.signal.aborted) setReading(null);
+    });
+    return () => stop.abort();
+  }, [faceWork]);
   const statsOf = (guestId: string) => {
     const own = items.filter((i) => i.remote.guestId === guestId && !i.remote.trashedAt);
     return { count: own.length, size: own.reduce((n, i) => n + i.meta.s, 0) };
@@ -532,6 +571,12 @@ function DropView({
           <p className="max-w-2xl text-[0.9375rem] text-pretty text-muted-foreground md:text-sm">
             {t("drops.publicIntro")}
           </p>
+          {reading && faceViews.length > 0 ? (
+            <p role="status" className="flex items-center gap-2 text-sm nums">
+              <Loader2 aria-hidden="true" className="size-4 shrink-0 animate-spin text-primary" />
+              {t("drops.facesReading", { done: reading.done, total: reading.total })}
+            </p>
+          ) : null}
           {views.length ? (
             <ul className="grid divide-y divide-border rounded-(--card-radius) bg-card shadow-(--shadow-card)">
               {views.map((v) => (
@@ -542,6 +587,7 @@ function DropView({
                     </span>
                     <span className="block text-xs text-muted-foreground nums">
                       {t("drops.publicUntil", { date: fmt.date(v.expiresAt) })}
+                      {v.faces && features.faceSearch ? ` · ${t("drops.facesOn")}` : ""}
                     </span>
                   </span>
                   <Button
@@ -555,6 +601,14 @@ function DropView({
                     }
                   >
                     <Copy aria-hidden="true" />
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    aria-label={t("drops.qr", { name: viewName(v) })}
+                    onClick={() => setQr(viewLinkOf(drop, v, window.location.origin))}
+                  >
+                    <QrCode aria-hidden="true" />
                   </Button>
                   <Button
                     variant="ghost"
@@ -598,6 +652,7 @@ function DropView({
         }}
       />
       {confirm.dialog}
+      {qr ? <QrDialog url={qr} name={drop.name} onClose={() => setQr(null)} /> : null}
       {extending ? <ExtendDialog drop={drop} guest={extending} onClose={() => setExtending(null)} /> : null}
       {publishing ? (
         <PublicDialog
@@ -617,7 +672,22 @@ function DropView({
             <DialogDescription>{t("drops.publicLinkBody")}</DialogDescription>
           </DialogHeader>
           <p className="rounded-(--control-radius) bg-muted p-3 font-mono text-xs break-all">{publicLink}</p>
+          {reading ? (
+            <p role="status" className="text-sm nums">
+              {t("drops.facesReading", { done: reading.done, total: reading.total })}
+            </p>
+          ) : null}
           <DialogFooter>
+            <Button
+              variant="outline"
+              onClick={() => {
+                setQr(publicLink);
+                setPublicLink(null);
+              }}
+            >
+              <QrCode aria-hidden="true" />
+              {t("drops.qrTitle")}
+            </Button>
             <Button
               onClick={() => {
                 if (!publicLink) return;
@@ -867,6 +937,7 @@ function PublicDialog({
   const [chosen, setChosen] = useState<ReadonlySet<string>>(new Set());
   const [days, setDays] = useState<string>(String(GUEST_DAYS[1]));
   const [password, setPassword] = useState("");
+  const [faces, setFaces] = useState(false);
   const [busy, setBusy] = useState(false);
   const live = items.filter((i) => !i.remote.trashedAt);
   // Every folder with files in it, and the folders around those.
@@ -889,6 +960,7 @@ function PublicDialog({
       const input: NewView = {
         days: Number(days),
         password,
+        ...(faces ? { faces: true } : {}),
         ...(what === "folders"
           ? {
               chosen: {
@@ -967,6 +1039,15 @@ function PublicDialog({
               maxLength={100}
             />
           </div>
+          {features.faceSearch ? (
+            <div className="grid gap-1">
+              <Label className="flex min-h-9 items-center gap-2 font-normal">
+                <Checkbox checked={faces} onCheckedChange={(on) => setFaces(on)} />
+                {t("drops.faces")}
+              </Label>
+              <p className="text-xs text-pretty text-muted-foreground">{t("drops.facesHint")}</p>
+            </div>
+          ) : null}
         </form>
         <DialogFooter>
           <Button variant="outline" onClick={onClose} disabled={busy}>

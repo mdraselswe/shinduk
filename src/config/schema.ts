@@ -140,6 +140,8 @@ export const featuresSchema = z.object({
   }),
   /** People: faces found on this device in photo thumbnails, grouped by person (src/features/people). */
   people: z.boolean(),
+  /** Public links where a guest finds their own photos with a selfie (src/features/face-search, docs/adr/0015). */
+  faceSearch: z.boolean(),
   /** Opening photos, videos and music faster, with less data (docs/performance-guide-2026-12-23.md, step 2). */
   media: z.object({
     /** Photos opened lately stay on the device (never vault files), up to this many MB. */
