@@ -53,8 +53,10 @@ const axe = async (page: Page) =>
     (v) => `${v.id}: ${v.help}`,
   );
 
-test("a guest finds their own photos with a selfie", async ({ page, browserName }) => {
+test("a guest finds their own photos with a selfie", async ({ page, browserName, isMobile }) => {
   test.skip(browserName !== "chromium", "WebGL in workers is checked in Chromium");
+  // The models take a whole processor in a test browser: once is enough, or the other tests starve.
+  test.skip(isMobile, "the same code as on the desktop");
   test.setTimeout(420_000);
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.addInitScript(() => localStorage.setItem("shinduk.people", JSON.stringify("off")));
