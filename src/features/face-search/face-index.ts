@@ -2,7 +2,7 @@
  * The faces of the photos in a public link, as one block of bytes: which file
  * each face is in, and its descriptor squeezed to a byte a number (with a
  * scale of its own, which keeps likeness to within a hundredth). It is
- * encrypted with the link's key before it leaves the device (docs/adr/0015).
+ * encrypted with the link's key before it leaves the device (docs/adr/0017).
  * Layout: length of the header (4 bytes), the header (JSON), the descriptors.
  */
 

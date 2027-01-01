@@ -18,7 +18,7 @@ People want to find photos by who is in them, like Google Photos, but Shinduk ha
 
 **Faces are shown from the thumbnail.** The face picture is not drawn on a canvas, because that came out black on iPhones. It is the photo's thumbnail, zoomed in on the face with CSS.
 
-**Stored apart.** Dexie version 3 adds `faces`, `people` and `faceScans`. Faces and descriptors are never sent anywhere (selfie search on a public link is the one exception, and only when its owner turns it on: ADR 0015). Each device builds its own people. `FACE_MODEL_VERSION` makes photos be looked at again when the models change. Settings → People turns it off or forgets every face.
+**Stored apart.** Dexie version 3 adds `faces`, `people` and `faceScans`. Faces and descriptors are never sent anywhere (selfie search on a public link is the one exception, and only when its owner turns it on: ADR 0017). Each device builds its own people. `FACE_MODEL_VERSION` makes photos be looked at again when the models change. Settings → People turns it off or forgets every face.
 
 **Names are shared between a person's own devices** (changed 2026-12-20; before, they stayed on one device, and naming people again on each device was the first complaint). The index backup has an optional `people` part (`src/features/library/people-marks.ts`): for everyone named or hidden by hand, an id, the name, the hidden switch, when it last changed, and up to 60 places (photo id and box) where their face is. Descriptors stay out of it. Like the rest of the index it is in the person's private Telegram group, not separately encrypted. Nothing about people is written while People is off.
 
