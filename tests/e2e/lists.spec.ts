@@ -42,8 +42,9 @@ test("files are sorted both ways, and the choice is remembered", async ({ page }
   const folder = `${url("/app/files")}?source=docs&path=${encodeURIComponent("Work/Clients")}`;
   await page.goto(folder);
   await expect(page.getByRole("heading", { level: 1, name: "Clients" })).toBeVisible();
+  // The heading comes before the list does.
+  await expect.poll(async () => (await names(page)).length).toBeGreaterThan(5);
   const before = await names(page);
-  expect(before.length).toBeGreaterThan(5);
   await page.getByRole("button", { name: m["files.sortAndFilter"] }).click();
   const panel = page.getByRole("dialog", { name: m["files.sortAndFilter"] });
   await panel.getByRole("button", { name: m["files.sort.reverse"] }).click();
