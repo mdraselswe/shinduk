@@ -415,18 +415,12 @@ def storage():
     return f"seen after {got['at'] - since:.0f} s"
 
 
-def share_from_another_app(uris, kind="*/*"):
+def share_from_another_app(uri, kind="*/*", readable=True):
     """As another app's share sheet does; adb stands in for that app."""
-    many = len(uris) > 1
-    action = "android.intent.action.SEND_MULTIPLE" if many else "android.intent.action.SEND"
     # Android hands on the right to read what an app shares; for adb it does so only with an intent's own data.
-    extra = (
-        f"--eua android.intent.extra.STREAM {','.join(uris)}"
-        if many
-        else f"-d {uris[0]} --eu android.intent.extra.STREAM {uris[0]}"
-    )
+    data = f"-d {uri} --grant-read-uri-permission" if readable else ""
     print("   ", shell(
-        f"am start -W -a {action} -t '{kind}' {extra} --grant-read-uri-permission"
+        f"am start -W -a android.intent.action.SEND -t '{kind}' {data} --eu android.intent.extra.STREAM {uri}"
         f" -n {PACKAGE}/com.shojashapta.shinduk.MainActivity"
     ), flush=True)
 
@@ -442,23 +436,24 @@ def share():
     close_app()
     sha = put("letter.pdf", 2_300_000, into="/sdcard/Download")
     since = time.time()
-    share_from_another_app([media_uri("letter.pdf")], "application/pdf")
+    share_from_another_app(media_uri("letter.pdf"), "application/pdf")
     got = wait_for(lambda: noted("shared", since), 120, "the shared file to reach the page")[0]
     assert got["read"] == sha and got["name"] == "letter.pdf" and got["type"] == "application/pdf", got
     done = wait_for(lambda: noted("inbox", since, count=1), 30, "the inbox to be emptied")[0]
     assert done["left"] == 0 and done["outside"] == "NotAllowedError", done
 
-    # Open already, two at once. adb can't hand on the right to read both, so the app may read all files here.
+    # Open already, two at once. The debug app's own ShareSeveral sends them, so it must be able to read them itself.
     shell(f"appops set --uid {PACKAGE} MANAGE_EXTERNAL_STORAGE allow")
     one, two = put("one.bin", 300_000, into="/sdcard/Download"), put("two.bin", 400_000, into="/sdcard/Download")
     since = time.time()
-    share_from_another_app([media_uri("one.bin"), media_uri("two.bin")])
+    files = f"{media_uri('one.bin')},{media_uri('two.bin')}"
+    shell(f"am start -W -n {PACKAGE}/com.shojashapta.shinduk.ShareSeveral --esal files {files}")
     wait_for(lambda: len(noted("shared", since)) == 2, 60, "both files to reach the page")
     assert {n["read"] for n in noted("shared", since)} == {one, two}
 
     # Another app names a file that is Shinduk's own.
     since = time.time()
-    share_from_another_app([f"content://{PACKAGE}.files/shared/1/secret.txt"])
+    share_from_another_app(f"content://{PACKAGE}.files/shared/1/secret.txt", readable=False)
     wait_for(lambda: noted("inbox", since), 60, "the page to look")
     assert not noted("shared", since), "it took in a file of its own"
     assert said("Not another app's file"), "it was refused for another reason"
