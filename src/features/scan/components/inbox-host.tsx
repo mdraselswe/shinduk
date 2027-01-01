@@ -197,15 +197,17 @@ function Body({ arrival, vault, onDone }: { arrival: Arrival; vault: boolean; on
         )}
         <div className="grid gap-2">
           <p className="text-sm font-medium">{t("scan.where")}</p>
-          <Segmented
-            label={t("scan.where")}
-            value={place}
-            onChange={(next) => (next === "vault" && !vault ? undefined : setPlace(next))}
-            options={[
-              { value: "files", label: t("scan.toFiles"), icon: Folder },
-              ...(vault ? [{ value: "vault" as const, label: t("app.vault"), icon: LockKeyhole }] : []),
-            ]}
-          />
+          {vault ? (
+            <Segmented
+              label={t("scan.where")}
+              value={place}
+              onChange={setPlace}
+              options={[
+                { value: "files", label: t("scan.toFiles"), icon: Folder },
+                { value: "vault", label: t("app.vault"), icon: LockKeyhole },
+              ]}
+            />
+          ) : null}
           <p className="text-xs text-pretty text-muted-foreground">
             {t(!vault ? "scan.noVault" : place === "vault" ? "scan.vaultSub" : "scan.filesSub")}
           </p>

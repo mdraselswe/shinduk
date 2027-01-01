@@ -173,7 +173,8 @@ test.describe("library", () => {
   });
 
   test("a folder on the phone can be renamed", async ({ page, isMobile }) => {
-    const year = String(new Date().getUTCFullYear());
+    // Last year: in the first days of January this one has hardly any files yet.
+    const year = String(new Date().getUTCFullYear() - 1);
     await page.goto(`${url("/app/files")}?source=phone&path=${year}`);
     await expect(page.getByRole("heading", { level: 1, name: year })).toBeVisible();
     if (isMobile) await page.getByRole("button", { name: m["files.folderMenu"] }).click();
@@ -187,7 +188,8 @@ test.describe("library", () => {
   });
 
   test("a folder can go to the disk as a folder or a ZIP, and asks first", async ({ page, isMobile }) => {
-    const year = String(new Date().getUTCFullYear());
+    // Last year: in the first days of January this one has hardly any files yet.
+    const year = String(new Date().getUTCFullYear() - 1);
     await page.goto(`${url("/app/files")}?source=phone&path=${year}`);
     if (isMobile) await page.getByRole("button", { name: m["files.folderMenu"] }).click();
     await page.getByRole("button", { name: m["files.downloadFolder"] }).click();
