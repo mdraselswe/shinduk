@@ -482,7 +482,7 @@ def scan():
         if not answer:
             shell("input keyevent KEYCODE_BACK")
             time.sleep(3)
-            tap("discard|ok|exit", 5, needed=False)
+            tap("cancel|discard|ok|exit", 5, needed=False)
             answer = wait_for(lambda: noted("scanned", since), 60, "the page to hear that it was closed")
         crash = adb("logcat", "-d", "-s", "AndroidRuntime:E", check=False)
         assert "FATAL" not in crash, crash[-1500:]
