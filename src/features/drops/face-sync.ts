@@ -10,7 +10,7 @@ import { ownerApi, type DropItem } from "./drops-owner";
 
 /**
  * The owner's device reads the faces of a public link's photos, so its guests
- * can find their own with a selfie (docs/adr/0015). What was read before is
+ * can find their own with a selfie (docs/adr/0017). What was read before is
  * kept on the relay, encrypted, and only new photos are looked at.
  */
 

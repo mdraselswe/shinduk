@@ -1,4 +1,4 @@
-# 0015. Selfie search on public links
+# 0017. Selfie search on public links
 
 **Status:** accepted · **Date:** 2027-01-02
 
