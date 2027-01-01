@@ -1264,7 +1264,7 @@ export const en = {
   "guest.viewUntil": "Link works until {date}",
   "drops.faces": "Guests can find their own photos with a selfie",
   "drops.facesHint":
-    "This device reads the faces in the photos and saves them encrypted with the link. Ask the people in the photos first. Stopping the link deletes them.",
+    "This device reads the faces in the photos and saves them encrypted with the link. Photos not sent from this device are downloaded once for this. Ask the people in the photos first. Stopping the link deletes the faces.",
   "drops.facesOn": "Selfie search",
   "drops.facesReading": "Reading faces: {done} of {total}. Keep this page open until it ends.",
   "drops.facesMissed": "{count} {count|photo|photos} could not be read. Open this folder again later.",

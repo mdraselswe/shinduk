@@ -62,13 +62,15 @@ test("a guest finds their own photos with a selfie", async ({ page, browserName 
 
   const ownerKey = newKey();
   const key = await importRawKey(fromBase64Url(ownerKey));
-  const files = [];
+  const files: Record<string, unknown>[] = [];
   const pieces = new Map<string, Buffer>();
   for (const [name, bytes] of [
     ["friends.jpg", await portrait()],
     ["sea.jpg", await sea()],
   ] as const) {
-    const cipher = Buffer.from(await new Response(encryptBlob(new Blob([bytes]), key)).arrayBuffer());
+    const cipher = Buffer.from(
+      await new Response(encryptBlob(new Blob([new Uint8Array(bytes)]), key)).arrayBuffer(),
+    );
     const piece = `piece-${name}`;
     pieces.set(piece, cipher);
     files.push({
