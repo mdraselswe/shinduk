@@ -291,7 +291,7 @@ function DropView({
     who: i.remote.guestId,
     from: i.from ?? t("drops.you"),
     trashed: Boolean(i.remote.trashedAt),
-    thumb: i.remote.hasThumb ? () => fetchThumb(api, i.remote.id, i.key) : null,
+    thumb: i.remote.hasThumb ? (ahead) => fetchThumb(api, i.remote.id, i.key, ahead) : null,
   }));
 
   const upload = useSending({

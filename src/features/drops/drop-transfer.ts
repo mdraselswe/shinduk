@@ -266,8 +266,13 @@ export async function fetchFile(
 }
 
 /** The grid picture of a file, decrypted; null when it has none. */
-export async function fetchThumb(api: DropApi, fileId: string, key: CryptoKey): Promise<Blob | null> {
-  const text = await api.thumb(fileId).catch(() => null);
+export async function fetchThumb(
+  api: DropApi,
+  fileId: string,
+  key: CryptoKey,
+  ahead?: readonly string[],
+): Promise<Blob | null> {
+  const text = await api.thumb(fileId, ahead).catch(() => null);
   if (!text) return null;
   try {
     return new Blob([await decryptBytes(fromBase64Url(text), key)], { type: "image/jpeg" });

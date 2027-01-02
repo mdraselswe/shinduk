@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { DropRoom, MAX_GUEST_FILES, type DropStorage } from "./drops";
+import { DropRoom, MAX_GUEST_FILES, MAX_THUMBS, type DropStorage } from "./drops";
 
 function memoryStore(): DropStorage & { data: Map<string, unknown>; alarm: number | null } {
   const data = new Map<string, unknown>();
@@ -547,5 +547,48 @@ describe("public view links", () => {
     expect(list.files).toHaveLength(2);
     await call(room, `/views/${VIEW}`, { method: "PATCH", headers: asOwner, body: json({ revoke: true }) });
     expect((await call(room, "/me", { headers: asView({ "X-Guest-Pass": "secret" }) })).status).toBe(403);
+  });
+
+  it("gives many small pictures at once, only those the asker may see", async () => {
+    const { room, store } = await twoFiles();
+    await addView(room, { files: [FILE_A] });
+    for (const [id, text] of [
+      [FILE_A, "pic-a"],
+      [FILE_B, "pic-b"],
+    ] as const) {
+      await store.put(`file:${id}`, { ...(await store.get<object>(`file:${id}`)), hasThumb: true });
+      await store.put(`thumb:${id}`, text);
+    }
+    const ask = (headers: Record<string, string>, ids: unknown) =>
+      call(room, "/thumbs", { method: "POST", headers, body: json({ ids }) });
+    const both = [FILE_B, FILE_A, FILE_B, "NoneNoneNoneNoneNoneNo"];
+    expect(await (await ask(asOwner, both)).text()).toBe(`${FILE_B} pic-b\n${FILE_A} pic-a\n`);
+    // A public link lists one file; nobody gets in with a wrong token.
+    expect(await (await ask(asView(), both)).text()).toBe(`${FILE_A} pic-a\n`);
+    expect((await ask(asGuest(GUEST, "x".repeat(32)), both)).status).toBe(403);
+    // Another guest sees none of the first one's.
+    await call(room, "/guests", {
+      method: "POST",
+      headers: asOwner,
+      body: json({
+        id: OTHER,
+        token: TOKEN,
+        label: "l",
+        welcome: "w",
+        expiresAt: Date.now() + 1e6,
+        quota: 10,
+      }),
+    });
+    const owners = (await store.get<{ guestId: string }>(`file:${FILE_A}`))?.guestId;
+    expect(await (await ask(asGuest(), both)).text()).toBe(
+      owners === GUEST ? `${FILE_B} pic-b\n${FILE_A} pic-a\n` : "",
+    );
+    expect(await (await ask(asGuest(OTHER), both)).text()).toBe("");
+    // One in the Trash is the owner's alone.
+    await call(room, `/files/${FILE_A}`, { method: "DELETE", headers: asOwner });
+    expect(await (await ask(asView(), both)).text()).toBe("");
+    expect(await (await ask(asOwner, [FILE_A])).text()).toBe(`${FILE_A} pic-a\n`);
+    for (const bad of [[], "x", ["../info"], Array.from({ length: MAX_THUMBS + 1 }, () => FILE_A)])
+      expect((await ask(asOwner, bad)).status).toBe(400);
   });
 });

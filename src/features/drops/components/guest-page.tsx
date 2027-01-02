@@ -112,7 +112,7 @@ export function GuestPage() {
         who: f.guestId,
         from: null,
         trashed: Boolean(f.trashedAt),
-        thumb: f.hasThumb ? () => fetchThumb(a, f.id, k) : null,
+        thumb: f.hasThumb ? (ahead) => fetchThumb(a, f.id, k, ahead) : null,
       });
     }
     const paths: Listing["folders"] = [];

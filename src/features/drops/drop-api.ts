@@ -1,4 +1,5 @@
 import { publicEnv } from "@/config/env";
+import { readThumbLines, thumbLoader, type ThumbLoader } from "./thumb-loader";
 
 /** Talking to the relay's /api/drops (relay/src/drops.ts). */
 
@@ -94,6 +95,28 @@ async function call<T>(path: string, auth: DropAuth | null, init: RequestInit = 
   return (await res.json()) as T;
 }
 
+/** One for each folder and link: screens make a new api on every render, and their pictures must still go together. */
+const loaders = new Map<string, ThumbLoader>();
+
+function loaderOf(dropId: string, auth: DropAuth): ThumbLoader {
+  const name = JSON.stringify([dropId, auth]);
+  const known = loaders.get(name);
+  if (known) return known;
+  const made = thumbLoader(async (ids, onThumb) => {
+    const base = dropRelay();
+    if (!base) return;
+    const res = await fetch(`${base}/api/drops/${dropId}/thumbs`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...headersOf(auth) },
+      body: JSON.stringify({ ids }),
+    });
+    if (res.status >= 500) throw new DropError(`relay-${String(res.status)}`, res.status);
+    if (res.ok && res.body) await readThumbLines(res.body, onThumb);
+  });
+  loaders.set(name, made);
+  return made;
+}
+
 /** The calls about one shared folder, as its owner or one guest. */
 export function dropApi(dropId: string, auth: DropAuth) {
   const at = `/api/drops/${dropId}`;
@@ -136,12 +159,8 @@ export function dropApi(dropId: string, auth: DropAuth) {
     changeView: (viewId: string, change: { revoke?: boolean; bundle?: string }) =>
       send(`/views/${viewId}`, "PATCH", change),
     files: () => call<{ files: RemoteFile[]; folders: RemoteFolder[] }>(`${at}/files`, auth),
-    thumb: async (fileId: string): Promise<string | null> => {
-      const base = dropRelay();
-      if (!base) return null;
-      const res = await fetch(`${base}${at}/files/${fileId}/thumb`, { headers: headersOf(auth) });
-      return res.ok ? res.text() : null;
-    },
+    /** A small picture, encrypted. `ahead`: the files shown after it, whose pictures may come along. */
+    thumb: (fileId: string, ahead?: readonly string[]) => loaderOf(dropId, auth).get(fileId, ahead),
     /** One piece, or a part of it. */
     piece: async (pieceId: string, range?: { offset: number; length: number }, signal?: AbortSignal) => {
       const base = dropRelay();

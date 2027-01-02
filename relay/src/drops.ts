@@ -125,6 +125,8 @@ export const TRASH_DAYS = 30;
 export const MAX_PIECE = 19 * 1024 * 1024 + 64 * 1024;
 /** Characters of an encrypted thumbnail; a stored value may be at most 128 KiB. */
 export const MAX_THUMB = 100_000;
+/** Small pictures given in one answer. */
+export const MAX_THUMBS = 50;
 /** Files a view link may list by id: a stored value may be at most 128 KiB. */
 export const MAX_VIEW_FILES = 3000;
 /** A link's face index (12 MB and its encryption), and the size of the parts it is kept in. */
@@ -376,6 +378,11 @@ export class DropRoom {
         return this.restoreFile(itemId);
       if (itemId && sub === "thumb" && request.method === "GET") return this.thumb(itemId, who);
     }
+    if (action === "thumbs" && !itemId && request.method === "POST")
+      return this.thumbs(
+        request,
+        (f) => who.kind === "owner" || (f.guestId === who.guest.id && !f.trashedAt),
+      );
     if (action === "folders") {
       if (!itemId && request.method === "POST") return this.addFolder(request, who);
       if (itemId && request.method === "DELETE") return this.deleteFolder(itemId, who);
@@ -386,6 +393,10 @@ export class DropRoom {
   /** Everything a view link may do: read, and nothing else. */
   private async view(request: Request, view: ViewRecord, path: string[]): Promise<Response> {
     const [, action, itemId, sub] = path;
+    const allowed = view.files ? new Set(view.files) : null;
+    const shown = (file: DropFile) => !file.trashedAt && (!allowed || allowed.has(file.id));
+    // A POST only because the list of ids is long: it changes nothing.
+    if (action === "thumbs" && !itemId && request.method === "POST") return this.thumbs(request, shown);
     if (request.method !== "GET") return reply({ error: "forbidden" }, 403);
     if (action === "me" && !itemId)
       return reply({
@@ -396,8 +407,6 @@ export class DropRoom {
         faces: Boolean(view.faceParts),
       });
     if (action === "faces" && !itemId) return this.faces(view.id);
-    const allowed = view.files ? new Set(view.files) : null;
-    const shown = (file: DropFile) => !file.trashedAt && (!allowed || allowed.has(file.id));
     if (action === "files" && !itemId) {
       const all = [...(await this.store.list<DropFile>({ prefix: "file:" })).values()].filter(shown);
       const folders = allowed ? [] : [...(await this.store.list<DropFolder>({ prefix: "folder:" })).values()];
@@ -863,6 +872,29 @@ export class DropRoom {
     });
   }
 
+  /**
+   * Many small pictures in one answer, a line `<id> <picture>` for each, in the
+   * order asked. A file that has none, or that this link may not see, is left out.
+   */
+  private async thumbs(request: Request, mayRead: (file: DropFile) => boolean): Promise<Response> {
+    const b = await body<{ ids?: unknown }>(request);
+    const ids = b?.ids;
+    if (!Array.isArray(ids) || ids.length === 0 || ids.length > MAX_THUMBS)
+      return reply({ error: "bad_request" }, 400);
+    const lines: string[] = [];
+    for (const id of new Set<unknown>(ids)) {
+      if (typeof id !== "string" || !ID.test(id)) return reply({ error: "bad_request" }, 400);
+      const file = await this.store.get<DropFile>(`file:${id}`);
+      if (!file?.hasThumb || !mayRead(file)) continue;
+      const thumb = await this.store.get<string>(`thumb:${id}`);
+      if (thumb) lines.push(`${id} ${thumb}\n`);
+    }
+    return new Response(lines.join(""), {
+      headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" },
+    });
+  }
+
+  /** One small picture: apps from before 2027-01-02 ask for them one by one. */
   private async thumb(id: string, who: Writer): Promise<Response> {
     const file = await this.store.get<DropFile>(`file:${id}`);
     const thumb = file?.hasThumb ? await this.store.get<string>(`thumb:${id}`) : undefined;

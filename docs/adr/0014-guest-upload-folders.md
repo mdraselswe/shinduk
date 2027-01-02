@@ -1,6 +1,6 @@
 # 0014. Guest upload folders
 
-**Status:** accepted · **Date:** 2026-12-22 · **Updated:** 2026-12-24 (closing and reopening, resuming, limits)
+**Status:** accepted · **Date:** 2026-12-22 · **Updated:** 2026-12-24 (closing and reopening, resuming, limits) · 2027-01-02 (small pictures together)
 
 ## Context
 
@@ -23,6 +23,8 @@ People want to collect files from someone who has no Shinduk and no Telegram: we
 **Uploads that break off carry on.** The guest's browser keeps which files are done and which pieces were sent; choosing the same files again sends the rest. Files that are there already are skipped. Links can be given more days or space without a new link.
 
 **Limits that keep the free relay alive.** A guest may have 10 000 files and 2 000 folders, and space is reserved before a piece is sent. After 5 wrong passwords a link makes people wait, longer each time. Messages to delete go into a queue that an alarm works through, 100 at a time, trying again later when Telegram refuses. Reading a file finds its piece through an index kept by the object, not by going through all pieces.
+
+**Small pictures come many at a time** (2027-01-02). `POST /api/drops/<id>/thumbs` takes up to 50 file ids and answers with a line for each picture, so the grid fills as the answer arrives. The app asks for what is on the screen and fills the request with what comes next (`thumb-loader.ts`). Before, each picture was a request of its own plus the browser's CORS question: a folder of 500 photos cost about 1,000 of the free plan's 100,000 requests a day; now about 10 to 20. The price: the browser's own cache no longer keeps these pictures between visits. `GET …/files/<id>/thumb` stays for apps that haven't updated yet.
 
 **Copy to my library** downloads and decrypts a file in the owner's browser and queues it like a picked file, into a folder named after the shared folder.
 

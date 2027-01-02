@@ -38,6 +38,7 @@ import { uniqueNames, zipSize, zipStream } from "@/lib/zip-write";
 import { cleanPath, joinPath } from "../drop-link";
 import type { Outgoing, SendProgress } from "../drop-transfer";
 import { saveStream } from "../save-blob";
+import { THUMBS_AT_ONCE } from "../thumb-loader";
 import { DropViewer } from "./drop-viewer";
 
 /** A file as the browser shows it, for a guest, the owner or a public link. */
@@ -54,7 +55,8 @@ export interface BrowserFile {
   /** Who sent it, for the owner; null for guests and public links. */
   from: string | null;
   trashed: boolean;
-  thumb: (() => Promise<Blob | null>) | null;
+  /** Its small picture. `ahead`: the files shown after it, whose pictures are wanted next. */
+  thumb: ((ahead: readonly string[]) => Promise<Blob | null>) | null;
 }
 
 export interface BrowserFolder {
@@ -86,11 +88,29 @@ function KindIcon({ file, className }: { file: BrowserFile; className: string })
   return <Icon aria-hidden="true" className={className} />;
 }
 
-function Thumb({ file, className }: { file: BrowserFile; className?: string }) {
+/** The next files with a picture after the one at `index`. */
+const picturesAfter = (list: readonly BrowserFile[], index: number): string[] => {
+  const ids: string[] = [];
+  for (let i = index + 1; i < list.length && ids.length < THUMBS_AT_ONCE; i += 1) {
+    const file = list[i];
+    if (file?.thumb) ids.push(file.id);
+  }
+  return ids;
+};
+
+function Thumb({
+  file,
+  ahead,
+  className,
+}: {
+  file: BrowserFile;
+  ahead: () => readonly string[];
+  className?: string;
+}) {
   const [url, setUrl] = useState<string | null>(null);
   const ref = useRef<HTMLSpanElement>(null);
   // Screens make new file objects on each render: the picture is loaded once per file, when it scrolls near.
-  const load = useEffectEvent(() => file.thumb?.() ?? Promise.resolve(null));
+  const load = useEffectEvent(() => file.thumb?.(ahead()) ?? Promise.resolve(null));
   const show = useEffectEvent((made: string) => setUrl(made));
   const hasThumb = file.thumb !== null;
   useEffect(() => {
@@ -613,7 +633,7 @@ export function DropBrowser({
               ) : null}
             </li>
           ))}
-          {here.map((file) => (
+          {here.map((file, index) => (
             <li
               key={file.id}
               className={cn("relative min-w-0", view === "list" && "flex min-h-14 items-center gap-3 px-3")}
@@ -628,7 +648,11 @@ export function DropBrowser({
               >
                 {view === "grid" ? (
                   <>
-                    <Thumb file={file} className="aspect-square w-full rounded-xl" />
+                    <Thumb
+                      file={file}
+                      ahead={() => picturesAfter(here, index)}
+                      className="aspect-square w-full rounded-xl"
+                    />
                     <span className="mt-1 block truncate text-xs">{file.name}</span>
                     {file.from ? (
                       <span className="block truncate text-xs text-muted-foreground">{file.from}</span>
@@ -636,7 +660,11 @@ export function DropBrowser({
                   </>
                 ) : (
                   <>
-                    <Thumb file={file} className="size-10 shrink-0 rounded-lg" />
+                    <Thumb
+                      file={file}
+                      ahead={() => picturesAfter(here, index)}
+                      className="size-10 shrink-0 rounded-lg"
+                    />
                     <span className="min-w-0 flex-1">
                       <span className="block truncate text-[0.9375rem] font-medium md:text-sm">
                         {file.name}
