@@ -148,7 +148,7 @@ function Body({ os, onClose }: { os: DeviceOs; onClose: () => void }) {
             <Button variant="outline" onClick={get}>
               {t("update.again")}
             </Button>
-            <Button onClick={onClose}>{t("common.close")}</Button>
+            <Button onClick={onClose}>{t("common.done")}</Button>
           </>
         ) : (
           <>

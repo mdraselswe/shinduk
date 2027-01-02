@@ -55,7 +55,7 @@ test("an older Android app leads to the new one, and Later keeps it quiet", asyn
   const steps = page.getByRole("dialog", { name: m["update.nextTitle"] });
   await expect(steps.getByText(m["update.androidInstall"])).toBeVisible();
   await accessible(page);
-  await steps.getByRole("button", { name: m["common.close"] }).click();
+  await steps.getByRole("button", { name: m["common.done"] }).click();
   await expect(steps).toBeHidden();
 
   await page.reload();
