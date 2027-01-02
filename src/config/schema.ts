@@ -107,6 +107,8 @@ export const siteSchema = z.object({
     android: z.string().min(1),
     /** `versionCode` of the newest Android app: an older one offers the download. */
     androidVersion: z.number().int().positive(),
+    /** The newest desktop version that brought something: an older app offers the download. */
+    desktopVersion: z.string().regex(/^\d+\.\d+\.\d+$/),
   }),
   socials: z.array(z.object({ kind: z.enum(SOCIAL_KINDS), url: z.url() })),
   seo: z.object({
@@ -136,6 +138,12 @@ export const featuresSchema = z.object({
     enabled: z.boolean(),
     delaySeconds: z.number().int().min(0),
     /** Days to wait after "Not now" before showing it again. */
+    snoozeDays: z.number().int().min(0),
+  }),
+  /** The installed apps say so when there is a newer one (src/features/app-update). */
+  updateNotice: z.object({
+    enabled: z.boolean(),
+    /** Days to wait after "Later" before saying it again. */
     snoozeDays: z.number().int().min(0),
   }),
   /** People: faces found on this device in photo thumbnails, grouped by person (src/features/people). */

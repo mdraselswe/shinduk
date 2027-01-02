@@ -8,6 +8,8 @@ export const STORAGE_KEYS = {
   /** The language the person picked in the app, so it opens in it again. */
   locale: ns("locale"),
   installDismissed: ns("install-dismissed"),
+  /** "Later" in the notice of a new app version. */
+  updateLater: ns("update-later"),
 } as const;
 
 /** localStorage that never throws (private windows, blocked storage, SSR). */

@@ -19,6 +19,7 @@ export { BackupStatus, BackupStatusSkeleton, type BackupHealth } from "./compone
 export { BackupPrefs } from "./components/backup-prefs";
 export { onPausedElsewhere, useUploadPrefs } from "./upload-prefs";
 export { monthFolder, takeSharedFiles } from "./inbox";
+export { deviceOs, downloadUrl, type DeviceOs } from "./app-download";
 export { takeLostPick } from "./pick-guard";
 export { filesStillHere, sendAgain } from "./send-again";
 export { runningHash } from "./hashing";

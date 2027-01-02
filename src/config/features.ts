@@ -5,6 +5,7 @@ const features: FeaturesConfig = {
   themeToggle: true,
   pwa: true,
   installPrompt: { enabled: true, delaySeconds: 25, snoozeDays: 14 },
+  updateNotice: { enabled: true, snoozeDays: 3 },
   offlineBanner: true,
   people: true,
   scan: true,

@@ -68,6 +68,8 @@ Android installs an update only if the same key signed it. A lost key means ever
 1. Raise `version` in `desktop/package.json`, and `versionCode` and `versionName` in `android/app/build.gradle.kts`. Commit.
 2. Push a tag with the same number: `git tag v0.2.0`, then `git push origin v0.2.0`.
 
-3. When the release is out, set `site.apps.androidVersion` to the new `versionCode` and deploy the site: older Android apps then offer the download.
+3. When the release is out, set `site.apps.androidVersion` to the new `versionCode` and deploy the site: older Android apps then offer the download. Put what is new in `NEWS` (`src/features/app-update/update.ts`, texts in every language). Raise `site.apps.desktopVersion` too, but only when the desktop app itself changed: people with an older one are asked to download it.
+
+The notice (`src/features/app-update`) comes up on any screen of an older installed app and takes the person to the file for their device, with the steps to install it. "Later" keeps it away for `features.updateNotice.snoozeDays` days. It is part of the website, so apps that are already out show it too. Windows and Linux also update themselves when the app is quit. The desktop version is read from Electron's user agent (`Shinduk/0.5.0`).
 
 `.github/workflows/apps.yml` builds everything on GitHub's runners and publishes a release. The download links (`site.apps` in `src/config/site.ts`) always point at the latest one, so keep the file names. Pull requests that touch an app build it without publishing.
